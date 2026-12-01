@@ -1,0 +1,861 @@
+# デスクトップ版 rcssmonitor 20 の機能の移植 計画
+
+| 項目 | 内容 |
+|---|---|
+| 作成日 | 2026-12-02 |
+| 最終更新日 | 2026-12-02 |
+| 対象 | develop (`c99fbd5`。20.0.0-beta.4 に、再生ボタンの直し `a5d1605` を足したもの)。移植の元は rcssmonitor の develop (`70e9b72`) |
+| ブランチ | 計画書は develop から切った `docs/desktop-port-plan` で作り、PR で develop に取り込む。各章 (§A〜§F) は develop から切った `feature/*` で行う (§5.2) |
+| 計画 ID | RMW-01 |
+| 計画 Issue | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/9 |
+| 関連 | 開発計画 [`2026-11-07-00_development.md`](2026-11-07-00_development.md) §5「正式リリース 20.0.0」。[`docs/todo.md`](../todo.md) §4 (W1〜W29)、§1 (再生ボタンの直しを次の版で出す)。rcssmonitor の TODO [`docs/dev/todo.md`](https://github.com/rcsoccersim/rcssmonitor/blob/develop/docs/dev/todo.md) §2。rcssmonitor の 3D の計画 [`2026-11-11_3d-view.md`](https://github.com/rcsoccersim/rcssmonitor/blob/develop/docs/plan/2026-11-11_3d-view.md) §0.2、§5.9、§5.10。rcssmonitor の総合の計画 [`2026-11-22-00_v20-features.md`](https://github.com/rcsoccersim/rcssmonitor/blob/develop/docs/plan/2026-11-22-00_v20-features.md) U21、§A。rcssmonitor のアイコンの計画 [`2026-11-22-01_icon-redesign.md`](https://github.com/rcsoccersim/rcssmonitor/blob/develop/docs/plan/2026-11-22-01_icon-redesign.md)、リモートのログの計画 [`2026-11-22-02_remote-logs.md`](https://github.com/rcsoccersim/rcssmonitor/blob/develop/docs/plan/2026-11-22-02_remote-logs.md)。rcssmonitor への追従 Issue https://github.com/rcsoccersim/rcssmonitor/issues/81 (§5.4) |
+
+## Phase と Issue
+
+総合の計画書なので、作業の単位は章 (§A〜§F) にする (S6)。単独の計画書にする機能とリリースは、1 列目を「—」にした。
+
+| Phase | 内容 | 実装の記録 | Issue |
+|---|---|---|---|
+| §A | 3D の小さな直し (§A。W12、W13、W19、W25、W26、W27。U7、U11、U14、U15) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/10 |
+| §B | 設定ダイアログと 3D の設定 (§B。W17、W18、W20、W22、W23。U10、U11、U13) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/11 |
+| §C | 3D の見た目 (§C。W16、W21、W28。U9、U12、U16) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/12 |
+| §D | 3D の操作とフォーカス点 (§D。W14、W15。U8) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/13 |
+| §E | アイコンと配色 (§E。W1、W3。U3、U4) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/14 |
+| §F | ライブの時計 (§F。W24。U14) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/15 |
+| — | 単独の計画: ログの一覧 (§6.1。W2。U3) | — | (計画書を作るときに作る) |
+| — | 単独の計画: 宙を飛ぶボールと遅延ライブ (§6.2。W7、W8。U5) | — | (計画書を作るときに作る) |
+| — | 単独の計画: 人型の動き (§6.3。W29。U17) | — | (計画書を作るときに作る) |
+| — | プレリリース 20.0.0-beta.5 (§5.3。U1、U18) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/16 |
+
+## 1. 目的と方針
+
+### 目的
+
+rcssmonitor (Qt 版) は、20.0.0 に向けて機能を足した。また、3D 表示を Web 版から移した後に、その 3D 表示を改善した。そのうち Web 版にまだないものを、Web 版に移す。Web 版は「機能は rcssmonitor になるべく準拠する」ことを方針にしている (開発計画 §1)。
+
+### 方針
+
+- **採否:** 項目ごとに採否 (入れる / 見送り / 未決) を決める。計画書の確定前に、§4 の表を一行ずつ検討して決める (U2)。
+- **単位:**
+  - 小さい項目は、設定やファイルの重なりでまとめて章 (§A〜§F) にする (S7)。
+  - 大きい機能 (W2、W7 と W8、W29) は単独の計画書にする (§6)。
+- **移し方:**
+  - コードは共有しない。rcssmonitor の振る舞いと数値を、TypeScript で書き直す。
+  - rcssmonitor の今の振る舞いを正とする (S3)。
+  - rcssmonitor の単体テストの値を手本にする (S4)。
+- **リリース:** 正式リリース 20.0.0 の前に、まとまりごとにプレリリースで出す (U1)。
+
+## 2. 現状
+
+### 2.1 Web 版 (develop `c99fbd5`)
+
+- **版:** 20.0.0-beta.4 に、再生ボタンの直し (`a5d1605`) を足したもの。beta.4 の単一 HTML は 1.39 MB。
+- **設定:**
+  - 一覧は `src/options/settings.ts` の `SETTINGS` で、localStorage の `rcssmonitor-web.settings` に保存する。名前は rcssmonitor と同じで、URL パラメータでも指定できる。
+  - 設定ダイアログ (`src/ui/dialogs/config-dialog.ts`) のタブは 6 つ: Show、Canvas、Color、Font、3D、Player Camera。
+  - Default のボタンがあるのは Color、Font、3D、Player Camera。
+- **3D:**
+  - 描画は `src/view/render3d/` にあり、中心の `render3d.ts` は 1,935 行。
+  - 人型は `figures/models/Mannequin.glb` (346 kB) を使う。動きは `figures/` の `figures.ts`、`gltf.ts`、`pose.ts` (合わせて約 840 行)。
+- **テスト:**
+  - 単体テストは 30 ファイル。
+  - E2E テストは 7 ファイルで、3D の `view3d.spec.ts` には 24 テストがある。
+  - E2E の `openApp()` は、URL で指定しなければ `shadows_3d=off` を付ける。
+
+### 2.2 rcssmonitor (develop `70e9b72`)
+
+- 総合の計画の F1〜F6 と 3D 表示を、develop に取り込んである。
+- TODO の §2 に、Web 版へ移す候補 W1〜W29 がある。
+- 3D の計画 §0.2 に、Web 版へ反映することの詳しい記録がある。
+- 移植の元のソースは rcssmonitor の `src/` で、3D の描画は `src/view3d/` にある。
+
+### 2.3 外部のサーバの CORS (2026-12-02 に確かめた)
+
+W2 では、ログの一覧とログのファイルを、ブラウザから他のサイトに読みに行く。読めるかどうかは、サーバが `Access-Control-Allow-Origin` を返すかで決まる。
+
+| サーバ | 確かめたもの | 結果 |
+|---|---|---|
+| `api.github.com` | Git Trees API | `Access-Control-Allow-Origin: *` |
+| `raw.githubusercontent.com`、`media.githubusercontent.com` | ログのファイル (開発計画 §5「URL を指定してログを開く」) | `*` |
+| `archive.robocup.info` | h5ai の一覧の応答 (ディレクトリへの POST) | `*` |
+| `archive.robocup.info` | ログのファイル (`.rcg.gz`) | `*` |
+| Apache、nginx の一般のサーバ | — | サーバの設定による |
+
+## 3. 決定事項
+
+### 3.1 ユーザの決定
+
+| # | 決定 | 決めた日 |
+|---|---|---|
+| U1 | 移植は正式リリース 20.0.0 の前に行い、まとまりごとにプレリリース (20.0.0-beta.5〜) で出す | 2026-12-02 (計画の作成時) |
+| U2 | 採否 (入れる / 見送り / 未決) は、計画書の確定前にまとめて決める。未決のまま残してもよい。既定値などの細部は、各章の初めに決める | 2026-12-02 (計画の作成時) |
+| U3 | rcssmonitor の総合の計画の U21 を引き継ぐ。W1 (アイコン) と W2 (ログの一覧) は入れる。W4 (デスクトップから起動する)、W5 (審判の笛)、W6 (画像と動画の出力) は入れない | 2026-11-25 (rcssmonitor の総合の計画) |
+| U4 | W3 (配色を選ぶ) は入れる。§E で W1 と一緒に行う | 2026-12-02 (計画のレビュー) |
+| U5 | W7 (宙を飛ぶボール) と W8 (遅延ライブ) は入れる。どちらも既定はオフ。1 つの単独の計画書にし、§F の後に行う (§6.2) | 2026-12-02 (計画のレビュー) |
+| U6 | W9 (人型パック) は未決とし、W29 の後で決める。そのときに、パックの置き場所 (開くたびに渡す、File System Access API、OPFS や IndexedDB に写す、URL から読む) とローダ (FBX、BVH、VRM) を検討する | 2026-12-02 (計画のレビュー) |
+| U7 | W12 (容量のバーを 0.15 m に) と W13 (キャッチの向きの制限。2D と 3D) は入れる。§A で行う | 2026-12-02 (計画のレビュー) |
+| U8 | W14 (3D の操作を 2D にそろえる) と W15 (フォーカス点の表示。2D と 3D) は入れる。§D で行う | 2026-12-02 (計画のレビュー) |
+| U9 | W16 (影の 3 択、既定は simple) は入れる。§C で行う。rcssmonitor の T13 で影を 1 つに絞ると決まれば、それに合わせる | 2026-12-02 (計画のレビュー) |
+| U10 | W17 (要約と説明の行をツールチップへ) と W18 (3D のタブを 3 つに分ける) は入れる。§B で行う。タッチの端末で説明を読む方法は、§B の初めに決める | 2026-12-02 (計画のレビュー) |
+| U11 | W19 (選手視点のキーパーの色) は入れ、§A で行う。W20 (`ball_size_3d`) は入れ、§B で行う。W20 で既定の 3D のボールが実寸 (今は半径 0.35 m) になることは、リリースノートに書く | 2026-12-02 (計画のレビュー) |
+| U12 | W21 (リアルな芝) は入れる。§C で行う | 2026-12-02 (計画のレビュー) |
+| U13 | W22 (FPS の表示) と W23 (なめらかな縁の切り替え) は入れる。§B で行う | 2026-12-02 (計画のレビュー) |
+| U14 | W24 (ライブの時計) は入れ、§F で行う。遅れは 1 サイクルのままにし、2 サイクルにするかは W29 で決める。W25 (目の高さを身長の比に合わせる) は入れ、§A で行う | 2026-12-02 (計画のレビュー) |
+| U15 | W26 (ボールの転がりと軌跡の切れ目) と W27 (精緻な影の高さを 4 m に) は入れる。§A で行う | 2026-12-02 (計画のレビュー) |
+| U16 | W28 (観客席を作り直す) は入れる。§C で行う | 2026-12-02 (計画のレビュー) |
+| U17 | W29 (人型の動きの改善) は入れる。単独の計画書にし、最後に行う (§6.3)。その計画書で Phase に分け、人の体を入れるか (単一 HTML の大きさ) などの範囲を決める | 2026-12-02 (計画のレビュー) |
+| U18 | 順序は §5.1 の表のとおり (§A → §B → §C → §D → §E → §F → W2 → W7 と W8 → W29)。20.0.0-beta.5 は §A を取り込んだ後に、再生ボタンの直しと一緒に出す | 2026-12-02 (計画のレビュー) |
+| U19 | W5 (審判の笛) は、この計画では入れない (U3 のまま)。技術的には作れるので、将来また検討する。`docs/todo.md` の §7 (対象外) から §3 (将来の拡張) へ移し、検討のメモを書いた | 2026-12-02 (計画のレビュー) |
+
+各項目の採否は、§4 の表を検討して決めたものから足す。
+
+### 3.2 設計上の判断 (Claude)
+
+| # | 判断 | 理由 |
+|---|---|---|
+| S1 | 機能の番号は、F ではなく rcssmonitor の TODO の W をそのまま使う | 両方の TODO と照らし合わせやすい |
+| S2 | W10 (ドラッグで選手を動かす) と W11 (msg の一覧) は、この計画の対象外にする | rcssmonitor にない、Web 版そのものの拡張。`docs/todo.md` §3 にある |
+| S3 | rcssmonitor の今の振る舞いを正とする。3D の計画 §0.2 の記述と今の rcssmonitor が違うときは、今の rcssmonitor に合わせる | §0.2 は書いた時点の記録で、その後の作業で変わったものがある (例: W14 の I キー。§D) |
+| S4 | rcssmonitor の単体テストの値と場面を、Web 版の単体テストの手本にする | 同じ振る舞いであることを確かめられる |
+| S5 | 2D と 3D で共通の計算は、共有のモジュール (`src/view/overlay-math.ts` など) に置く | CLAUDE.md の設計の規則 |
+| S6 | 「Phase と Issue」の表の 1 列目には、章 (§A〜§F) を書く。章の Issue のタイトルは `[<計画 ID>] §<記号>: <名前>` にする | 総合の計画書の単位は章 (CLAUDE.md の「計画 ID と Issue のタイトル」) |
+| S7 | 章は、設定とファイルが重なるものでまとめる。§B は設定ダイアログ、§C は 3D の見た目、§D は 3D の操作 | 同じファイルを何度も直さない。テストをまとめられる |
+| S8 | 新しい設定の名前は rcssmonitor と同じにする (`ball_size_3d`、`fps_3d`、`antialias_3d`、`show_all_focus_points`、`ui_color_scheme` など) | 今の設定の決まり (`settings.ts`) |
+
+### 3.3 章の初めに決めること
+
+詳しくは各章の「X.3 章の初めに決めること」に書いた。
+
+- §A:
+  - キャッチの向きのパラメータがないログの扱い。
+  - 目の高さに人型の拡大倍率 (1.2) を掛けるか。
+- §B:
+  - なめらかな縁を切り替える作り方。
+  - チェックボックスとラジオボタンにも点線を引くか。
+  - タッチの端末で説明を読む方法。
+- §C:
+  - 保存してある `shadows_3d` と `grass_stripes_3d` (どちらも真偽値) の移し方。
+  - 簡易な影の描き方。
+  - 芝のシェーダの作り方。
+- §D:
+  - マウスの中ボタンのドラッグで寄せる操作を残すか。
+  - 3D の目の高さからの線に、W25 の目の高さを使うか。
+- §E:
+  - Web 版にだけあるアイコン (3D、Viewpoints) の描き方。
+  - favicon に RoboCup のロゴを使うか。
+- §F:
+  - 2 サイクル遅れにするか。
+
+## 4. 機能の一覧
+
+rcssmonitor の TODO §2 の W1〜W29 のうち、Web 版に入れるかを検討する項目。
+
+- **入れないと決まっているもの:** W4〜W6 は入れない (U3)。W10 と W11 はこの計画の対象外 (S2)。
+- **規模:** Web 版での見込み。
+- **勧め:** Claude の勧め。
+- **決定:** 検討して決めたら書く。
+
+| W | 内容 | Web 版の今 | 規模 | 勧め | 章 | 決定 |
+|---|---|---|---|---|---|---|
+| W1 | アイコン 15 個 (明るい配色用と暗い配色用) と、アプリのアイコン (favicon) | 自前の SVG 16 個 (`currentColor`)。favicon はない | 中 | 入れる。RoboCup のロゴの扱いは §E の初めに決める | §E | 入れる (U3) |
+| W2 | ログの一覧 (GitHub、h5ai、Apache / nginx。出どころの追加と削除、絞り込み、キャッシュ) | URL から開く機能だけ (`src/io/fetch-log.ts`) | 大 (rcssmonitor で約 4,800 行) | 入れる。GitHub と archive.robocup.info はブラウザから読める (§2.3) | §6.1 | 入れる (U3) |
+| W3 | 配色を選ぶ (System / Light / Dark) | OS に従う (`prefers-color-scheme`) | 小 | 入れる。アイコンの明暗と一緒に切り替える | §E | 入れる (U4) |
+| W7 | 宙を飛ぶボール (既定はオフ) | ボールの高さ (`ball.z`) を受け取って描けるだけ | 中 (約 1,000 行。GL に依存しない) | 入れる。W8 と一緒に単独の計画書にし、後半に回す | §6.2 | 入れる (U5) |
+| W8 | 遅延ライブ (1〜7 秒) | 1 サイクル遅れで固定 | 中 | 入れる (W7 と一緒) | §6.2 | 入れる (U5) |
+| W9 | 人型パック (glTF、VRM、FBX、BVH) | ない | 大 | 未決。W29 の後で決める | — | 未決 (U6) |
+| W12 | スタミナ容量のバーを 0.15 m に太くする | 0.1 m | 小 | 入れる | §A | 入れる (U7) |
+| W13 | キャッチ範囲に、キャッチの向きの制限を反映する (2D と 3D) | 円で描く。`min_catch_angle` と `max_catch_angle` は既定値にあるが、使っていない | 小〜中 | 入れる | §A | 入れる (U7) |
+| W14 | 3D の操作を 2D にそろえる (ホイールでフレームを進め戻し、Z / X でカメラを寄せる・離す) | 3D ではホイールでカメラが寄る。Z / X は 2D の倍率しか変えない | 中 | 入れる | §D | 入れる (U8) |
+| W15 | フォーカス点の表示 (誤差が同じになる線、照準とスポットライト、全員のフォーカス点) | 選手からの線と円だけ | 中 | 入れる | §D | 入れる (U8) |
+| W16 | 影を `off` / `simple` / `detailed` の 3 択にし、既定を `simple` にする | オンとオフだけ (オンは影の地図) | 中 | 入れる。rcssmonitor の T13 で影を 1 つに絞ると決まれば、それに合わせる | §C | 入れる (U9) |
+| W17 | 設定ダイアログの要約と説明の行をツールチップへ移す | 3D と Player Camera のタブに、要約と説明の行がある | 小 | 入れる | §B | 入れる (U10) |
+| W18 | 3D のタブを 3 つ (3D、Players & Ball、Camera) に分け、Default をタブごとにする | 3D と Player Camera の 2 つ | 小〜中 | 入れる | §B | 入れる (U10) |
+| W19 | 選手視点で、背番号の見えないキーパーをフィールドプレイヤーの色にする | キーパーの色のまま、灰色へ薄れる | 小 | 入れる | §A | 入れる (U11) |
+| W20 | ボールの大きさを 2D と 3D で別にする (`ball_size_3d`) | 2D と 3D で `ball_size` (既定 0.35 m) を共有する | 小 | 入れる | §B | 入れる (U11) |
+| W21 | リアルな芝 (`plain` / `stripes` / `realistic`) | 縞のあり・なしだけ | 中 (シェーダが要る) | 未決。rcssmonitor の T13 (価値の低い描画の機能の見直し。リアルな芝が候補) の結論を待つ | §C | 入れる (U12) |
+| W22 | FPS の表示 (`fps_3d`) | ない | 小 | 入れる。GPU の時間は、タイマーの拡張が使えるときだけ出す | §B | 入れる (U13) |
+| W23 | なめらかな縁の切り替え (`antialias_3d`) | いつもオン | 中 (WebGL では、作った後に切り替えられない) | 入れる | §B | 入れる (U13) |
+| W24 | ライブの時計 (描く時刻が、届いた時刻の決める時刻に時定数 3 サイクルで追いつく) | 届いた時刻から測り直す | 小 | 入れる。先にカクつきがあるかを確かめる | §F | 入れる (U14) |
+| W25 | 選手視点の目の高さを、選手の身長に合わせる | 1.65 m で固定 | 小 | 入れる。身長の比までにし、拡大倍率の設定は W29 で扱う | §A | 入れる (U14) |
+| W26 | ボールの転がりと軌跡を、補間と同じ規則で切る | 5 m の置き直しだけを見る | 小 | 入れる | §A | 入れる (U15) |
+| W27 | 精緻な影が覆う高さを 4 m にする | 3 m | 小 | 入れる | §A | 入れる (U15) |
+| W28 | 観客席を作り直す (4 か所のスタンド、閉じた立体、人の並びと色) | タッチライン沿いの 2 か所だけ。同じ柄の繰り返し | 中〜大 (rcssmonitor で約 630 行) | 入れる | §C | 入れる (U16) |
+| W29 | 人型の動きの改善 | 約 840 行 | 大 (rcssmonitor で約 5,400 行、素材 2.3 MB) | 入れる。単独の計画書にし、最後に回す | §6.3 | 入れる (U17) |
+
+## 5. 順序とブランチ
+
+### 5.1 順序 (U18)
+
+| 順 | 単位 | 理由 |
+|---|---|---|
+| 1 | §A 3D の小さな直し | 小さく、ほかに依存しない。早くベータで出せる |
+| 2 | §B 設定ダイアログと 3D の設定 | §C、§D、単独の計画の設定の置き場所になる |
+| 3 | §C 3D の見た目 | §B のタブに設定を置く |
+| 4 | §D 3D の操作とフォーカス点 | |
+| 5 | §E アイコンと配色 | W8 (遅延ライブ) のボタンのアイコンもここで描く |
+| 6 | §F ライブの時計 | W8 と W29 の土台になる |
+| 7 | §6.1 ログの一覧 (W2) | 大きく、3D と重ならない。§E の後ならどこでもよい |
+| 8 | §6.2 宙を飛ぶボールと遅延ライブ (W7、W8) | §F の時計の上に作る |
+| 9 | §6.3 人型の動き (W29) | 最も大きい。W9 は、その後で決める |
+
+### 5.2 ブランチと取り込み
+
+- **計画書のブランチ:** 計画書と `docs/todo.md` は、develop から切った `docs/desktop-port-plan` (案) でコミットする。PR で develop に取り込む (前例は `docs/plan-reorg`)。
+- **章のブランチ:** 各章は、develop から切った `feature/*` (例 `feature/3d-small-fixes`) で行う。ブランチはユーザが GitHub で作る。
+- **取り込み:** 章ごとに PR を作り、Squash Merge で develop に取り込む。章の実装の記録 (X.7) は、実装と同じコミットに含める。
+- **単独の計画書:** 着手するときに作り、その計画のブランチで進める。
+
+### 5.3 プレリリース
+
+- **beta.5:** §A を取り込んだ後に出す (U18)。develop にある再生ボタンの直し (`docs/todo.md` §1) も一緒に出す。手順は `docs/release.md` に従い、タグはユーザが付ける。
+- **beta.6 から:** 章を取り込むたびに、出すかをユーザが決める。決めたら、ここと「Phase と Issue」の表に足す。
+- **20.0.0:** 正式リリース 20.0.0 は開発計画 §5 で行う。この計画で入れると決めた項目が済んでから出す (U1)。
+
+### 5.4 他のリポジトリ
+
+- この計画で、rcssmonitor のコードは変えない。
+- rcssmonitor の TODO §2 の状態 (未決、完了など) は、Web 版の採否と作業に合わせて直す必要がある。3D の計画 §0.2 は「web 版を直したら todo.md の状態を完了にする」としている。
+- そこで、計画の確定時に、rcsoccersim/rcssmonitor に追従 Issue を作った: https://github.com/rcsoccersim/rcssmonitor/issues/81
+  - Issue は英語で書いた (rcssmonitor の規則)。
+  - タイトル: `[RMW-01] Follow-up: Update the status of W1–W29 in docs/dev/todo.md`
+  - 独立した追従なので、この計画の計画 Issue (https://github.com/hidehisaakiyama/rcssmonitor-web/issues/9) に blocked by を付けた。採否は今すぐ反映でき、完了は Web 版で片付けるたびに付けてもらう。
+  - 本文には、採否の結果に加え、調べて気づいた次の 2 点を書いた。
+    - 総合の計画の U21 は「W1〜W11」と書くが、TODO の §2 は W29 まである。
+    - 3D の計画 §0.2 の W14 は「I で戻す」と書くが、今の rcssmonitor は I をピッチ脇の視点にしている。
+
+## §A 3D の小さな直し
+
+W12、W13、W19、W25、W26、W27。どれも小さく、互いに独立している。W13 だけは 2D にも効く。
+
+### A.1 現状と移植の元
+
+| W | Web 版 | rcssmonitor |
+|---|---|---|
+| W12 | `render3d.ts` の `BAR.capacity` = 0.1 m | `src/view3d/scene_builder.h` の `BAR_CAPACITY` = 0.15 m。ほかの値 (幅 1.4、スタミナ 0.2、間 0.08、枠 0.03、`BAR_LIFT` 0.45) は Web 版と同じ |
+| W13 | 計算は `overlay-math.ts` の `catchAreaRadii()`。描くのは 2D の `render2d/player-painter.ts` の `drawCatchArea()` と、3D の `render3d/overlays.ts`。どれも全周の円。`core/param-defaults.ts` の `min_catch_angle: -90` と `max_catch_angle: 90` は使っていない | `src/overlay_math.cpp` の `OverlayMath::catchOutline()`。2D は `src/player_painter.cpp` の `drawCatchArea()`、3D は `src/view3d/overlay_builder.cpp`。パラメータがないログは ±180 (`rcss/rcg/types.cpp`) |
+| W19 | `player-style.ts` の `playerStyle()` は、キーパーならキーパーの色を使う。`render3d.ts` は、チームのわかる確からしさ (`seen.team`) で灰色へ寄せる | `src/player_style.cpp` の `playerStyle(..., goalie)`。`SceneBuilder::addShow()` が知覚の背番号の不透明度を渡す。キャッチ範囲の濃さにも同じ値を掛ける |
+| W25 | `player-camera.ts` の `EYE_HEIGHT` = 1.65 m、見る点は 10 m 先の高さ 1.0 m | `src/view3d/player_camera_3d.cpp`。目の高さは 1.65 × 倍率、見る点の高さは 1.0 × 倍率。倍率は身長の比 (`heightRatio`) × 人型の拡大倍率 |
+| W26 | `ball.ts` の `PLACED` = 5 m を超える移動だけで、転がりと軌跡 (`ball-aids.ts`) を切る | `src/view3d/ball_3d.cpp` の `Ball3D::rolls()`。プレイモードが同じで、地面の上の移動が `Interpolate::MAX_BALL_STEP` (4 m) 以下のときだけ転がす。軌跡 (`ball_aids_3d.cpp`) も同じ |
+| W27 | `render3d.ts` の `SHADOW_HEIGHT` = 3 m | `src/view3d/sun_3d.h` の `SHADOW_HEIGHT` = 4 m |
+
+### A.2 方針
+
+- **W12:** `BAR.capacity` を 0.15 にする。
+- **W13:** キャッチ範囲の形を計算する。
+  - **計算の置き場所:** `overlay-math.ts` に `catchOutline()` を移す。2D と 3D の両方から使う (S5)。
+  - **半径と幅:** 半径は √((w/2)² + L²)、遠い角の角度は diagonal = atan2(w/2, L)、向きの幅は span = max − min。
+  - **円にする場合:** span + 2·diagonal ≥ 360° なら円にする。
+  - **それ以外の弧:** 体の向き + min − diagonal から、span + 2·diagonal の弧を描く。
+    - span < 2·diagonal なら、弧を 2 つに分けてつなぐ。
+  - **後ろの閉じ方:** span によって変わる。
+    - 180° 未満: 近い角を通ってキーパーで会う。
+    - 180°: 幅の半分の直線。
+    - 180° を超える: 両端の箱の横の辺の交点。
+  - **伸ばした範囲:** 伸ばさない長さを実線、最大と最小を点線で描く。今の作りと同じ。
+- **W19:**
+  - **色:** `playerStyle()` に引数 `goalie` (0〜1、既定 1) を足す。1 未満なら、フィールドプレイヤーの色とキーパーの色を、その割合で混ぜる。
+  - **値の渡し方:** 選手視点では、知覚の背番号の不透明度 (`sight.ts` の `seen.unum`) を渡す。
+  - **キャッチ範囲:** 濃さにも同じ値を掛け、0 なら描かない。
+  - **変えない所:** ミニマップと 2D は変えない。
+- **W25:** 目の高さと見る点の高さに、身長の比を掛ける。
+  - 身長の比 = (type.player_size + type.kickable_margin) / (sp.player_size + sp.kickable_margin)。既定のパラメータで 0.9〜1.1。
+  - 見下ろす角度は変わらない。肩越しのカメラは変えない。
+- **W26:**
+  - `interpolate.ts` が持つ規則 (プレイモードの変化、`MAX_BALL_STEP` 4 m) を関数として出し、`ball.ts` と `ball-aids.ts` から使う。
+  - `PLACED` はやめる。
+- **W27:** `SHADOW_HEIGHT` を 4 にする。
+  - 今の Web 版の人型は、どの選手も 1.85 × 1.2 = 2.22 m で、両手を上げると約 2.6 m。3 m に収まる。
+  - W29 で選手ごとの身長の比 (最大 1.1) と拡大倍率が入ると、約 2.9 m 以上になり、3 m では頭や手の影が欠けるおそれがある。
+  - rcssmonitor と同じ 4 m にしておく。
+
+### A.3 章の初めに決めること
+
+- **W13 のパラメータがないログ:** キャッチの向きのパラメータがないログ (サーバ 17 より前) を ±180 (制限なし) として読むか。
+  - 今は、ログにない値を 19.0.0 の既定値 (`param-defaults.ts`、±90) で埋める。
+  - rcssmonitor は ±180 で埋める。
+  - 案: rcssmonitor と同じく、既定値を ±180 にする。ライブではサーバが必ず値を送るので、困らない。
+- **W25 の拡大倍率:** 目の高さに、人型の拡大倍率 (Web 版は 1.2 で固定) も掛けるか。
+  - rcssmonitor は人型のとき拡大倍率を掛ける。円柱の選手では 1 にする。
+  - 掛けると、人型での目の高さが約 2 m になる。
+
+### A.4 変更するファイル (見込み)
+
+- `src/view/overlay-math.ts`
+- `src/view/player-style.ts`
+- `src/view/render2d/player-painter.ts`
+- `src/view/render3d/render3d.ts`
+- `src/view/render3d/overlays.ts`
+- `src/view/render3d/sight.ts`
+- `src/view/render3d/player-camera.ts`
+- `src/view/render3d/ball.ts`
+- `src/view/render3d/ball-aids.ts`
+- `src/view/render3d/interpolate.ts`
+- `src/core/param-defaults.ts`
+- `docs/parity.md`
+
+### A.5 テスト
+
+- **単体テスト (W13):** `catchOutline()` の形を確かめる。
+  - 対象の場面: 円、span が 180° 未満、ちょうど 180°、180° を超える、弧を 2 つに分ける。
+  - 手本: rcssmonitor の `test_overlay_math` の場面と、サーバと同じ判定で 0.05° ごとに照合する試験。
+- **単体テスト (W19):** 混ぜた色。
+- **単体テスト (W25):** 身長の比による目の高さ。
+- **単体テスト (W26):** プレイモードが変わる所と、4 m を超える置き直しで切れること。
+- **E2E テスト:**
+  - 2D と 3D で、キャッチ範囲が円でなくなること。
+  - 3D で容量のバーが太くなること。
+
+### A.6 完了条件
+
+- W12、W13、W19、W25、W26、W27 が rcssmonitor と同じ振る舞いになる。
+- 単体テストと E2E テスト (Chromium と Firefox) が通る。
+- `docs/parity.md` を直す。
+
+## §B 設定ダイアログと 3D の設定
+
+W17、W18、W20、W22、W23。3D のタブを分け、そこに新しい設定を置く。§C 以降の設定も、ここで作るタブに置く。
+
+### B.1 現状と移植の元
+
+- **Web 版:**
+  - **タブとグループ:** 3D のタブと Player Camera のタブがある。
+    - 3D のタブ: Close-up Camera、Guides、Players (Model、Shadows)、Ball、Stadium。
+    - Player Camera のタブ: Camera、Player Sight。
+  - **要約と説明の行:** 選択肢 (`choice()`) は、選んだものの要約を下の行 (`config-hint`) に出す。説明の段落 (`note()`) もある。
+  - **点線:** ツールチップのあるラベル (`.config-label[title]`) に点線を引く。チェックボックスとラジオボタンには引かない。
+  - **Default:** `settings.ts` の `resetView3d()` (`VIEW_3D_KEYS` の 16 項目) と `resetPlayerCamera()` (8 項目)。
+  - **ボールの大きさ:** `ViewOptions.ballSize` を、2D (`render2d/ball-painter.ts`) と 3D (`render3d/scene-math.ts` の `ballRadius()`) で共有する。
+  - **描き方:** レンダラは `new WebGLRenderer({ antialias: true })` で作る。FPS の表示はない。
+- **rcssmonitor:**
+  - **ダイアログ:** `src/config_dialog.cpp` の `create3DTab()`、`createPlayersBallTab()`、`createCameraTab()`。タブの名前がすべて見えるようにしている。
+    - 3D: Guides (Compass、Minimap、FPS)、Rendering (Smooth Edges、Shadows)、Stadium (Boards、Banners、Stands、Sky、Grass)。
+    - Players & Ball: Players (Model、Bodies、Figure Scale)、Ball (Pattern、Flight、Ring、Trail、Size、Ring Radius、Trail Cycles)。
+    - Camera: Close-up Camera、Player Camera、Player Sight。
+    - Default は、タブごとにそのタブの項目だけを戻す。
+  - **点線:** `src/tooltip_marker.cpp` が、ラベル、チェックボックス、ラジオボタン、グループの見出しに点線を引く。
+  - **`ball_size_3d`:** 既定 0 は実寸 (サーバの `ball_size`)。範囲は 0〜1 m で、0.01 未満は実寸。
+  - **`fps_3d`:** `src/view3d/fps_meter.cpp`。
+    - 直近 1 秒のフレーム数を、右下 (ミニマップを出すときはその上) に「60 fps · GPU 5.6 ms」と書く。
+    - 1 秒にフレームが 2 つ未満のときは「- fps」と書く。
+  - **`antialias_3d`:** 既定はオン。4 倍のマルチサンプリングの描き先に描く。
+
+### B.2 方針
+
+- **W17 (説明をツールチップへ):**
+  - 3D と Player Camera のタブの、要約の行と説明の段落をやめる。
+  - その中身は、選択肢、グループ、タブのツールチップ (`title`) に移す。
+- **W18 (タブを分ける):**
+  - 3D の 2 つのタブを、3D、Players & Ball、Camera の 3 つにする。中身は rcssmonitor にそろえ、Web 版にない項目は置かない。
+  - `VIEW_3D_KEYS` と `PLAYER_CAMERA_KEYS` を、タブごとのキーの一覧に分ける。Default はタブごとにする。
+  - 新しい設定 (W20、W22、W23、§C の W16) は、rcssmonitor と同じ場所に置く。
+- **W20 (`ball_size_3d`):**
+  - `ball_size_3d` を足し、`ballRadius()` と、ボールの大きさを使う 3D の所 (影、転がり、軌跡) はそれを読む。
+  - `ball_size` は 2D だけのものにし、そのツールチップに、3D 用が別にあることを書く。
+- **W22 (`fps_3d`):**
+  - `fps_3d` を足す (既定はオフ)。描いたフレームを 1 秒の窓で数え、3D の HUD (`src/view/hud/`) に書く。
+  - GPU の時間は、`EXT_disjoint_timer_query_webgl2` が使えるときだけ書く。
+- **W23 (`antialias_3d`):** `antialias_3d` を足す (既定はオン)。作り方は B.3 で決める。
+
+### B.3 章の初めに決めること
+
+- **W23 の作り方:** なめらかな縁を切り替える作り方。WebGL の `antialias` は、文脈を作った後に変えられない。
+  - 案 1: canvas とレンダラを作り直す。簡単だが、テクスチャなどを作り直す時間がかかる。
+  - 案 2: 既定の描き先は `antialias: false` にし、`samples: 4` の `WebGLRenderTarget` に描いて写す。rcssmonitor と同じ作りで、その場で切り替えられる。写す手間が毎フレーム増える。
+- **W17 の点線:** チェックボックスとラジオボタンのツールチップにも、点線を引くか。rcssmonitor は引く。
+- **W17 のタッチの端末:** タブレットなど、マウスを重ねられない端末では、ツールチップ (`title`) が出ない。そこで説明を読む方法 (説明を開く小さなボタンなど) が要るか (U10)。
+- **既定値の一覧:** Default のボタンのツールチップにある既定値の一覧 (`defaultView3d()` など) を、タブごとに分けるか。
+
+### B.4 変更するファイル (見込み)
+
+- `src/ui/dialogs/config-dialog.ts`
+- `src/options/settings.ts`
+- `src/view/view-state.ts`
+- `src/view/render3d/scene-math.ts`
+- `src/view/render3d/render3d.ts`
+- `src/view/hud/` (FPS)
+- `index.html` (CSS)
+- `docs/parity.md`
+
+### B.5 テスト
+
+- **単体テスト:**
+  - タブごとの Default が、そのタブの項目だけを戻すこと。
+  - `ball_size_3d` の実寸の扱い (0 と 0.01 未満)。
+  - FPS の数え方 (窓の中のフレーム数、フレームが少ないときの「-」)。
+- **E2E テスト (タブ):** タブが 3 つになり、それぞれの項目と Default が効くこと。
+- **E2E テスト (設定):**
+  - `ball_size_3d` を変えても 2D のボールは変わらないこと。
+  - `fps_3d` で数が出ること。
+  - `antialias_3d` を切り替えても描き続けること。
+
+### B.6 完了条件
+
+- 設定ダイアログの 3D の 3 つのタブが、rcssmonitor と同じ並びになる。
+- 要約と説明の行がなくなる。
+- 新しい設定 3 つ (`ball_size_3d`、`fps_3d`、`antialias_3d`) が効き、保存され、URL パラメータでも指定できる。
+- テストが通り、`docs/parity.md` を直す。
+
+## §C 3D の見た目
+
+W16、W21、W28。
+
+### C.1 現状と移植の元
+
+- **Web 版:**
+  - **影の設定:** `shadows_3d` (真偽値、既定はオン)。
+  - **影の作り:** オンのときは、影の地図を描く。
+    - 地図の大きさは 4096 px (GPU が 8192 px を扱えなければ 2048 px)。
+    - 方式は `PCFShadowMap`。
+    - 真上のカメラでは隠す。
+  - **芝:** 設定 `grass_stripes_3d` (真偽値、既定はオン) で、芝刈りの縞のあり・なしを選ぶ。
+    - 縞の幅は 5.25 m (105 m / 20) で、明るさは 1.05 倍と 0.92 倍。
+    - 縞はフィールドの絵に描き込む (`scenery.ts` の `paintGrassStripes()` を、`field-texture.ts` から呼ぶ)。
+  - **観客席:** `scenery.ts` の `Stands`。
+    - タッチライン沿いの 2 か所だけ。
+    - 観客は 8 m ごとに同じ柄を繰り返す絵 (`paintCrowd`)。
+- **rcssmonitor の影 (W16):**
+  - **設定:** `shadows_3d` = `off` / `simple` / `detailed` (既定は `simple`)。
+  - **simple の作り:** `src/view3d/sun_3d.cpp` の `Sun3D::blobShadow()` と、シェーダ `blob`。
+  - **simple の形:**
+    - 選手ごとに、足元から太陽と反対の向きへ伸ばした楕円。
+    - 長さは、高さ × |sun.xz| / sun.y。中心は足元から長さの半分の所。
+    - 半径は (長さ + 幅) / 2 と、幅 / 2。幅は胴の太さ。
+  - **simple の濃さ:** 黒の 0.4 倍。縁へ `1 − smoothstep(0.35, 1, r)` で薄くなる。
+  - **simple で描かないもの:** ゴールの枠は影なし。真上のカメラでは描かない。
+  - **detailed:** 今の Web 版の影の地図と同じもの。
+  - **計測:** 内蔵 GPU で、simple は 0.04〜0.1 ms、detailed は 1.2〜2.3 ms 増える。
+- **rcssmonitor の芝 (W21):** `src/view3d/grass_3d.cpp` の `Grass3D` と、シェーダ `ground`。
+  - **設定:** `grass_3d` = `plain` / `stripes` / `realistic` (既定は `stripes`)。設定ダイアログの 3D のタブの Stadium に置く。
+  - **見る向きで明暗が変わる縞 (シェーダ):**
+    - 明るさを ×(1 + 0.065·(0.35·light + 0.65·along)) にする。
+    - light は、縞の偶奇で ±1。
+    - along は、見る向き (水平) と、葉が倒れた向き (0, −light) の内積。
+  - **葉の細かい模様 (シェーダ):** 1.7 m ごとに繰り返すノイズで ±8%。カメラから 15 m までは全部、30 m より遠くは描かない。
+  - **地面の絵に描き込むもの:**
+    - 色むら: 23 m ごとに繰り返すノイズで ±6%。
+    - すり減り: ゴール前 (中心 x = ±49.5、半径 7 × 9 m)、PK マーク (半径 2.5 m)、センター (半径 4 m)。色 (0.50, 0.50, 0.28) へ最大 0.6 混ぜ、ノイズで斑にする。
+    - 白線にも縞と模様が掛かる。
+  - **ノイズ:** 256 px の、縦横に繰り返すノイズの絵を 1 枚作る (種は固定)。
+  - **計測:** 中継のカメラでは縞と変わらない。寄りのカメラと選手視点で 0.5 ms 増える。
+- **rcssmonitor の観客席 (W28):** `src/view3d/stands_3d.cpp` の `Stands3D`。
+  - **配置:** 4 か所。両タッチラインは ±58 m、両ゴール裏は ±39.5 m で、角は空ける。
+  - **寸法:** 前の壁は線から 7.5 m、高さ 1.2 m。16 列で、1 列は奥行き 0.85 m、高さ 0.42 m。
+  - **形:** 閉じた立体で、裏と外からは壁に見える。
+  - **通路と出入口:** 通路の階段は 14 m ごと、出入口もある。
+  - **カメラが中に入ったとき:** そのスタンドだけを描かない (`insideStand()`)。
+  - **観客の絵 (`image()`):**
+    - スタンドの全長を 1 枚に描き、柄を繰り返さない。1 m と 1 列をそれぞれ 24 px にする。
+    - ファンは、自分のチームのゴール側に固まる。
+    - 中央ほど埋まる。
+    - 人は座った正面の姿。
+    - チームの色か名前が変わったときだけ描き直す。
+
+### C.2 方針
+
+- **W16 (影の 3 択):**
+  - `shadows_3d` を 3 択にし、既定を `simple` にする。
+  - `detailed` は今の影の地図とする。
+  - `simple` は、楕円を 1 回のインスタンス描画で描く。
+  - `off` は今のオフと同じ。
+- **W21 (芝):**
+  - `grass_stripes_3d` を、3 択の `grass_3d` に置き換える (既定は `stripes`)。
+  - 色むらとすり減りは、`field-texture.ts` でフィールドの絵に描き込む。
+  - 見る向きで変わる縞と葉の模様は、地面の材質にシェーダを差し込んで描く。
+  - 定数は rcssmonitor の値をそのまま使う (S3)。
+- **W28 (観客席):**
+  - `Stands` を作り直す。寸法と観客の分け方の式は rcssmonitor の値をそのまま使う (S3)。
+  - 素材は使わず、Canvas で描く。そのため、単一 HTML は大きくならない。
+- **E2E テスト:** E2E の `openApp()` は今と同じく `shadows_3d=off` を付ける。影のテストは `simple` と `detailed` の両方を見る。
+- **性能:** fps は E2E テストでは測らない。GPU で動かしたブラウザで、`fps_3d` (§B) を使って比べる。
+
+### C.3 章の初めに決めること
+
+- **W16 の前の値:** 保存してある `shadows_3d` (true / false) と、URL パラメータの `shadows_3d=true` / `false` の移し方。
+  - 案: false は off、true は既定の simple。
+- **W16 の描き方:** 簡易な影を、自前のシェーダで描くか、放射状のぼかしのテクスチャを貼った板をインスタンスで並べるか。
+- **rcssmonitor の T13:** rcssmonitor の T13 (精緻な影と簡易な影を 2 つ持つことの見直し) の結論が出ていれば、それに合わせる。
+- **W21 の前の値:** 保存してある `grass_stripes_3d` (true / false) と、その URL パラメータの移し方。
+  - 案: true は `stripes`、false は `plain`。
+- **W21 のシェーダ:** 地面のシェーダの作り方。
+  - 案 1: three.js の材質の `onBeforeCompile` で、今の材質に式を足す。光と影の計算をそのまま使える。
+  - 案 2: `ShaderMaterial` で地面を自前で描く。光と影の計算も自分で書く。
+
+### C.4 変更するファイル (見込み)
+
+- `src/view/render3d/render3d.ts`
+- `src/view/render3d/scenery.ts`
+- `src/view/render3d/field-texture.ts`
+- 影を描く新しいモジュール
+- 芝のシェーダの新しいモジュール
+- `src/options/settings.ts`
+- `src/ui/dialogs/config-dialog.ts`
+- `test/e2e/helpers.ts`
+- `docs/parity.md`
+
+### C.5 テスト
+
+- **単体テスト (W16):** 簡易な影の楕円 (向き、長さ、中心、半径)。
+- **単体テスト (W21):**
+  - 縞の明るさ (見る向きと縞の偶奇)。
+  - すり減りの場所と量。
+  - ノイズの絵が縦横に繰り返すこと。
+- **単体テスト (W28):**
+  - スタンドの配置。
+  - カメラが中にあるときの判定。
+  - 観客の割合の式。
+  - 手本は rcssmonitor の `test_stands_3d`。
+- **E2E テスト:**
+  - 影の 3 択がそれぞれ描かれる (真上のカメラでは描かない)。
+  - 芝の 3 択がそれぞれ描かれる。
+  - スタンドが 4 か所にある。
+
+### C.6 完了条件
+
+- 影の 3 択、芝の 3 択、作り直した観客席が rcssmonitor と同じになる。
+- テストが通る。
+- 内蔵 GPU のブラウザで、simple の影が detailed より軽いことを確かめる。`realistic` の芝で、寄りのカメラの描画が遅くなりすぎないことも確かめる。
+- `docs/parity.md` を直す。
+
+## §D 3D の操作とフォーカス点
+
+W14、W15。
+
+### D.1 現状と移植の元
+
+- **Web 版の操作:**
+  - **ホイール:** 2D ではフレームを進め戻す (`app.ts` の `wheel`)。3D ではカメラを寄せる。
+    - three.js の OrbitControls の zoom が効く。
+    - 寄りのカメラでは、自分の距離を変える (`closeupWheel()`)。
+  - **Z / X / Ctrl+Z:** 3D でも 2D の倍率 (`ViewState`) だけを変える。
+  - **I キー:** 3D では、I でピッチ脇の視点、Ctrl+I で次の視点 (`keyViewpoint`)。今の rcssmonitor と同じ (rcssmonitor が Web 版から移した)。
+- **Web 版のフォーカス点:**
+  - **描くもの:** 選手からの線と円だけ。
+  - **計算:** `overlay-math.ts` の `focusPointOf()`。
+  - **描く所:** 2D は `player-painter.ts` の `drawFocusPoint()`、3D は `overlays.ts`。
+- **rcssmonitor の操作 (W14):**
+  - **ホイール:** 3D でもフレームを進め戻す (`main_window.cpp` の `stepByWheel()`)。
+  - **Z / X / Ctrl+Z:** Z は 1/1.5 倍、X と Ctrl+Z は 1.5 倍で、3D のカメラを寄せる・離す。
+  - **倍率の範囲:** 0.04〜4 (`src/view3d/cameras_3d.cpp` の `CameraController::zoom()`)。
+  - **カメラごとの寄り方:**
+    - 追うカメラ (中継、ゴール裏) は、追ったまま距離が倍率倍になる。
+    - 真上のカメラは見える高さが倍率倍になり、寄るとボールのまわりを映す。
+    - free カメラは、見ている点に向かって寄る。
+    - 寄りのカメラは、自分の距離 (`closeup_distance_3d`) を変える。
+  - **カメラを変えたとき:** 倍率は 1 に戻る。
+  - **I キー:** ピッチ脇の視点。Ctrl+I は視点を順に回る。どちらも Web 版と同じなので、変えない。3D の計画 §0.2 には「I で倍率を戻す」とあるが、今の rcssmonitor はそうなっていない (S3)。
+- **rcssmonitor のフォーカス点 (W15):** 計算は `src/overlay_math.cpp` にある。
+  - **誤差が同じになる線 (`focusNoiseLines()`):**
+    - 誤差 = a·|q − 選手| + b·|q − フォーカス点|。a と b は、選手タイプの `dist_noise_rate` と `focus_dist_noise_rate`。
+    - 線の値 = min(a, b)·d + (a + b)/2·step。step は {10, 20, 40}。
+    - 誤差の最も小さい点から 96 本の光線を出し、二分法で線の値の点を求める。それを視野の両側で切る。
+    - 濃さは、内側から {0.8, 0.55, 0.3}。
+  - **照準 (`focusTicks()`、`FocusLook`):** 半径 r の円と、0.5r〜1.5r の目盛り 4 本。1 本は選手に向く。
+  - **スポットライト:** 半径 {1, 0.66, 0.33}·r の円盤 3 枚。濃さはそれぞれ 0.12。
+  - **ほかの選手:** 0.6 倍の照準を、チームの色で描く。
+  - **3D:** 目の高さから地面へ線を引く。
+  - **設定:** `show_all_focus_points` (既定はオフ)。Focus Point がオンのときだけ効く。
+
+### D.2 方針
+
+- **W14 (操作):**
+  - 3D でも、ホイールでフレームを進め戻す。
+  - Z / X / Ctrl+Z は、3D のときは 3D のカメラの倍率を変える。
+  - カメラごとの寄り方と、カメラを変えたら倍率を戻すことは、rcssmonitor に合わせる。
+  - 寄りのカメラの距離を変えたら、開いている設定ダイアログの欄も直す。
+- **W15 (フォーカス点):**
+  - 計算 (`focusNoiseLines()`、`focusTicks()`、見た目の定数) は `overlay-math.ts` に置く。2D と 3D の両方から使う (S5)。
+  - `show_all_focus_points` を、Show のタブに足す。
+
+### D.3 章の初めに決めること
+
+- **W14 のマウス:** OrbitControls の中ボタンのドラッグで寄せる操作を残すか。
+- **W15 の 3D:** 3D での目の高さからの線に、W25 の目の高さを使うか。
+
+### D.4 変更するファイル (見込み)
+
+- `src/ui/app.ts`
+- `src/ui/shortcuts.ts`
+- `src/view/render3d/cameras.ts`
+- `src/view/render3d/render3d.ts`
+- `src/view/overlay-math.ts`
+- `src/view/render2d/player-painter.ts`
+- `src/view/render3d/overlays.ts`
+- `src/options/settings.ts`
+- `src/ui/dialogs/config-dialog.ts`
+- `docs/parity.md`
+
+### D.5 テスト
+
+- **単体テスト (W14):** カメラごとの寄り方と、倍率の範囲。手本は rcssmonitor の `test_cameras_3d`。
+- **単体テスト (W15):**
+  - 誤差が同じになる線。
+  - 照準の目盛り。
+  - 手本は rcssmonitor の `test_overlay_math`。
+- **E2E テスト:**
+  - 3D でホイールがフレームを進めること。
+  - Z / X でカメラが動くこと。
+  - 全員のフォーカス点が 2D と 3D で描かれること。
+
+### D.6 完了条件
+
+- 3D の操作と、フォーカス点の表示が rcssmonitor と同じになる。
+- テストが通る。
+- `docs/parity.md` (§4、§8) を直す。
+
+## §E アイコンと配色
+
+W1、W3。アイコンは配色ごとに色を変えるので、配色を選ぶ機能と一緒に行う。
+
+### E.1 現状と移植の元
+
+- **Web 版:**
+  - **アイコン:**
+    - `src/ui/icons.ts` に 16×16 の SVG が 16 個ある。すべて `currentColor` で描く。
+    - 一覧: open、connect、disconnect、kickOff、live、view3d、play、stop、stepBackward、stepForward、decelerate、accelerate、previousScore、nextScore、viewpoints、loop。
+    - 使うのはツールバー (`toolbar.ts`) だけ。
+  - **favicon:** ない。
+  - **配色:** `index.html` の CSS 変数を、`prefers-color-scheme` で切り替える。手で選ぶ設定はない。
+- **rcssmonitor のアイコン:**
+  - **一覧:** `icons/svg/` に 15 個ある。
+    - open、live_mode、play、stop、step_back、step_forward、slower、faster、prev_score、next_score、connect、disconnect、kick_off、loop、live_delay。
+    - 10 個は soccerwindow2 の SVG。5 個は、Web 版の形を soccerwindow2 の描き方で描き直したもの。
+  - **描き方:** `viewBox="0 0 16 16"` で、明るい配色の色で描く。
+  - **暗い配色用:** `icons/palette.txt` の色の対応で作る (例: fg `#303030` → `#e0e0e0`、paper `#ffffff` → `#505050`)。
+  - **アプリのアイコン:** `icons/app/svg/rcssmonitor.svg` (約 100 KB)。モニタの画面に、RoboCup の公式ロゴ (PNG) を埋め込んだもの。
+  - **ロゴのライセンス:** 記述はない。使い方の決まりは https://robocup.org/logo_guidelines にある。
+- **rcssmonitor の配色 (W3):**
+  - **設定:** `ui_color_scheme` = `system` / `light` / `dark` (既定は `system`)。
+  - **メニュー:** View > UI Color Scheme。選んだらすぐ保存する。
+  - **変えない所:** フィールド (2D と 3D) と 3D の HUD の色は、配色で変えない。
+
+### E.2 方針
+
+- **W1 (アイコン):**
+  - **SVG:** rcssmonitor の SVG を `icons.ts` に取り込む。
+  - **暗い配色:** 暗い配色のときは、`palette.txt` の対応で色を置き換えた SVG を使う。
+  - **描き直すとき:** 配色が変わったときだけ、アイコンを描き直す (再生ボタンの直し `a5d1605` と同じく、毎フレームは作り直さない)。
+  - **live_delay:** live_delay のアイコンも取り込み、W8 で使う。
+- **W1 (favicon):**
+  - `index.html` に `<link rel="icon">` を置く。
+  - 単一 HTML では、data URI で埋め込む。
+- **W3 (配色):**
+  - **設定:** `ui_color_scheme` を足す。
+  - **メニュー:** View > UI Color Scheme で選ぶ。
+  - **切り替え方:** `index.html` の CSS 変数を、ルートの属性 (`data-theme`) と `prefers-color-scheme` の両方で切り替える。
+  - **ブラウザの部品:** CSS の `color-scheme` も指定し、入力欄やスクロールバーなどのブラウザの部品も配色に合わせる (今は指定がない)。
+  - **変えない所:** フィールドの色は変えない (rcssmonitor と同じ)。
+
+### E.3 章の初めに決めること
+
+- **Web 版にだけあるアイコン:** 3D と Viewpoints のアイコンを、rcssmonitor の描き方で描き直すか、今のまま残すか。
+- **favicon:** RoboCup のロゴを使うか。使うなら、ロゴの使い方の決まりを確かめる。単一 HTML は約 100 KB 大きくなる。
+- **ライセンス:** soccerwindow2 由来のアイコンのライセンスを確かめ、README の謝辞に書く。
+
+### E.4 変更するファイル (見込み)
+
+- `src/ui/icons.ts`
+- `src/ui/toolbar.ts`
+- `src/ui/menubar.ts`
+- `src/options/settings.ts`
+- `index.html`
+- `README.md`
+- `docs/parity.md`
+
+### E.5 テスト
+
+- **単体テスト:**
+  - 色の対応で、暗い配色用の SVG ができること。
+  - `ui_color_scheme` の保存と読み込み。
+- **E2E テスト:**
+  - 配色を選ぶとページの色とアイコンが変わること。
+  - 再生ボタンがクリックで止まること (今のテストを残す)。
+  - favicon があること。
+
+### E.6 完了条件
+
+- ツールバーのアイコンが rcssmonitor と同じ絵になる。
+- 配色を手で選べる。
+- favicon が出る。
+- テストが通り、`docs/parity.md` を直す。
+
+## §F ライブの時計
+
+W24。
+
+### F.1 現状と移植の元
+
+- **Web 版:**
+  - **描く時刻:** ライブでは、`app.ts` の `scenePosition()` が描く時刻を決める。最新の 1 つ前のフレームから、新しいフレームが届いた時刻 (`lastFrameAt`) からの経過で補間する。
+  - **遅れ:** 1 サイクル遅れ。
+- **rcssmonitor:** `src/view3d/interpolate.cpp` の `LiveClock::advance(target, elapsed, latest)`。
+  - **跳ぶとき:** 初めてのとき、または目標との差が `SNAP` (2 サイクル) を超えたら、目標へ跳ぶ。
+  - **進め方:** それ以外は、time += clamp(elapsed, 0, `MAX_ELAPSED` 1) × clamp(1 + (target − time) / `TIME_CONSTANT` 3, 0, 2)。
+  - **範囲:** [0, latest] に収め、後ろへは戻らない。
+  - **作った理由:** フレームが届くたびに描く時刻が最大 ±0.17 サイクル跳び、速いボールが 0.3〜0.5 m 跳んで見えた。
+  - **遅れ:** 2 サイクル (`LIVE_DELAY`)。人型の振りかぶりをログと同じに見せるため。
+
+### F.2 方針
+
+- **先に確かめる:** 擬似サーバ (`npm run replay-server`) で、今の作りで速いボールがカクつくかを確かめる。
+- **時計を移す:**
+  - `LiveClock` を `src/view/render3d/interpolate.ts` に移す (three.js に依存しない、単体テストできる形)。
+  - `scenePosition()` からそれを使う。
+- **遅れ:** 1 サイクルのまま。2 サイクルにするかは、W29 で人型の振りかぶりを移すときに決める。
+- **W8 の土台:** W8 (遅延ライブ) は、この時計の目標をずらして作る (§6.2)。
+
+### F.3 章の初めに決めること
+
+- **カクつきがないとき:** カクつきが見えなかったときも、時計を入れるか。rcssmonitor と同じ作りにしておくと、W8 を移しやすい。
+
+### F.4 変更するファイル (見込み)
+
+- `src/view/render3d/interpolate.ts`
+- `src/ui/app.ts`
+- `docs/parity.md`
+
+### F.5 テスト
+
+- **単体テスト:** 時計が跳ぶ条件、追いつく速さ、後ろへ戻らないこと。手本は rcssmonitor の `test_interpolate`。
+- **E2E テスト:** ライブで、遅れて描くこと (今のテスト「shows a live game one cycle behind」) が変わらないこと。
+
+### F.6 完了条件
+
+- ライブの描く時刻が、時計で進む。
+- テストが通る。
+
+## 6. 単独の計画書にする機能
+
+着手するときに単独の計画書を作る。その計画には、それ自身の計画 ID を振る。計画 Issue は、この計画の計画 Issue のサブ Issue にする。ここには、範囲と課題だけを書く。
+
+### 6.1 ログの一覧 (W2)
+
+- **範囲:** rcssmonitor の File > Browse Game Logs と同じもの。
+  - 出どころ: GitHub のリポジトリ (Git Trees API)、archive.robocup.info (h5ai)、Apache / nginx のページのリンク。
+  - 出どころの追加と削除。
+  - 絞り込み: チーム、相手、結果、日付。
+  - ファイル名の解釈 (日時、チーム名、得点、PK の得点)。
+  - 一覧のキャッシュ (GitHub は 1 時間、archive は 1 日)。
+- **CORS:** GitHub と archive.robocup.info はブラウザから読める (§2.3)。Apache / nginx は、CORS を許さないサーバなら、案内を出すだけにする (開発計画 §5「URL を指定してログを開く」と同じ)。
+- **課題:**
+  - **API の上限:** GitHub の API は、認証なしでは 1 時間に 60 回まで。キャッシュの置き場所は、localStorage か IndexedDB。
+  - **HTML の解釈:** Apache / nginx の HTML は、`src/io/` で解釈する。`src/io/` は DOM に依存させないので、`DOMParser` を使わずに書く。
+  - **ダイアログ:** 作り (出どころの一覧、絞り込み、木の表示) と、URL から開く機能 (`fetch-log.ts`) をどう使い回すか。
+- **規模:** rcssmonitor で約 4,800 行。
+
+### 6.2 宙を飛ぶボールと遅延ライブ (W7、W8)
+
+- **W7 (宙を飛ぶボール):** rcssmonitor の `src/view3d/ball_flight_3d.cpp` (約 1,000 行) を移す。
+  - **区間:** キック、タックル、キャッチ、衝突、プレイモードの変化、置き直しで区間に切る。
+  - **浮かせ方:** 初速、次に触るまでの距離、パスの線の上の相手などから、浮かせるかと最高点を決める。
+  - **弾道:** 重力 9.8 m/s² の放物線と、反発係数 0.6 のバウンド。
+  - **決まった見た目:** キックの時刻と選手から作る値で決めるので、止めても戻しても同じ見た目になる。
+  - **設定:** `ball_flight_3d` (既定はオフ)。
+  - **効く所:** ボール、影、軌跡、キーパーの姿勢。
+- **W8 (遅延ライブ):**
+  - **設定:** `live_delay` (既定はオフ) と `live_delay_seconds` (既定 3 秒、1〜7 秒、0.5 秒刻み)。
+  - **遅らせるもの:** 2D と 3D、スコアと時刻の表示をそろえて遅らせる。
+  - **UI:** ツールバーのボタン (§E の live_delay のアイコン) と、時刻の欄の「LIVE -3.0 s」。
+  - **ボール:** ライブでは、終わりがわかった区間だけを飛ばす。
+- **課題:**
+  - 宙を飛ぶボールの判定を、ログの再生とライブで同じにすること。
+  - 審判の操作は、すぐサーバに届く (画面は数秒前を描いている) ことの見せ方。
+- **前提:** §F の時計。
+
+### 6.3 人型の動き (W29)
+
+- **範囲:** rcssmonitor の 3D の計画 §0.2 の W29 と、そこに挙げた 7-2〜7-5、9-4b、9-5a、9-5b の作業。
+  - 位相をそろえた歩きと走り。
+  - 方向つきの歩きと走り。
+  - 傾き。
+  - キックの瞬間。
+  - 首、頭、胸の分け方。
+  - 動作のクリップ。
+  - その場の向き変え。
+  - 人の体と個性 (W9 と重なる)。
+- **課題:**
+  - **作りの変更:** 姿勢を、描くたびにフレームだけから作り直す。three.js の AnimationMixer をやめ、クリップを自前で読む見込み。
+  - **素材:** 2.3 MB。単一 HTML は 3.5 MB 前後になる見込み。
+    - Quaternius の UAL と Base Characters (CC0)。
+    - 100STYLE の BVH (CC BY 4.0。出典の表示が要る)。BVH を読むか、前もって glb に変える。
+  - **ほかの項目との関係:**
+    - W24 の 2 サイクル遅れ。
+    - W25 の人型の拡大倍率。
+    - W27 の影の高さ。
+    - W16 の簡易な影の幅。
+- **規模:** rcssmonitor で、動きの中心だけで約 5,400 行、テストで約 6,000 行。
+- **W9 (人型パック):** この計画の後で入れるかを決める (U6)。
+
+## 7. テスト
+
+### 7.1 方針
+
+- **単体テスト:** 計算 (`overlay-math.ts`、`interpolate.ts`、`scene-math.ts` などの three.js に依存しない所) は、単体テストで確かめる。rcssmonitor の単体テストの場面と値を手本にする (S4)。
+- **E2E テスト:** 単一 HTML を file:// で開いて、Chromium と Firefox で行う。
+  - 3D は、テスト用のフック (`window.rcssmonitorWeb`) で描いた物の数や位置を確かめる。
+  - 3D の fps は E2E テストでは測らない (CLAUDE.md)。影 (W16)、芝 (W21)、なめらかな縁 (W23)、観客席 (W28) の重さは、GPU で動かしたブラウザで `fps_3d` を使って測る。
+
+### 7.2 各章のコミットの前
+
+- **確認:** CI と同じ確認 (lint、format:check、typecheck、test、build、build:single、test:e2e) を手元で通す。
+- **文書:** `docs/parity.md` を直す。利用者に見える変更は README にも書く。リリースノートは、プレリリースのときに書く。
+
+## 8. 対象外
+
+- **入れないと決まったもの:** W4 デスクトップから起動する、W5 審判の笛、W6 画像と動画の出力 (U3)。W4 と W6 は `docs/todo.md` §7 (対象外) に書いた。W5 は将来また検討するので、`docs/todo.md` §3 (将来の拡張) に書いた (U19)。
+- **Web 版そのものの拡張:** W10 ドラッグで選手を動かす、W11 msg の一覧 (S2)。`docs/todo.md` §3 にある。
+- **デスクトップ版の作業:** rcssmonitor の TODO の §1 (T1〜T17)。
+- **見送りの項目:** §4 の検討で見送りにした項目はない。W9 (人型パック) は対象外ではなく未決で、W29 の後で決める (U6)。
+
+## 9. 記録
+
+### 2026-12-02: 計画の作成
+
+- **ユーザの求め:** rcssmonitor に足された機能のうち、Web 版にないものを、一つずつ検討しながら移す。rcssmonitor の TODO の項目を `docs/todo.md` に写し、移す計画を作る。
+- **ユーザが決めたこと:** 移植は 20.0.0 の前にプレリリースで出す (U1)。採否は計画書の確定前にまとめて決める (U2)。
+- **調べたこと:**
+  - rcssmonitor (develop `70e9b72`) の TODO §2、3D の計画 §0.2、総合の計画、アイコンの計画、リモートのログの計画と、そのソースを調べた。
+  - Web 版 (develop `c99fbd5`) の今の作りを、項目ごとに調べた (§4 の「Web 版の今」)。
+  - archive.robocup.info と GitHub の API が `Access-Control-Allow-Origin: *` を返すことを確かめた (§2.3)。
+- **転記:** `docs/todo.md` に §4「デスクトップ版 rcssmonitor からの移植」を足した。
+  - W1〜W3、W7〜W9、W12〜W29 を §4 に写した。番号は rcssmonitor と同じにした。
+  - 入れないと決まっている W4〜W6 は、§7 (対象外) に書いた。
+  - W10 と W11 は、§3 の項目に番号を書き添えた。
+  - 前の §4〜§6 は §5〜§7 になった。
+- **気づいたこと (rcssmonitor の文書):**
+  - 総合の計画の U21 は「W1〜W11」と書くが、TODO の §2 は W29 まである。
+  - 3D の計画 §0.2 の W14 は「I で戻す」と書くが、今の rcssmonitor は I をピッチ脇の視点にしている。
+  - どちらも §5.4 の追従 Issue に書く。
+- **この後:** §4 の表を一行ずつ検討し、採否と順序を決める。
+
+### 2026-12-02: 採否と順序の検討
+
+- §4 の表を一行ずつ検討し、採否を決めた (U4〜U17)。
+  - 入れる: W1〜W3、W7、W8、W12〜W29。W1 と W2 は U3 による。
+  - 未決: W9。W29 の後で決める (U6)。
+  - 入れない: W4〜W6 (U3)。この検討で見送りにした項目はない。
+  - Claude の勧めと違うのは W21 (リアルな芝) だけ。Claude は rcssmonitor の T13 の結論を待つ未決を勧めたが、ユーザは入れると決めた (U12)。§C に、芝の現状、方針、章の初めに決めること (前の設定の移し方、シェーダの作り方)、テストを足した。
+- 検討の中で決めた細部:
+  - W3 では、CSS の `color-scheme` も指定する (§E)。
+  - W17 では、タッチの端末で説明を読む方法を §B の初めに決める (U10)。
+  - W20 で既定の 3D のボールが実寸になることを、リリースノートに書く (U11)。
+  - W24 の遅れは 1 サイクルのままにし、2 サイクルにするかは W29 で決める (U14)。
+- 順序は §5.1 の案のとおりにし、20.0.0-beta.5 は §A の後に出す (U18)。
+- 直したこと: §D に「I キーの割り当てを決める」と書いていたが、Web 版はすでに I でピッチ脇の視点、Ctrl+I で次の視点になっていて、今の rcssmonitor と同じだった (rcssmonitor が Web 版から移した)。§3.3 と §D.3 からその項目を消し、§D.1 を直した。
+- `docs/todo.md` §4 の各項目に、決めた結果を書き添えた。
+- W5 (審判の笛) について、ユーザが Web 版でも作れるかを尋ねた。
+  - 作れる。Web Audio API で鳴らせる。音は rcssmonitor が合成した WAV 2 つ (計 93 kB) を使うか、合成を移せる。
+  - ブラウザの自動再生の制限 (クリックなどの操作まで音を出せない) への案内が要る。
+  - ユーザは、この計画では入れないまま (U3) にし、将来また検討すると決めた (U19)。`docs/todo.md` の §7 から §3 へ移し、検討のメモを書いた。
+- この後: 計画を確定する。計画 ID を振り、計画 Issue、章 (§A〜§F) とプレリリースのサブ Issue、rcssmonitor への追従 Issue (§5.4) の案を示す。
+
+### 2026-12-02: 計画の確定
+
+- ユーザが計画を確かめ、Issue の案を了承した。
+- 計画 ID を RMW-01 にした。このリポジトリで最初の計画 Issue。
+- 計画 Issue (ラベル `plan`): https://github.com/hidehisaakiyama/rcssmonitor-web/issues/9
+- サブ Issue (章 §A〜§F とプレリリース): https://github.com/hidehisaakiyama/rcssmonitor-web/issues/10 〜 https://github.com/hidehisaakiyama/rcssmonitor-web/issues/16。「Phase と Issue」の表に書いた。
+- rcssmonitor への追従 Issue: https://github.com/rcsoccersim/rcssmonitor/issues/81。計画 Issue に blocked by を付けた (§5.4)。
+- これらを Project (owner `hidehisaakiyama`、number 4) に加え、Status を Todo にした。
+- 単独の計画 (W2、W7 と W8、W29) の Issue は、それぞれの計画書を作るときに、その計画の ID で作る。
+- Issue の本文にある計画書への URL は、作業ブランチ `docs/desktop-port-plan` のパスで書いた。develop に取り込んだ後、develop のパスへ直す。
+- この後: このブランチを PR で develop に取り込む。その後、ユーザの確認を受けて §A に着手する。
