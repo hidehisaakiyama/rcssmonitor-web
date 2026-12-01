@@ -138,6 +138,7 @@ import {
   ballRadius,
   fitCameraPosition,
   GOAL_HEIGHT,
+  heightRatio,
   playerSize,
   shadowOpacity,
   TEXTURE_AREA,
@@ -181,12 +182,14 @@ const NUMBER_HEIGHT = HEAD_HEIGHT + 0.75;
 /**
  * The stamina bars under the number, as the camera sees it: the stamina,
  * and below it, thinner, the stamina capacity. The number and the card go
- * up by BAR_LIFT, so that from the side the bars are above the head.
+ * up by BAR_LIFT, so that from the side the bars are above the head. The
+ * capacity bar is 0.15 m, as in rcssmonitor (0.1 m was hard to see;
+ * docs/plan/2026-12-02-00_desktop-port.md §A, W12).
  */
 const BAR = Object.freeze({
   width: 1.4,
   stamina: 0.2,
-  capacity: 0.1,
+  capacity: 0.15,
   /** Between the number's text and the bars, and between the bars. */
   gap: 0.08,
   /** The frame of the background around the fill. */
@@ -206,8 +209,13 @@ const SHADOW_OPACITY = 0.4;
  * fall to the right and toward the camera, about as long as a player is high.
  */
 const SUN = Object.freeze({ x: -60, y: 65, z: -30 });
-/** The highest that casts a shadow: the figures (2.2 m) and the crossbar. */
-const SHADOW_HEIGHT = 3;
+/**
+ * The highest that casts a shadow: the figures (2.2 m, about 2.6 m with the
+ * hands up) and the crossbar. 4 m as in rcssmonitor (src/view3d/sun_3d.h),
+ * which leaves room for taller figures
+ * (docs/plan/2026-12-02-00_desktop-port.md §A, W27).
+ */
+const SHADOW_HEIGHT = 4;
 
 /** The number labels: canvas pixels, and meters per 64 pixels. */
 const LABEL_WIDTH = 192;
@@ -670,8 +678,10 @@ export class Render3D implements FieldRenderer {
       (id) => store?.playerType(id) ?? DEFAULT_PLAYER_TYPE,
       (p) => !this.perceptions || (this.perceptions[index(p)]?.facing ?? false),
       this.ballPerceived,
+      // rcssserver tells that a player is a goalie only with its number.
+      (p) => (this.perceptions ? (this.perceptions[index(p)]?.unum ?? 0) : 1),
     );
-    this.updateCamera(frame, view, dt);
+    this.updateCamera(frame, view, dt, store, sp);
     this.fitLabels(view);
     this.updateBars(view, sp);
     this.updateBallAids(scene, view, sp);
@@ -1150,7 +1160,13 @@ export class Render3D implements FieldRenderer {
     this.ortho.updateProjectionMatrix();
   }
 
-  private updateCamera(frame: Frame | null, view: ViewState, dt: number): void {
+  private updateCamera(
+    frame: Frame | null,
+    view: ViewState,
+    dt: number,
+    store: GameStore | null,
+    sp: ServerParam,
+  ): void {
     if (this.mode === 'free' || this.mode === 'top') {
       // The free camera starts from where the last camera was.
       if (this.mode === 'free' && this.snap) {
@@ -1170,13 +1186,19 @@ export class Render3D implements FieldRenderer {
     }
     if (player) {
       // The player's place interpolates already; the direction and the field
-      // of view follow its style.
+      // of view follow its style. The eyes are as high as the player is
+      // drawn: its type's height ratio, and the figures' scale (W25 of
+      // docs/plan/2026-12-02-00_desktop-port.md §A).
       this.snap = false;
+      const type = store?.playerType(player.type);
+      const figures = this.figures?.inspect().ready ?? false;
+      const scale = (type ? heightRatio(type, sp) : 1) * (figures ? FIGURE_SCALE : 1);
       const { pose, settled } = this.playerCamera.update(
         player,
         aspect,
         this.playerCameraOptions,
         dt,
+        scale,
       );
       this.settled = settled;
       this.cameraPosition = pose.position;
@@ -1515,7 +1537,9 @@ export class Render3D implements FieldRenderer {
       const asFigure = figures && seen.facing;
       const s = asFigure ? FIGURE_SCALE : 1;
       const labelHeight = NUMBER_HEIGHT * s + (barsOver ? BAR_LIFT : 0);
-      const style = playerStyle(view.colors, view.options, sp, type, p, selected);
+      // A goalie as clearly as its number is known (W19 of
+      // docs/plan/2026-12-02-00_desktop-port.md §A).
+      const style = playerStyle(view.colors, view.options, sp, type, p, selected, seen.unum);
       const teamColor = (c: string) => color.set(c).lerp(this.unknownTeam, 1 - seen.team);
 
       o.rotation.set(0, 0, 0);

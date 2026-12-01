@@ -1,10 +1,14 @@
 // Default parameter values, used when a log or a server omits a parameter.
 //
 // Taken from what the asio-based rcssserver 19.0.0 sends to a JSON monitor
-// when it runs with built-in defaults, except ws_port (0, disabled) and
+// when it runs with built-in defaults, except ws_port (0, disabled),
 // random_seed (-1, the configuration default; the server reports the seed it
-// actually used). rcssmonitor's own table (rcss/rcg/types.cpp) is out of date
-// for about 40 of these values, e.g. player_speed_max and stamina_max.
+// actually used), and min_catch_angle and max_catch_angle (-180 and 180, not
+// -90 and 90: a log without them is from a server before 17.0.0, where a
+// goalie catches all around, as rcssmonitor reads it;
+// docs/plan/2026-12-02-00_desktop-port.md §A, W13). rcssmonitor's own table
+// (rcss/rcg/types.cpp) is out of date for about 40 of these values, e.g.
+// player_speed_max and stamina_max.
 //
 // Keys are the parameter names used on the wire, not rcssmonitor's member
 // names (for example "maxpower", not "max_power").
@@ -107,7 +111,7 @@ export const SERVER_PARAM_DEFAULTS = {
   log_date_format: '%Y%m%d%H%M%S-',
   log_times: false,
   max_back_tackle_power: 0,
-  max_catch_angle: 90,
+  max_catch_angle: 180,
   max_dash_angle: 180,
   max_dash_power: 100,
   max_goal_kicks: 3,
@@ -117,7 +121,7 @@ export const SERVER_PARAM_DEFAULTS = {
   maxneckang: 90,
   maxneckmoment: 180,
   maxpower: 100,
-  min_catch_angle: -90,
+  min_catch_angle: -180,
   min_dash_angle: -180,
   min_dash_power: 0,
   minmoment: -180,

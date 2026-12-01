@@ -7,7 +7,8 @@
 //   ball's centers of the last cycles (ballTrailPoints), facing the camera,
 //   dense along its middle and clear at its edges, narrower and fainter the
 //   older, its head never thinner than TRAIL_PIXELS. From the log alone, so that a stepped or rewound view
-//   shows the same; it breaks where the ball was placed.
+//   shows the same; it breaks where the ball was placed, by the rules of
+//   the interpolation (ballRolls of interpolate.ts).
 import {
   BufferAttribute,
   BufferGeometry,
@@ -22,7 +23,7 @@ import {
 } from 'three';
 import type { BallState } from '../../core/frame';
 import type { GameStore } from '../../core/game-store';
-import { PLACED } from './ball';
+import { ballRolls } from './interpolate';
 import { ballCenterHeight, type World } from './scene-math';
 
 export const BALL_AIDS = Object.freeze({
@@ -70,40 +71,39 @@ export function ballTrailPoints(
     return [];
   }
   const center = (b: BallState) => ({ x: b.x, y: ballCenterHeight(b, radius), z: b.y });
-  const here = store.frame(index)?.ball;
+  const here = store.frame(index);
   if (!here) {
     return [];
   }
-  const next = index + 1 < store.frameCount ? store.frame(index + 1)?.ball : undefined;
+  const next = index + 1 < store.frameCount ? store.frame(index + 1) : undefined;
   const points: TrailPoint[] = [];
   const lerp = (a: World, b: World, t: number): World => ({
     x: a.x + (b.x - a.x) * t,
     y: a.y + (b.y - a.y) * t,
     z: a.z + (b.z - a.z) * t,
   });
-  const placed = (a: BallState, b: BallState) => Math.hypot(b.x - a.x, b.y - a.y) > PLACED;
-  if (alpha > 0 && next && !placed(here, next)) {
-    points.push({ ...lerp(center(here), center(next), alpha), age: 0 });
+  if (alpha > 0 && next && ballRolls(here, next)) {
+    points.push({ ...lerp(center(here.ball), center(next.ball), alpha), age: 0 });
   }
   let later = here;
   let laterAge = alpha;
   if (points.length === 0) {
     laterAge = 0;
   }
-  points.push({ ...center(here), age: laterAge });
+  points.push({ ...center(here.ball), age: laterAge });
   for (let k = 1; laterAge < cycles; ++k) {
-    const earlier = index - k >= 0 ? store.frame(index - k)?.ball : undefined;
-    if (!earlier || placed(earlier, later)) {
+    const earlier = index - k >= 0 ? store.frame(index - k) : undefined;
+    if (!earlier || !ballRolls(earlier, later)) {
       break;
     }
     const age = laterAge + 1;
     if (age > cycles) {
       // Part of the way to it.
       const t = (cycles - laterAge) / (age - laterAge);
-      points.push({ ...lerp(center(later), center(earlier), t), age: cycles });
+      points.push({ ...lerp(center(later.ball), center(earlier.ball), t), age: cycles });
       break;
     }
-    points.push({ ...center(earlier), age });
+    points.push({ ...center(earlier.ball), age });
     later = earlier;
     laterAge = age;
   }

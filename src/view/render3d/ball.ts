@@ -2,14 +2,15 @@
 // Pattern): twelve dark pentagons, drawn by the shader from the direction
 // on the ball, so that their edges stay sharp however near the camera is.
 // It rolls as far as the log says it went (ballSpinAt), from the frames
-// alone, so that a paused, stepped or rewound view shows it turned the same.
+// alone, so that a paused, stepped or rewound view shows it turned the same;
+// not where it was placed (ballRolls of interpolate.ts).
 import { MeshLambertMaterial, Quaternion, Vector3 } from 'three';
+import type { Frame } from '../../core/frame';
 import type { GameStore } from '../../core/game-store';
+import { ballRolls } from './interpolate';
 
 /** At most this much a cycle (radians), so that a fast ball does not seem to turn back at 60 fps. */
 export const MAX_ROLL = 0.8 * Math.PI;
-/** Farther than this in a cycle (m) is a placement (a kick-off, a free kick), not rolling. */
-export const PLACED = 5;
 
 /** The corners of an icosahedron (the pentagons' centers), and for each a neighbor (a corner's direction). */
 export function pentagonCenters(): { centers: Vector3[]; toward: Vector3[] } {
@@ -111,19 +112,16 @@ interface SpinTable {
 
 const spins = new WeakMap<GameStore, SpinTable>();
 
-/** The turn of rolling from `a` to `b` (field coordinates) on a ball of `radius`, or null. */
-function roll(
-  a: { x: number; y: number },
-  b: { x: number; y: number },
-  radius: number,
-  out: Quaternion,
-  k = 1,
-): Quaternion | null {
+/**
+ * The turn of the ball of `radius` rolling from frame `a` to frame `b`, or
+ * null if it did not move or was placed.
+ */
+function roll(a: Frame, b: Frame, radius: number, out: Quaternion, k = 1): Quaternion | null {
   // World: X = field x, Z = field y. Rolling along d turns about up x d.
-  const dx = b.x - a.x;
-  const dz = b.y - a.y;
+  const dx = b.ball.x - a.ball.x;
+  const dz = b.ball.y - a.ball.y;
   const d = Math.hypot(dx, dz);
-  if (d < 1e-6 || d > PLACED) {
+  if (d < 1e-6 || !ballRolls(a, b)) {
     return null;
   }
   const angle = Math.min(MAX_ROLL, d / Math.max(1e-3, radius)) * k;
@@ -142,8 +140,8 @@ function spinTable(store: GameStore, radius: number): SpinTable {
     if (i > 0) {
       const at = (i - 1) * 4;
       q.set(t.turns[at] ?? 0, t.turns[at + 1] ?? 0, t.turns[at + 2] ?? 0, t.turns[at + 3] ?? 1);
-      const a = store.frame(i - 1)?.ball;
-      const b = store.frame(i)?.ball;
+      const a = store.frame(i - 1);
+      const b = store.frame(i);
       if (a && b && roll(a, b, radius, step)) {
         q.premultiply(step).normalize();
       }
@@ -179,8 +177,8 @@ export function ballSpinAt(
     t.turns[i * 4 + 2] ?? 0,
     t.turns[i * 4 + 3] ?? 1,
   );
-  const a = store.frame(i)?.ball;
-  const b = i + 1 < store.frameCount ? store.frame(i + 1)?.ball : undefined;
+  const a = store.frame(i);
+  const b = i + 1 < store.frameCount ? store.frame(i + 1) : undefined;
   const step = new Quaternion();
   if (alpha > 0 && a && b && roll(a, b, radius, step, alpha)) {
     out.premultiply(step).normalize();

@@ -22,6 +22,18 @@ function moved(ax: number, ay: number, bx: number, by: number, max: number): boo
   return Math.hypot(bx - ax, by - ay) > max;
 }
 
+/**
+ * Whether the ball went from frame `a` to frame `b` by itself, by the rules
+ * of the interpolation: the same play mode, and not farther than it can go
+ * in a cycle. Otherwise it was placed (a kick-off, a free kick, a move
+ * command), which breaks its roll and its trail, as in rcssmonitor
+ * (src/view3d/ball_3d.cpp Ball3D::rolls();
+ * docs/plan/2026-12-02-00_desktop-port.md §A, W26).
+ */
+export function ballRolls(a: Frame, b: Frame): boolean {
+  return a.mode === b.mode && !moved(a.ball.x, a.ball.y, b.ball.x, b.ball.y, MAX_BALL_STEP);
+}
+
 function lerpBall(a: BallState, b: BallState, t: number): BallState {
   if (moved(a.x, a.y, b.x, b.y, MAX_BALL_STEP)) {
     return a;

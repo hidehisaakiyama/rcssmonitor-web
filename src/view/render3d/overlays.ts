@@ -32,7 +32,8 @@ import { DEG2RAD, rotate, type Vec2 } from '../../core/geometry';
 import type { PlayerType, ServerParam } from '../../core/params';
 import {
   ballPath,
-  catchAreaRadii,
+  catchArea,
+  catchOutline,
   focusPointOf,
   kickAccel,
   offsideLines,
@@ -126,7 +127,11 @@ class Vertices {
   }
 }
 
-/** Line segments built every frame; dashed ones with their distances along the line. */
+/**
+ * Line segments built every frame; dashed ones with their distances along
+ * the line. Each vertex has a color and an opacity (RGBA), as rcssmonitor's
+ * overlays (src/view3d/overlay_builder.cpp).
+ */
 class Segments {
   readonly object: LineSegments;
   private readonly vertices: Vertices;
@@ -138,7 +143,7 @@ class Segments {
     this.dashed = material instanceof LineDashedMaterial;
     this.vertices = new Vertices([
       ['position', 3],
-      ['color', 3],
+      ['color', 4],
       ...(this.dashed ? [['lineDistance', 1] as const] : []),
     ]);
     this.object = new LineSegments(this.vertices.geometry, material);
@@ -151,19 +156,30 @@ class Segments {
     this.colors = [];
   }
 
-  line(a: Vec2, b: Vec2, c: Color): void {
+  line(a: Vec2, b: Vec2, c: Color, opacity = 1): void {
     this.positions.push(a.x, HEIGHT, a.y, b.x, HEIGHT, b.y);
-    this.colors.push(c.r, c.g, c.b, c.r, c.g, c.b);
+    this.colors.push(c.r, c.g, c.b, opacity, c.r, c.g, c.b, opacity);
   }
 
   /** An arc around `center` from `start` degrees clockwise on the 2D screen by `span`. */
-  arc(center: Vec2, radius: number, c: Color, start = 0, span = 360): void {
+  arc(center: Vec2, radius: number, c: Color, start = 0, span = 360, opacity = 1): void {
     const n = Math.max(4, Math.ceil((CIRCLE * span) / 360));
     let last = point(center, radius, start);
     for (let i = 1; i <= n; ++i) {
       const next = point(center, radius, start + (span * i) / n);
-      this.line(last, next, c);
+      this.line(last, next, c, opacity);
       last = next;
+    }
+  }
+
+  /** Lines through the points in order. */
+  polyline(points: readonly Vec2[], c: Color, opacity = 1): void {
+    for (let i = 1; i < points.length; ++i) {
+      const a = points[i - 1];
+      const b = points[i];
+      if (a && b) {
+        this.line(a, b, c, opacity);
+      }
     }
   }
 
@@ -203,8 +219,14 @@ const point = (center: Vec2, radius: number, deg: number): Vec2 => ({
 export class Overlays {
   readonly group = new Group();
   private readonly materials = {
-    solid: new LineBasicMaterial({ vertexColors: true }),
-    dotted: new LineDashedMaterial({ vertexColors: true, dashSize: 0.3, gapSize: 0.3 }),
+    // Transparent for the opacity of each vertex (the color's fourth value).
+    solid: new LineBasicMaterial({ vertexColors: true, transparent: true }),
+    dotted: new LineDashedMaterial({
+      vertexColors: true,
+      transparent: true,
+      dashSize: 0.3,
+      gapSize: 0.3,
+    }),
     points: new PointsMaterial({ vertexColors: true, size: 4, sizeAttenuation: false }),
   };
   private readonly solid = new Segments(this.materials.solid);
@@ -247,7 +269,10 @@ export class Overlays {
   /**
    * Builds the overlays of `frame` (interpolated, as the figures). `facing`
    * tells whether the player camera's player perceives a player's
-   * directions; `ballSeen` whether it sees the ball.
+   * directions; `ballSeen` whether it sees the ball; `knownGoalie` how
+   * likely it knows that a player is a goalie (0-1; rcssserver tells it only
+   * with the number), which draws the catch areas that clear, as rcssmonitor
+   * (docs/plan/2026-12-02-00_desktop-port.md §A, W19).
    */
   update(
     frame: Frame | null,
@@ -256,6 +281,7 @@ export class Overlays {
     playerType: (id: number) => PlayerType,
     facing: (p: PlayerState) => boolean,
     ballSeen: boolean,
+    knownGoalie: (p: PlayerState) => number = () => 1,
   ): void {
     this.solid.clear();
     this.dotted.clear();
@@ -300,8 +326,9 @@ export class Overlays {
           this.solid.arc(fp, o.focusPointSize, c);
           ++counts.focusPoints;
         }
-        if (o.showCatchArea && isGoalie(p)) {
-          this.catchArea(p, type, sp, view);
+        const goalie = isGoalie(p) ? knownGoalie(p) : 0;
+        if (o.showCatchArea && goalie > 0) {
+          this.catchArea(p, type, sp, view, goalie);
           ++counts.catchAreas;
         }
         if (o.showTackleArea && this.tackleArea(p, frame, sp, view)) {
@@ -372,17 +399,35 @@ export class Overlays {
     }
   }
 
-  /** The catchable circle, and the stretched ones dotted (player_painter.cpp drawCatchArea). */
-  private catchArea(p: PlayerState, type: PlayerType, sp: ServerParam, view: ViewState): void {
+  /**
+   * The outline of the catchable area, and the stretched ones dotted
+   * (player_painter.cpp drawCatchArea), `opacity` clear.
+   */
+  private catchArea(
+    p: PlayerState,
+    type: PlayerType,
+    sp: ServerParam,
+    view: ViewState,
+    opacity: number,
+  ): void {
     const color = p.side === Side.Left ? view.colors.leftGoalie : view.colors.rightGoalie;
-    const radii = catchAreaRadii(sp, type);
-    this.color.set(color);
-    this.solid.arc(p, radii.catchable, this.color);
-    if (radii.stretched) {
-      this.color.set(darker(color, 200));
-      for (const r of radii.stretched) {
-        this.dotted.arc(p, r, this.color);
+    const area = catchArea(sp, type);
+    // The arcs, then the lines between them and behind the goalie (each
+    // starts where an arc ends).
+    const outline = (lines: Segments, length: number) => {
+      const o = catchOutline(sp, p, length);
+      for (const arc of o.arcs) {
+        lines.arc(arc.center, arc.radius, this.color, arc.start, arc.span, opacity);
       }
+      lines.polyline(o.between, this.color, opacity);
+      lines.polyline(o.edges, this.color, opacity);
+    };
+    this.color.set(color);
+    outline(this.solid, area.catchableLength);
+    if (area.stretched) {
+      this.color.set(darker(color, 200));
+      outline(this.dotted, area.stretched.maxLength);
+      outline(this.dotted, area.stretched.minLength);
     }
   }
 
