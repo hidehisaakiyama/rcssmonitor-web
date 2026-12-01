@@ -19,9 +19,10 @@
 | `main` | リリースした状態。タグは main に付ける。リポジトリの既定のブランチ |
 | `develop` | 開発の取り込み先。次のリリースに入れるものを集める |
 | `feature/*` | 機能ごとの作業 (例 `feature/3d-view`)。develop から切り、develop に取り込む |
-| `hotfix/*` | リリース済みの版の急ぎの修正 (例 ベータの `beta.2`)。main から切り、main と develop の両方に取り込む |
+| `hotfix/*` | リリース済みの版の急ぎの修正 (例 ベータの `beta.2`)。main から切り、main に取り込む。その後に main を develop に取り込む |
 
-- 取り込みは通常の merge (マージコミットを作る) で行い、作業の段階ごとのコミットを残す。
+- `feature/*` を develop に、`hotfix/*` を main に取り込むときは、内容が機能のまとまりとして適切なら Squash Merge を使う。作業の段階ごとのコミットを残したいときは、通常の merge (マージコミットを作る) にする。
+- main と develop のあいだの取り込み (リリースのための develop → main、hotfix の後の main → develop) は、通常の merge で行う。Squash Merge にすると、取り込んだ側の履歴が元のブランチとつながらず、次に取り込むときに同じ変更がぶつかることがあるため。
 - CI は main、develop、`feature/**`、`hotfix/**` への push と、PR で動く。
 - GitHub で PR を作るときは、宛先が既定で main になる。feature ブランチの PR は develop に向ける。
 
@@ -55,7 +56,7 @@ GitHub のドキュメント (Transferring a repository) によると、移し�
    ```
 
 2. `docs/release-notes/vX.Y.Z.md` を書く (英語)。`docs/parity.md` と README の状態を確かめる。正式版 (20.0.0) では、README のベータの注記を消す。
-3. コミットして push し、CI が通るのを確かめる。そのブランチ (develop または `hotfix/*`) を main に取り込んで push し、main の CI も通るのを確かめる。`hotfix/*` は develop にも取り込む。
+3. コミットして push し、CI が通るのを確かめる。そのブランチ (develop または `hotfix/*`) を main に取り込んで push し、main の CI も通るのを確かめる。develop は通常の merge で取り込む。`hotfix/*` のときは、その後に main を develop に取り込む (通常の merge)。
 
    ```sh
    git checkout main
