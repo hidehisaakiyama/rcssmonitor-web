@@ -25,3 +25,5 @@ CLAUDE.md
 /.idea
 /.mcp.json
 /.vscode
+
+/.tmp/
