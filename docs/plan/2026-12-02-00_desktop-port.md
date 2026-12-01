@@ -5,10 +5,10 @@
 | 作成日 | 2026-12-02 |
 | 最終更新日 | 2026-12-02 |
 | 対象 | develop (`c99fbd5`。20.0.0-beta.4 に、再生ボタンの直し `a5d1605` を足したもの)。移植の元は rcssmonitor の develop (`70e9b72`) |
-| ブランチ | 計画書は develop から切った `docs/desktop-port-plan` (案) で作り、PR で develop に取り込む。各章 (§A〜§F) は develop から切った `feature/*` で行う (§5.2) |
-| 計画 ID | (計画の確定時に振る) |
-| 計画 Issue | (計画の確定時に作る) |
-| 関連 | 開発計画 [`2026-11-07-00_development.md`](2026-11-07-00_development.md) §5「正式リリース 20.0.0」。[`docs/todo.md`](../todo.md) §4 (W1〜W29)、§1 (再生ボタンの直しを次の版で出す)。rcssmonitor の TODO [`docs/dev/todo.md`](https://github.com/rcsoccersim/rcssmonitor/blob/develop/docs/dev/todo.md) §2。rcssmonitor の 3D の計画 [`2026-11-11_3d-view.md`](https://github.com/rcsoccersim/rcssmonitor/blob/develop/docs/plan/2026-11-11_3d-view.md) §0.2、§5.9、§5.10。rcssmonitor の総合の計画 [`2026-11-22-00_v20-features.md`](https://github.com/rcsoccersim/rcssmonitor/blob/develop/docs/plan/2026-11-22-00_v20-features.md) U21、§A。rcssmonitor のアイコンの計画 [`2026-11-22-01_icon-redesign.md`](https://github.com/rcsoccersim/rcssmonitor/blob/develop/docs/plan/2026-11-22-01_icon-redesign.md)、リモートのログの計画 [`2026-11-22-02_remote-logs.md`](https://github.com/rcsoccersim/rcssmonitor/blob/develop/docs/plan/2026-11-22-02_remote-logs.md) |
+| ブランチ | 計画書は develop から切った `docs/desktop-port-plan` で作り、PR で develop に取り込む。各章 (§A〜§F) は develop から切った `feature/*` で行う (§5.2) |
+| 計画 ID | RMW-01 |
+| 計画 Issue | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/9 |
+| 関連 | 開発計画 [`2026-11-07-00_development.md`](2026-11-07-00_development.md) §5「正式リリース 20.0.0」。[`docs/todo.md`](../todo.md) §4 (W1〜W29)、§1 (再生ボタンの直しを次の版で出す)。rcssmonitor の TODO [`docs/dev/todo.md`](https://github.com/rcsoccersim/rcssmonitor/blob/develop/docs/dev/todo.md) §2。rcssmonitor の 3D の計画 [`2026-11-11_3d-view.md`](https://github.com/rcsoccersim/rcssmonitor/blob/develop/docs/plan/2026-11-11_3d-view.md) §0.2、§5.9、§5.10。rcssmonitor の総合の計画 [`2026-11-22-00_v20-features.md`](https://github.com/rcsoccersim/rcssmonitor/blob/develop/docs/plan/2026-11-22-00_v20-features.md) U21、§A。rcssmonitor のアイコンの計画 [`2026-11-22-01_icon-redesign.md`](https://github.com/rcsoccersim/rcssmonitor/blob/develop/docs/plan/2026-11-22-01_icon-redesign.md)、リモートのログの計画 [`2026-11-22-02_remote-logs.md`](https://github.com/rcsoccersim/rcssmonitor/blob/develop/docs/plan/2026-11-22-02_remote-logs.md)。rcssmonitor への追従 Issue https://github.com/rcsoccersim/rcssmonitor/issues/81 (§5.4) |
 
 ## Phase と Issue
 
@@ -16,16 +16,16 @@
 
 | Phase | 内容 | 実装の記録 | Issue |
 |---|---|---|---|
-| §A | 3D の小さな直し (§A。W12、W13、W19、W25、W26、W27。U7、U11、U14、U15) | — | (確定時に作る) |
-| §B | 設定ダイアログと 3D の設定 (§B。W17、W18、W20、W22、W23。U10、U11、U13) | — | (確定時に作る) |
-| §C | 3D の見た目 (§C。W16、W21、W28。U9、U12、U16) | — | (確定時に作る) |
-| §D | 3D の操作とフォーカス点 (§D。W14、W15。U8) | — | (確定時に作る) |
-| §E | アイコンと配色 (§E。W1、W3。U3、U4) | — | (確定時に作る) |
-| §F | ライブの時計 (§F。W24。U14) | — | (確定時に作る) |
+| §A | 3D の小さな直し (§A。W12、W13、W19、W25、W26、W27。U7、U11、U14、U15) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/10 |
+| §B | 設定ダイアログと 3D の設定 (§B。W17、W18、W20、W22、W23。U10、U11、U13) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/11 |
+| §C | 3D の見た目 (§C。W16、W21、W28。U9、U12、U16) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/12 |
+| §D | 3D の操作とフォーカス点 (§D。W14、W15。U8) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/13 |
+| §E | アイコンと配色 (§E。W1、W3。U3、U4) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/14 |
+| §F | ライブの時計 (§F。W24。U14) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/15 |
 | — | 単独の計画: ログの一覧 (§6.1。W2。U3) | — | (計画書を作るときに作る) |
 | — | 単独の計画: 宙を飛ぶボールと遅延ライブ (§6.2。W7、W8。U5) | — | (計画書を作るときに作る) |
 | — | 単独の計画: 人型の動き (§6.3。W29。U17) | — | (計画書を作るときに作る) |
-| — | プレリリース 20.0.0-beta.5 (§5.3。U1、U18) | — | (確定時に作る) |
+| — | プレリリース 20.0.0-beta.5 (§5.3。U1、U18) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/16 |
 
 ## 1. 目的と方針
 
@@ -215,11 +215,11 @@ rcssmonitor の TODO §2 の W1〜W29 のうち、Web 版に入れるかを検�
 
 - この計画で、rcssmonitor のコードは変えない。
 - rcssmonitor の TODO §2 の状態 (未決、完了など) は、Web 版の採否と作業に合わせて直す必要がある。3D の計画 §0.2 は「web 版を直したら todo.md の状態を完了にする」としている。
-- そこで、計画の確定時に、rcsoccersim/rcssmonitor に追従 Issue を作る案を出す。
-  - Issue は英語で書く (rcssmonitor の規則)。
-  - 案のタイトル: `[<計画 ID>] Follow-up: Update the status of W1–W29 in docs/dev/todo.md`
-  - 独立した追従なので、この計画の計画 Issue に blocked by を付ける。
-  - 本文には、採否の結果に加え、調べて気づいた次の 2 点を書く。
+- そこで、計画の確定時に、rcsoccersim/rcssmonitor に追従 Issue を作った: https://github.com/rcsoccersim/rcssmonitor/issues/81
+  - Issue は英語で書いた (rcssmonitor の規則)。
+  - タイトル: `[RMW-01] Follow-up: Update the status of W1–W29 in docs/dev/todo.md`
+  - 独立した追従なので、この計画の計画 Issue (https://github.com/hidehisaakiyama/rcssmonitor-web/issues/9) に blocked by を付けた。採否は今すぐ反映でき、完了は Web 版で片付けるたびに付けてもらう。
+  - 本文には、採否の結果に加え、調べて気づいた次の 2 点を書いた。
     - 総合の計画の U21 は「W1〜W11」と書くが、TODO の §2 は W29 まである。
     - 3D の計画 §0.2 の W14 は「I で戻す」と書くが、今の rcssmonitor は I をピッチ脇の視点にしている。
 
@@ -847,3 +847,15 @@ W24。
   - ブラウザの自動再生の制限 (クリックなどの操作まで音を出せない) への案内が要る。
   - ユーザは、この計画では入れないまま (U3) にし、将来また検討すると決めた (U19)。`docs/todo.md` の §7 から §3 へ移し、検討のメモを書いた。
 - この後: 計画を確定する。計画 ID を振り、計画 Issue、章 (§A〜§F) とプレリリースのサブ Issue、rcssmonitor への追従 Issue (§5.4) の案を示す。
+
+### 2026-12-02: 計画の確定
+
+- ユーザが計画を確かめ、Issue の案を了承した。
+- 計画 ID を RMW-01 にした。このリポジトリで最初の計画 Issue。
+- 計画 Issue (ラベル `plan`): https://github.com/hidehisaakiyama/rcssmonitor-web/issues/9
+- サブ Issue (章 §A〜§F とプレリリース): https://github.com/hidehisaakiyama/rcssmonitor-web/issues/10 〜 https://github.com/hidehisaakiyama/rcssmonitor-web/issues/16。「Phase と Issue」の表に書いた。
+- rcssmonitor への追従 Issue: https://github.com/rcsoccersim/rcssmonitor/issues/81。計画 Issue に blocked by を付けた (§5.4)。
+- これらを Project (owner `hidehisaakiyama`、number 4) に加え、Status を Todo にした。
+- 単独の計画 (W2、W7 と W8、W29) の Issue は、それぞれの計画書を作るときに、その計画の ID で作る。
+- Issue の本文にある計画書への URL は、作業ブランチ `docs/desktop-port-plan` のパスで書いた。develop に取り込んだ後、develop のパスへ直す。
+- この後: このブランチを PR で develop に取り込む。その後、ユーザの確認を受けて §A に着手する。
