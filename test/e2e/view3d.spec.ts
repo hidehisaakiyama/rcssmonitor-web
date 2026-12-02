@@ -423,10 +423,15 @@ test('zooms the cameras with Z and X, back with another camera; the middle butto
   const before = await away();
   await page.keyboard.press('z');
   await expect.poll(away).toBeCloseTo(before / 1.5, 2);
-  // In 2D, Z zooms the field as before.
+  // In 2D, Z zooms the field as before. Opened in 3D, the 2D view fits the
+  // field to the canvas when it first draws: drawn now, before the scale is read.
   await page.keyboard.press('d');
   await expect.poll(() => kind(page)).toBe('2d');
-  const scale = await hook(page, (h) => h.view.fieldScale);
+  const scale = await hook(page, (h) => {
+    h.renderNow();
+    return h.view.fieldScale;
+  });
+  expect(scale).toBeGreaterThan(1);
   await page.keyboard.press('z');
   expect(await hook(page, (h) => h.view.fieldScale)).toBeCloseTo(scale * 1.5, 9);
 
