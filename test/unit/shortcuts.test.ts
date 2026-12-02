@@ -16,14 +16,16 @@ const noop = () => {};
 /** True if one of the handlers uses the key. */
 function handled(k: KeySpec): boolean {
   const e = {
-    key: k.key,
+    // With Shift, the browsers give the letter in upper case.
+    key: k.shift ? k.key.toUpperCase() : k.key,
     ctrlKey: k.ctrl ?? false,
     metaKey: false,
     altKey: k.alt ?? false,
-    shiftKey: false,
+    shiftKey: k.shift ?? false,
   } as KeyboardEvent;
   const actions = {
     open: noop,
+    browseLogs: noop,
     toggle3d: noop,
     nextCamera: noop,
     // As in 3D: I and Ctrl+I are the viewpoints, Z, X and Ctrl+Z the camera's zoom.
@@ -45,7 +47,8 @@ function handled(k: KeySpec): boolean {
   );
 }
 
-const id = (k: KeySpec) => `${k.ctrl ? 'C-' : ''}${k.alt ? 'A-' : ''}${k.key.toLowerCase()}`;
+const id = (k: KeySpec) =>
+  `${k.ctrl ? 'C-' : ''}${k.shift ? 'S-' : ''}${k.alt ? 'A-' : ''}${k.key.toLowerCase()}`;
 
 describe('the shortcut list', () => {
   const listed = new Set(SHORTCUTS.flatMap((s) => s.keys.map(id)));
@@ -86,6 +89,7 @@ describe('the shortcut list', () => {
       ({ key: k, ctrlKey: ctrl, metaKey: false, altKey: false, shiftKey: false }) as KeyboardEvent;
     const actions = (in3d: boolean) => ({
       open: noop,
+      browseLogs: noop,
       toggle3d: noop,
       nextCamera: noop,
       viewpoint: () => in3d,
@@ -116,6 +120,32 @@ describe('the shortcut list', () => {
     expect(handleWindowKey(actions(false), key('z'))).toBe(false);
     expect(handleViewKey(view, key('z'))).toBe(true);
     expect(view.fieldScale).toBeGreaterThan(before);
+  });
+
+  it('browses the game logs with Ctrl+Shift+B, not the ball of Ctrl+B', () => {
+    const browsed: string[] = [];
+    const e = (key: string, shift: boolean, meta = false) =>
+      ({ key, ctrlKey: !meta, metaKey: meta, altKey: false, shiftKey: shift }) as KeyboardEvent;
+    const actions = {
+      open: noop,
+      browseLogs: () => browsed.push('b'),
+      toggle3d: noop,
+      nextCamera: noop,
+      viewpoint: () => false,
+      zoom: () => false,
+      toggleMenuBar: noop,
+      playerTypes: noop,
+      preference: noop,
+      fullScreen: noop,
+    };
+    expect(handleWindowKey(actions, e('B', true))).toBe(true);
+    // Command+Shift+B on macOS.
+    expect(handleWindowKey(actions, e('B', true, true))).toBe(true);
+    expect(browsed).toEqual(['b', 'b']);
+    // Ctrl+B is the ball (handleViewKey).
+    expect(handleWindowKey(actions, e('b', false))).toBe(false);
+    expect(browsed).toHaveLength(2);
+    expect(keyLabel({ key: 'b', ctrl: true, shift: true })).toBe('Ctrl+Shift+B');
   });
 
   it('names the keys', () => {

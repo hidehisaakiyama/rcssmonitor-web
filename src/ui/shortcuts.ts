@@ -160,6 +160,8 @@ export function handleMonitorKey(actions: MonitorKeyActions, e: KeyboardEvent): 
 
 export interface WindowKeyActions {
   open(): void;
+  /** File > Browse Game Logs (Ctrl+Shift+B). */
+  browseLogs(): void;
   toggle3d(): void;
   nextCamera(): void;
   /**
@@ -180,14 +182,21 @@ export interface WindowKeyActions {
 
 /**
  * Window keys (rcssmonitor MainWindow::createActionsFile and
- * createActionsView): Ctrl+O, Ctrl+M (menu bar), Ctrl+H (player types),
- * Ctrl+V (preference), F11 and Alt+Enter (full screen).
+ * createActionsView): Ctrl+O, Ctrl+Shift+B (the game logs on GitHub),
+ * Ctrl+M (menu bar), Ctrl+H (player types), Ctrl+V (preference), F11 and
+ * Alt+Enter (full screen).
  */
 export function handleWindowKey(actions: WindowKeyActions, e: KeyboardEvent): boolean {
   const ctrl = e.ctrlKey || e.metaKey;
   // I, Ctrl+I: not in rcssmonitor (3D). Ctrl+Shift+I stays the browser's (the developer tools).
   if (e.key.toLowerCase() === 'i' && !e.altKey && !e.shiftKey) {
     return actions.viewpoint(ctrl);
+  }
+  // Ctrl+Shift+B: the browser's bookmarks bar is not shown or hidden on the page
+  // (docs/plan/2026-12-03-00_log-browser.md D7; docs/parity.md §8).
+  if (ctrl && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b') {
+    actions.browseLogs();
+    return true;
   }
   if (e.shiftKey) {
     return false;
@@ -241,6 +250,7 @@ export interface KeySpec {
   /** KeyboardEvent.key. */
   readonly key: string;
   readonly ctrl?: boolean;
+  readonly shift?: boolean;
   readonly alt?: boolean;
 }
 
@@ -265,7 +275,7 @@ const KEY_NAMES: Readonly<Record<string, string>> = {
 
 export function keyLabel(k: KeySpec): string {
   const name = KEY_NAMES[k.key] ?? (k.key.length === 1 ? k.key.toUpperCase() : k.key);
-  return `${k.ctrl ? CTRL_LABEL : ''}${k.alt ? 'Alt+' : ''}${name}`;
+  return `${k.ctrl ? CTRL_LABEL : ''}${k.shift ? 'Shift+' : ''}${k.alt ? 'Alt+' : ''}${name}`;
 }
 
 const key = (k: string): KeySpec => ({ key: k });
@@ -276,6 +286,11 @@ const digits = (withCtrl: boolean): KeySpec[] =>
 /** Every key, with what it does (rcssmonitor's status tips). */
 export const SHORTCUTS: readonly Shortcut[] = [
   { group: 'File', keys: [ctrl('o')], action: 'Open a game log file' },
+  {
+    group: 'File',
+    keys: [{ key: 'b', ctrl: true, shift: true }],
+    action: 'Browse the game logs on GitHub, and open them',
+  },
   {
     group: 'Monitor',
     keys: [ctrl('c')],

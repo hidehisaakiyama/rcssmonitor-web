@@ -6,6 +6,7 @@ import { formatBytes } from '../core/number-format';
 import { fetchLog, HttpError, isMixedContent, logNameFromUrl, parseLogUrl } from '../io/fetch-log';
 import { describeFormat } from '../io/format';
 import { LiveClient, type LiveState } from '../io/live/client';
+import { createLogSource, DEFAULT_LOG_SOURCES } from '../io/log-sources/sources';
 import { loadLogFile, type LoadedLog } from '../io/log-loader';
 import {
   connectionFromUrl,
@@ -13,6 +14,7 @@ import {
   saveConnection,
   type ConnectionSettings,
 } from '../options/connection';
+import { LocalListingCache } from '../options/log-list-cache';
 import {
   DEFAULT_APP_SETTINGS,
   closeupOptions,
@@ -45,6 +47,7 @@ import { ContextMenu, type MenuItem } from './context-menu';
 import { ConfigDialog } from './dialogs/config-dialog';
 import { showConnectDialog } from './dialogs/connect-dialog';
 import { createShortcutDialog, showAboutDialog } from './dialogs/help-dialogs';
+import { LogBrowserDialog } from './dialogs/log-browser-dialog';
 import { showOpenUrlDialog } from './dialogs/open-url-dialog';
 import type { Panel } from './dialogs/panel';
 import { PlayerTypeDialog } from './dialogs/player-type-dialog';
@@ -74,6 +77,8 @@ export class App {
   readonly settings: AppSettings = { ...DEFAULT_APP_SETTINGS };
   readonly config: ConfigDialog;
   readonly playerTypes: PlayerTypeDialog;
+  /** File > Browse Game Logs, made when it is shown first (as rcssmonitor's). */
+  private logBrowser: LogBrowserDialog | null = null;
   private readonly shortcuts: Panel;
   private readonly settingsStore: SettingsStore;
   private readonly root: HTMLElement;
@@ -563,6 +568,13 @@ export class App {
         label: 'Open Game Log from URL...',
         action: () => void this.openUrlDialog(),
       },
+      {
+        id: 'file-browse-logs',
+        label: 'Browse Game Logs...',
+        shortcut: `${CTRL_LABEL}Shift+B`,
+        title: 'Browse the game logs on GitHub (e.g. those of RoboCup 2026), and open them.',
+        action: () => this.browseLogs(),
+      },
     ];
   }
 
@@ -779,6 +791,22 @@ export class App {
     }
   }
 
+  /**
+   * File > Browse Game Logs (Ctrl+Shift+B): the dialog of the sources, made
+   * once; a log chosen in it opens from its URL.
+   */
+  browseLogs(): void {
+    if (!this.logBrowser) {
+      const dialog = new LogBrowserDialog(this.root, { open: (url) => void this.openUrl(url) });
+      const cache = new LocalListingCache();
+      for (const text of DEFAULT_LOG_SOURCES) {
+        dialog.addSource(createLogSource(text, { cache }));
+      }
+      this.logBrowser = dialog;
+    }
+    this.logBrowser.panel.show();
+  }
+
   /** Stops a download: another log or a connection takes over. */
   private cancelDownload(): void {
     if (this.download) {
@@ -972,6 +1000,7 @@ export class App {
     }
     const windowKeys = {
       open: () => this.fileInput.click(),
+      browseLogs: () => this.browseLogs(),
       toggle3d: () => void this.toggle3d(),
       nextCamera: () => this.nextCamera(),
       viewpoint: (next: boolean) => this.keyViewpoint(next),

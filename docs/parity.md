@@ -85,7 +85,8 @@ rcssmonitor (Qt 版) の機能と、rcssmonitor-web での扱いをまとめた�
 | 機能 | rcssmonitor | Phase | 状態 | 備考 |
 |---|---|---|---|---|
 | ログを開く (Ctrl+O) | main_window.cpp:1743-1785 | 3 | 済 | ボタンと Ctrl+O のほか、ドラッグ＆ドロップでも開ける。開くと全体表示に戻り、先頭で止まる |
-| URL を指定してログを開く | (rcssmonitor にない) | 20.0.0 | 済 | File > Open Game Log from URL、または URL パラメータ `log`。サーバが他のサイトからの読み込みを許していること (CORS) が要る。https のページからは、localhost 以外の http:// の URL を読めない。読めなければ、ステータスバーに URL を新しいタブで開くリンクを出す (保存したファイルを開いてもらう)。ダウンロードの進捗を出し、別のログを開くか接続すると、ダウンロードをやめる。GitHub のファイルのページ (`github.com/…/blob/…`) と raw のリンクは `raw.githubusercontent.com` から読み、Git LFS のファイルは `media.githubusercontent.com` から読む (公開リポジトリのみ) |
+| URL を指定してログを開く | main_window.cpp:340-347 (rcssmonitor 20) | 20.0.0 | 済 | File > Open Game Log from URL、または URL パラメータ `log`。サーバが他のサイトからの読み込みを許していること (CORS) が要る。https のページからは、localhost 以外の http:// の URL を読めない。読めなければ、ステータスバーに URL を新しいタブで開くリンクを出す (保存したファイルを開いてもらう)。ダウンロードの進捗を出し、別のログを開くか接続すると、ダウンロードをやめる。GitHub のファイルのページ (`github.com/…/blob/…`) と raw のリンクは `raw.githubusercontent.com` から読み、Git LFS のファイルは `media.githubusercontent.com` から読む (公開リポジトリのみ)。rcssmonitor 20 にある Ctrl+Shift+O、最近の URL の一覧、URL のドロップ、コピーの保存 (Save a Copy of Game Log)、ダウンロードしたログのキャッシュは入れていない (計画書 `2026-12-03-00_log-browser.md` D5、`docs/todo.md` §4.2) |
+| ログの一覧 (File > Browse Game Logs、Ctrl+Shift+B) | log_browser_dialog.cpp、github_log_source.cpp、log_file_name.cpp、main_window.cpp:349-355 (rcssmonitor 20) | 20.0.0 | 一部 | 計画書 `2026-12-03-00_log-browser.md` の Phase 1 で、GitHub の公開リポジトリ (既定は `rcsoccersim/RoboCup2026`) を入れた。Web サーバの一覧 (archive.robocup.info)、出どころの足し引き、絞り込みは Phase 2、3 で入れる。モードレスのダイアログで、ログを開いても閉じない。ディレクトリの木に、日時、チーム、得点 (PK 戦の得点も)、大きさ (1024 を単位に) を出し、列の見出しで並べ替える (ディレクトリが先)。ダブルクリック、Enter、Open で、URL から開くのと同じ経路で開く。一覧は Git Trees API で読み、1 時間はそれを使う (Reload で読み直す)。GitHub の上限 (アカウントなしで 1 時間に 60 回) に達したら解除の時刻を出し、前に読んだ一覧があれば古くても出す。rcssmonitor と違うところ: 一覧はファイルでなく localStorage に置く (全体で 1 MB まで。超えたら古いものから消す)。`User-Agent` はブラウザのものになり、`X-GitHub-Api-Version` は送らない (他のサイトへの要求で前もって問い合わせが要るヘッダのため)。CORS の拒否とつながらないことは、ブラウザが見分けさせないので同じ知らせになる。木はキー (↑ ↓ ← → Home End Enter) で操作する (rcssmonitor の Qt の木と同じ範囲)。ファイル名の日時は各部分の範囲を確かめる (JavaScript の `Date` は 13 月などを繰り上げて受け入れるため) |
 | JSON rcg、テキスト rcg v4〜v6、gzip | rcss/rcg/parser.cpp:56-131 | 1 | 済 | Worker で解析する。不正な行は飛ばして警告にする。テキスト rcg の `stime` は推定する |
 | バイナリ rcg v1〜v3 | rcss/rcg/parser_v1〜v3 | 将来 | 対象外 | |
 | 読み込みの進捗表示 | rcg_handler.cpp:59-123 | 1 | 済 | ステータスバーに展開と解析の進捗を出す |
@@ -151,6 +152,8 @@ rcssmonitor のショートカットは、Web 版でも同じキーで使える�
 | キー | rcssmonitor の機能 | Web 版 | ブラウザの機能 (重なるもの) |
 |---|---|---|---|
 | Ctrl+O | ログを開く | 同じ | ファイルを開く |
+| Ctrl+Shift+O | URL からログを開く (rcssmonitor 20) | 対象外 (メニューから開く。計画書 `2026-12-03-00_log-browser.md` D5) | Chrome のブックマーク マネージャ、Firefox のブックマークの管理 |
+| Ctrl+Shift+B | ログの一覧 (rcssmonitor 20) | 同じ | ブックマークバーの表示切替 |
 | Ctrl+Q | 終了 | 対象外 (何もしない) | Firefox の終了 (Linux / Windows) |
 | Ctrl+C | 接続 | 同じ。文字を選択している間はコピーに譲る | コピー |
 | Ctrl+L | ライブモード | 同じ | アドレスバー |

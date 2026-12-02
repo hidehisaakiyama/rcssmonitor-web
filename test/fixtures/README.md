@@ -54,6 +54,14 @@ asio 版 rcssserver 19.0.0 (`feature/asio-migration`) を `server::ws_port` だ�
 
 取得するときの注意: このサーバは環境変数 `HOME` を変えても、実際のホームの `~/.rcssserver/` に設定ファイル (`server.conf`、`player.conf`、`CSVSaver.conf`) がなければ作る。設定ディレクトリは環境変数 `RCSS_CONF_DIR` で変えられる。
 
+## log-sources/ (ログの一覧の出どころの応答)
+
+rcssmonitor の `test/data/` から写したもの (rcssmonitor も GPL-3.0-or-later)。File > Browse Game Logs の単体テストが使う (計画書 `docs/plan/2026-12-03-00_log-browser.md` §6)。
+
+| ファイル | 内容 |
+|---|---|
+| `github_tree.json` | GitHub の Git Trees API の応答。`rcsoccersim/RoboCup2026` の木の一部 (2026-11-24): `logs/Finals`、`logs/GroupA`、`logs/GroupQ` のログ 21 本と、その `.rcl.gz`、`.gitattributes`、`README.md`。rcssmonitor の develop (`d68ce41`) から写した |
+
 ## fonts/ (テスト用フォント)
 
 DejaVu Sans と DejaVu Sans Bold の ASCII 部分集合 (WOFF)。E2E のスクリーンショット回帰テストで全フォントをこれに切り替え、環境に依存しない画像にする。作り方とライセンスは `fonts/LICENSE.txt`。
