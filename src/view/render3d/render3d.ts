@@ -53,6 +53,7 @@ import {
   InstancedMesh,
   LineBasicMaterial,
   LineSegments,
+  Matrix4,
   Mesh,
   MeshBasicMaterial,
   MeshLambertMaterial,
@@ -63,6 +64,7 @@ import {
   PerspectiveCamera,
   Plane,
   PlaneGeometry,
+  Quaternion,
   Raycaster,
   RingGeometry,
   Scene,
@@ -143,24 +145,32 @@ import {
   staminaRate,
   BALL_SIZE_3D,
   ballRadius,
+  blobShadow,
   fitCameraPosition,
   GOAL_HEIGHT,
   heightRatio,
   playerSize,
+  SHADOW_OPACITY,
   shadowOpacity,
+  SUN,
   TEXTURE_AREA,
   yaw,
+  type GrassMode,
+  type ShadowMode,
   type World,
 } from './scene-math';
 import { FULL, perceiveBall, perceivePlayer, type Perception } from './sight';
-import { FAR_GROUND, Sky, Stands } from './scenery';
+import { blobTexture } from './blob';
+import { injectGrass, noiseTexture, type GrassUniforms } from './grass';
+import { FAR_GROUND, Sky } from './scenery';
+import { Stands } from './stands';
 import { Stadium, type StadiumState } from './stadium';
 
 const PLAYERS = 2 * MAX_PLAYER;
 
-/** The parts of the scenery shown (scenery.ts, ball.ts; the 3D tab). */
+/** The parts of the scenery shown (grass.ts, scenery.ts, stands.ts, ball.ts; the 3D tab). */
 export interface Scenery {
-  readonly stripes: boolean;
+  readonly grass: GrassMode;
   readonly sky: boolean;
   readonly stands: boolean;
   readonly ballPattern: boolean;
@@ -207,15 +217,8 @@ const BAR_LIFT = 0.45;
 const CAPACITY_COLOR = '#4aa3ff';
 /** The smoothing cameras count as still within this distance of where they go. */
 const SETTLED = 0.02;
-/** The sun's shadows: how far beyond the drawn ground they reach (m), and how dark they are. */
+/** The detailed shadows: how far beyond the drawn ground they reach (m). Where the sun is: SUN. */
 const SHADOW_MARGIN = 4;
-const SHADOW_OPACITY = 0.4;
-/**
- * Where the sun is: beyond the far touch line on the left, 44 degrees up, so
- * that from the near side (the broadcast and close-up cameras) the shadows
- * fall to the right and toward the camera, about as long as a player is high.
- */
-const SUN = Object.freeze({ x: -60, y: 65, z: -30 });
 /**
  * The highest that casts a shadow: the figures (2.2 m, about 2.6 m with the
  * hands up) and the crossbar. 4 m as in rcssmonitor (src/view3d/sun_3d.h),
@@ -287,10 +290,27 @@ export interface Render3DState {
   readonly numberHeight: number;
   /** The highest number's text on the screen, in CSS pixels (0: none shown). */
   readonly largestNumber: number;
-  /** Whether the sun casts the shadows (on, and not from the top camera), and their map's size. */
-  readonly shadows: { readonly cast: boolean; readonly mapSize: number };
+  /**
+   * The shadows: the mode; whether the sun casts the detailed ones (and
+   * not from the top camera) and their map's size; the simple ones drawn
+   * (0 when not shown), and the first one (its middle and radii).
+   */
+  readonly shadows: {
+    readonly mode: ShadowMode;
+    readonly cast: boolean;
+    readonly mapSize: number;
+    readonly blobs: number;
+    readonly firstBlob: {
+      readonly x: number;
+      readonly z: number;
+      readonly length: number;
+      readonly width: number;
+    } | null;
+  };
   /** The scenery shown, and how the ball is turned (x, y, z, w). */
   readonly scenery: Scenery;
+  /** The stands drawn (0 far, 1 near, 2 behind the left goal, 3 behind the right goal), while shown. */
+  readonly stands: readonly number[];
   readonly ballTurn: readonly number[];
   /** The ring around the ball (its line's width as drawn, m), and the points of its trail. */
   readonly ballRing: { readonly visible: boolean; readonly radius: number; readonly width: number };
@@ -442,7 +462,8 @@ export class Render3D implements FieldRenderer {
   private readonly setBallPatterned: (on: boolean) => void;
   private readonly sky = new Sky();
   private readonly stands: Stands;
-  private scenery: Scenery = { stripes: false, sky: false, stands: false, ballPattern: false };
+  private scenery: Scenery = { grass: 'plain', sky: false, stands: false, ballPattern: false };
+  private readonly grassUniforms: GrassUniforms;
   private readonly ballRing = new BallRing();
   private readonly ballTrail = new BallTrail();
   private ballAids: BallAids = {
@@ -456,7 +477,9 @@ export class Render3D implements FieldRenderer {
   /** The sun, which casts the players' and the goals' shadows on shadowGround. */
   private readonly sun: DirectionalLight;
   private readonly shadowGround: Mesh;
-  private shadowsOn = false;
+  private shadowMode: ShadowMode = 'off';
+  /** The simple shadows, one for each player drawn (blobShadow()). */
+  private readonly blobs: InstancedMesh;
   /** The players drawn, by instance of the bodies and heads, for playerAt(). */
   private drawnPlayers: PlayerState[] = [];
   private counts = {
@@ -505,9 +528,21 @@ export class Render3D implements FieldRenderer {
     this.fieldTexture = this.track(new CanvasTexture(this.fieldCanvas));
     this.fieldTexture.colorSpace = SRGBColorSpace;
     this.fieldTexture.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+    // The realistic grass's stripes and blades by the camera (grass.ts).
+    this.grassUniforms = {
+      grassRealistic: { value: 0 },
+      grassCamera: { value: new Vector3() },
+      grassNoise: { value: this.track(noiseTexture()) },
+    };
+    const groundMaterial = this.track(
+      new MeshBasicMaterial({ map: this.fieldTexture, depthWrite: false }),
+    );
+    groundMaterial.onBeforeCompile = (shader) => {
+      injectGrass(shader, this.grassUniforms);
+    };
     const ground = new Mesh(
       this.track(new PlaneGeometry(TEXTURE_AREA.length, TEXTURE_AREA.width)),
-      this.track(new MeshBasicMaterial({ map: this.fieldTexture, depthWrite: false })),
+      groundMaterial,
     );
     ground.rotation.x = -Math.PI / 2;
     ground.renderOrder = -1;
@@ -536,6 +571,20 @@ export class Render3D implements FieldRenderer {
     this.shadowGround.receiveShadow = true;
     this.shadowGround.visible = false;
     this.scene.add(this.shadowGround);
+    // The simple shadows: a soft ellipse under each player, as low (U26).
+    this.blobs = this.instanced(
+      new PlaneGeometry(2, 2).rotateX(-Math.PI / 2),
+      this.track(
+        new MeshBasicMaterial({
+          color: 0x000000,
+          map: this.track(blobTexture()),
+          transparent: true,
+          opacity: SHADOW_OPACITY,
+          depthWrite: false,
+        }),
+      ),
+    );
+    this.blobs.visible = false;
 
     this.scene.add(this.goal(-1), this.goal(1), this.overlays.group);
     this.stadium = new Stadium(this.fieldTexture.anisotropy);
@@ -789,6 +838,10 @@ export class Render3D implements FieldRenderer {
       (p) => (this.perceptions ? (this.perceptions[index(p)]?.unum ?? 0) : 1),
     );
     this.updateCamera(frame, view, dt, store, sp);
+    // Where the camera is: the realistic grass's stripes look by it, and a
+    // stand with it inside is not drawn.
+    this.grassUniforms.grassCamera.value.copy(this.camera.position);
+    this.stands.follow(this.camera.position);
     this.fitLabels(view);
     this.updateBars(view, sp);
     this.updateBallAids(scene, view, sp);
@@ -944,13 +997,14 @@ export class Render3D implements FieldRenderer {
   }
 
   /**
-   * The mowed stripes, the sky (with the haze over the far ground), the
-   * stands and the ball's pattern (which then rolls).
+   * The grass (plain, the mowed stripes, or realistic), the sky (with the
+   * haze over the far ground), the stands and the ball's pattern (which
+   * then rolls).
    */
   setScenery(scenery: Scenery): void {
     const s = this.scenery;
     if (
-      scenery.stripes === s.stripes &&
+      scenery.grass === s.grass &&
       scenery.sky === s.sky &&
       scenery.stands === s.stands &&
       scenery.ballPattern === s.ballPattern
@@ -958,6 +1012,7 @@ export class Render3D implements FieldRenderer {
       return;
     }
     this.scenery = { ...scenery };
+    this.grassUniforms.grassRealistic.value = scenery.grass === 'realistic' ? 1 : 0;
     this.sky.mesh.visible = scenery.sky;
     this.scene.fog = scenery.sky ? this.sky.fog : null;
     this.stands.group.visible = scenery.stands;
@@ -1024,12 +1079,16 @@ export class Render3D implements FieldRenderer {
     );
   }
 
-  /** The sun's shadows of the players and the goals (not from the top camera: they would crowd it). */
-  setShadows(on: boolean): void {
-    if (on === this.shadowsOn) {
+  /**
+   * The sun's shadows (not from the top camera: they would crowd it): none,
+   * simple (a soft ellipse under each player), or detailed (the shadow map
+   * of the players and the goals).
+   */
+  setShadows(mode: ShadowMode): void {
+    if (mode === this.shadowMode) {
       return;
     }
-    this.shadowsOn = on;
+    this.shadowMode = mode;
     this.applyShadows();
     this.onInvalidate?.();
   }
@@ -1040,11 +1099,13 @@ export class Render3D implements FieldRenderer {
    * lit material's shader, and the first frames after it drew a black spot.
    */
   private applyShadows(): void {
-    const shown = this.shadowsOn && this.mode !== 'top';
-    this.sun.castShadow = this.shadowsOn;
+    const detailed = this.shadowMode === 'detailed';
+    const shown = detailed && this.mode !== 'top';
+    this.sun.castShadow = detailed;
     this.sun.shadow.autoUpdate = shown;
     this.sun.shadow.needsUpdate = shown;
     this.shadowGround.visible = shown;
+    this.blobs.visible = this.shadowMode === 'simple' && this.mode !== 'top';
   }
 
   /**
@@ -1220,10 +1281,14 @@ export class Render3D implements FieldRenderer {
       numberHeight: LABEL_SCALE * this.labelK,
       largestNumber: this.largestNumber,
       shadows: {
+        mode: this.shadowMode,
         cast: this.sun.castShadow && this.shadowGround.visible,
         mapSize: this.sun.shadow.mapSize.x,
+        blobs: this.blobs.visible ? this.blobs.count : 0,
+        firstBlob: this.firstBlob(),
       },
       scenery: { ...this.scenery },
+      stands: this.stands.group.visible ? this.stands.shown() : [],
       ballTurn: this.ball.quaternion.toArray().map((v) => Math.round(v * 1e6) / 1e6),
       ballRing: {
         visible: this.ballRing.mesh.visible,
@@ -1250,6 +1315,20 @@ export class Render3D implements FieldRenderer {
       frameIndex: this.drawnFrame,
       drawCalls: this.renderer.info.render.calls,
     };
+  }
+
+  /** The first simple shadow drawn, from its instance's matrix (for the end-to-end tests). */
+  private firstBlob(): Render3DState['shadows']['firstBlob'] {
+    if (!this.blobs.visible || this.blobs.count === 0) {
+      return null;
+    }
+    const m = new Matrix4();
+    this.blobs.getMatrixAt(0, m);
+    const position = new Vector3();
+    const turn = new Quaternion();
+    const scale = new Vector3();
+    m.decompose(position, turn, scale);
+    return { x: position.x, z: position.z, length: scale.x, width: scale.z };
   }
 
   private get camera(): Camera {
@@ -1567,10 +1646,10 @@ export class Render3D implements FieldRenderer {
   }
 
   private updateField(view: ViewState, sp: ServerParam): void {
-    const key = fieldTextureKey(view, sp, this.scenery.stripes);
+    const key = fieldTextureKey(view, sp, this.scenery.grass);
     if (key !== this.fieldKey) {
       this.fieldKey = key;
-      paintFieldTexture(this.fieldCanvas, view, sp, this.scenery.stripes);
+      paintFieldTexture(this.fieldCanvas, view, sp, this.scenery.grass);
       this.fieldTexture.needsUpdate = true;
     }
   }
@@ -1689,6 +1768,16 @@ export class Render3D implements FieldRenderer {
         ++cylinders;
       }
 
+      // Its simple shadow: from the feet away from the sun, as far as the
+      // top of the head's, as wide as the body (W16; drawn while simple).
+      const blob = blobShadow(p.x, p.y, (HEAD_HEIGHT + HEAD_RADIUS) * s, 2 * size.body * s);
+      o.position.set(blob.x, 0.01, blob.z);
+      o.rotation.set(0, blob.yaw, 0);
+      o.scale.set(blob.length, 1, blob.width);
+      o.updateMatrix();
+      this.blobs.setMatrixAt(n, o.matrix);
+      o.rotation.set(0, 0, 0);
+
       // The circle on the ground, in the team or state color, as the 2D outer circle.
       o.position.set(p.x, 0.02, p.y);
       o.scale.set(size.ground, 1, size.ground);
@@ -1777,7 +1866,7 @@ export class Render3D implements FieldRenderer {
         mesh.instanceColor.needsUpdate = true;
       }
     };
-    for (const mesh of [this.pickBodies, this.pickHeads, this.discs]) {
+    for (const mesh of [this.pickBodies, this.pickHeads, this.discs, this.blobs]) {
       done(mesh, n);
     }
     done(this.bodies, cylinders);

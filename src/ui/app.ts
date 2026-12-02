@@ -290,7 +290,7 @@ export class App {
     r.setShadows(s.shadows3d);
     r.setBallSize(s.ballSize3d);
     r.setScenery({
-      stripes: s.grassStripes3d,
+      grass: s.grass3d,
       sky: s.sky3d,
       stands: s.stands3d,
       ballPattern: s.ballPattern3d,

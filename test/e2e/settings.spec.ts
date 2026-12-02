@@ -171,15 +171,21 @@ test("has the 3D view's tabs of rcssmonitor, the details in tooltips", async ({ 
   expect(await legends('players-ball')).toEqual(['Players', 'Ball']);
   expect(await legends('camera')).toEqual(['Close-up Camera', 'Player Camera', 'Player Sight']);
   await page.locator('#config-tab-3d').click();
-  for (const id of ['fps-3d', 'antialias-3d', 'shadows-3d', 'sky-3d']) {
+  for (const id of [
+    'fps-3d',
+    'antialias-3d',
+    'shadows-3d-detailed',
+    'sky-3d',
+    'grass-3d-realistic',
+  ]) {
     await expect(page.locator(`#config-${id}`)).toBeVisible();
   }
   await expect(page.locator('#config-fps-3d')).not.toBeChecked();
   await expect(page.locator('#config-antialias-3d')).toBeChecked();
   await expect(page.locator('#config-3d-default')).toHaveAttribute(
     'title',
-    'Set the defaults: Compass Off, Minimap Off, FPS Off, Smooth Edges On, Shadows On, ' +
-      'Boards On, Banners On, Stands On, Grass Stripes On, Sky On',
+    'Set the defaults: Compass Off, Minimap Off, FPS Off, Smooth Edges On, Shadows Simple, ' +
+      'Boards On, Banners On, Stands On, Grass Stripes, Sky On',
   );
   await page.locator('#config-tab-players-ball').click();
   await expect(page.locator('#config-players-ball-default')).toHaveAttribute(

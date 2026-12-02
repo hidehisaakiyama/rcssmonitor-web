@@ -24,7 +24,13 @@ import {
   type CloseupOptions,
 } from '../view/render3d/cameras';
 import { PLAYER_MODELS, type PlayerModel } from '../view/render3d/figures/figures';
-import { BALL_SIZE_3D } from '../view/render3d/scene-math';
+import {
+  BALL_SIZE_3D,
+  GRASS_MODES,
+  SHADOW_MODES,
+  type GrassMode,
+  type ShadowMode,
+} from '../view/render3d/scene-math';
 import {
   DEFAULT_PLAYER_CAMERA,
   PLAYER_CAMERA_DIRECTIONS,
@@ -82,10 +88,10 @@ export interface AppSettings {
   banners3d: boolean;
   /** The players as cylinders or as human figures (the prototype: render3d/figures/). */
   playerModel3d: PlayerModel;
-  /** The sun's shadows of the players and the goals in the 3D view. */
-  shadows3d: boolean;
-  /** The scenery of the 3D view (render3d/scenery.ts, ball.ts). */
-  grassStripes3d: boolean;
+  /** The sun's shadows of the players (and with the detailed ones, the goals) in the 3D view. */
+  shadows3d: ShadowMode;
+  /** The scenery of the 3D view (render3d/grass.ts, scenery.ts, stands.ts, ball.ts). */
+  grass3d: GrassMode;
   sky3d: boolean;
   stands3d: boolean;
   ballPattern3d: boolean;
@@ -125,8 +131,8 @@ export const DEFAULT_APP_SETTINGS: Readonly<AppSettings> = Object.freeze({
   boards3d: true,
   banners3d: true,
   playerModel3d: 'simple',
-  shadows3d: true,
-  grassStripes3d: true,
+  shadows3d: 'simple',
+  grass3d: 'stripes',
   sky3d: true,
   stands3d: true,
   ballPattern3d: true,
@@ -170,7 +176,7 @@ export const VIEW_3D_KEYS = [
   'boards3d',
   'banners3d',
   'stands3d',
-  'grassStripes3d',
+  'grass3d',
   'sky3d',
 ] as const satisfies readonly (keyof AppSettings)[];
 
@@ -251,6 +257,8 @@ type Entry =
       readonly values: readonly string[];
       readonly get: (t: SettingTargets) => string;
       readonly set: (t: SettingTargets, v: string) => void;
+      /** The choice that an on or off of an earlier version (saved, or in the URL) stands for. */
+      readonly fromBool?: (on: boolean) => string;
     }
   | { readonly key: string; readonly kind: 'color'; readonly name: keyof Palette }
   | { readonly key: string; readonly kind: 'font'; readonly name: keyof Fonts };
@@ -297,6 +305,7 @@ const appChoice = <K extends ChoiceKey<AppSettings>>(
   key: string,
   name: K,
   values: readonly AppSettings[K][],
+  fromBool?: (on: boolean) => AppSettings[K],
 ): Entry => ({
   key,
   kind: 'choice',
@@ -305,7 +314,27 @@ const appChoice = <K extends ChoiceKey<AppSettings>>(
   set: (t, v) => {
     Object.assign(t.app, { [name]: v });
   },
+  ...(fromBool ? { fromBool } : {}),
 });
+
+/**
+ * The on and off of earlier versions, read as the new choices
+ * (docs/plan/2026-12-02-00_desktop-port.md U25): the new default for on.
+ * The shadows' on was the shadow map (detailed), but becomes the simple
+ * ones, the default as in rcssmonitor 20.
+ */
+const shadowsFromBool = (on: boolean): ShadowMode => (on ? 'simple' : 'off');
+const grassFromBool = (on: boolean): GrassMode => (on ? 'stripes' : 'plain');
+
+/**
+ * Settings of earlier versions under other names: read (saved, or in the
+ * URL) as the setting that took their place, not saved again.
+ */
+const RENAMED: Readonly<
+  Record<string, { readonly key: string; readonly fromBool: (on: boolean) => string }>
+> = {
+  grass_stripes_3d: { key: 'grass_3d', fromBool: grassFromBool },
+};
 const color = (key: string, name: keyof Palette): Entry => ({ key, kind: 'color', name });
 const font = (key: string, name: keyof Fonts): Entry => ({ key, kind: 'font', name });
 
@@ -338,8 +367,8 @@ export const SETTINGS: readonly Entry[] = [
   appBool('boards_3d', 'boards3d'),
   appBool('banners_3d', 'banners3d'),
   appChoice('player_model_3d', 'playerModel3d', PLAYER_MODELS),
-  appBool('shadows_3d', 'shadows3d'),
-  appBool('grass_stripes_3d', 'grassStripes3d'),
+  appChoice('shadows_3d', 'shadows3d', SHADOW_MODES, shadowsFromBool),
+  appChoice('grass_3d', 'grass3d', GRASS_MODES, grassFromBool),
   appBool('sky_3d', 'sky3d'),
   appBool('stands_3d', 'stands3d'),
   appBool('ball_pattern_3d', 'ballPattern3d'),
@@ -474,6 +503,10 @@ function isFont(v: unknown): v is FontSpec {
 
 /** Sets one setting if the value is valid for it; returns whether it did. */
 export function setSetting(t: SettingTargets, key: string, value: unknown): boolean {
+  const renamed = RENAMED[key];
+  if (renamed) {
+    return typeof value === 'boolean' && setSetting(t, renamed.key, renamed.fromBool(value));
+  }
   const e = BY_KEY.get(key);
   if (!e) {
     return false;
@@ -498,6 +531,10 @@ export function setSetting(t: SettingTargets, key: string, value: unknown): bool
       e.set(t, value);
       return true;
     case 'choice':
+      if (typeof value === 'boolean' && e.fromBool) {
+        e.set(t, e.fromBool(value));
+        return true;
+      }
       if (typeof value !== 'string' || !e.values.includes(value)) {
         return false;
       }
@@ -548,8 +585,13 @@ export function parseSettingText(key: string, text: string): SettingValue | unde
       const n = Number(text.trim());
       return text.trim() !== '' && Number.isFinite(n) ? n : undefined;
     }
-    case 'choice':
-      return e.values.includes(text.trim()) ? text.trim() : undefined;
+    case 'choice': {
+      if (e.values.includes(text.trim())) {
+        return text.trim();
+      }
+      const on = e.fromBool ? parseBool(text) : undefined;
+      return on !== undefined && e.fromBool ? e.fromBool(on) : undefined;
+    }
     case 'color': {
       const c = text.trim().replace(/^#?/, '#');
       return isColor(c) ? c.toLowerCase() : undefined;
@@ -565,11 +607,23 @@ export function parseSettingText(key: string, text: string): SettingValue | unde
   }
 }
 
-/** The settings in URL parameters, with '-' read as '_'. Unknown names are left out. */
+/**
+ * The settings in URL parameters, with '-' read as '_'. Unknown names are
+ * left out; the names of earlier versions are read as the settings that
+ * took their place (RENAMED).
+ */
 export function settingsFromUrl(params: URLSearchParams): Record<string, SettingValue> {
   const out: Record<string, SettingValue> = {};
   for (const [name, text] of params) {
     const key = name.replace(/-/g, '_');
+    const renamed = RENAMED[key];
+    if (renamed) {
+      const on = parseBool(text);
+      if (on !== undefined) {
+        out[renamed.key] = renamed.fromBool(on);
+      }
+      continue;
+    }
     const value = parseSettingText(key, text);
     if (value !== undefined) {
       out[key] = value;

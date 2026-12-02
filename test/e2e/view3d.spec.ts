@@ -55,8 +55,15 @@ interface Renderer {
     numberPositions: ({ x: number; y: number; z: number } | null)[];
     numberHeight: number;
     largestNumber: number;
-    shadows: { cast: boolean; mapSize: number };
-    scenery: { stripes: boolean; sky: boolean; stands: boolean; ballPattern: boolean };
+    shadows: {
+      mode: string;
+      cast: boolean;
+      mapSize: number;
+      blobs: number;
+      firstBlob: { x: number; z: number; length: number; width: number } | null;
+    };
+    scenery: { grass: string; sky: boolean; stands: boolean; ballPattern: boolean };
+    stands: number[];
     ballTurn: number[];
     ballRing: { visible: boolean; radius: number; width: number };
     ballTrail: number;
@@ -1677,41 +1684,71 @@ test('plays the figures from the log: fouls, and the same pose however a frame i
   expect((await figures(100))?.knees).toEqual(knees);
 });
 
-test('casts the shadows of the players from the sun, but not from the top camera', async ({
+test('draws the shadows of the sun: simple, detailed or none, but not from the top camera', async ({
   page,
 }) => {
-  // On by default (the unit tests); the other tests turn them off (openApp).
+  // Simple by default (the unit tests); the other tests turn them off (openApp).
+  // The on of an earlier version is the simple ones.
   await openApp(page, '?view_3d=on&camera_3d=broadcast&shadows_3d=on');
   await wait3d(page);
   await loadLog(page, 'json-sample.rcg.gz');
   const shadows = async () => (await scene(page))?.shadows;
-  // On by default, in one map of 4096 (or 2048) pixels square.
-  await expect.poll(async () => (await shadows())?.cast).toBe(true);
-  expect([2048, 4096]).toContain((await shadows())?.mapSize);
+  // Simple: a soft ellipse under each of the 22 players, longer than wide, no map.
+  await expect
+    .poll(async () => {
+      const s = await shadows();
+      return s && { mode: s.mode, cast: s.cast, blobs: s.blobs };
+    })
+    .toEqual({ mode: 'simple', cast: false, blobs: 22 });
+  const blob = (await shadows())?.firstBlob;
+  expect(blob?.length).toBeGreaterThan(2 * (blob?.width ?? 0));
   // From above, they would crowd the view.
+  await page.locator('#camera-select').selectOption('top');
+  await expect.poll(async () => (await shadows())?.blobs).toBe(0);
+  await page.locator('#camera-select').selectOption('closeup-ball');
+  await expect.poll(async () => (await shadows())?.blobs).toBe(22);
+
+  // Detailed in the 3D tab: one map of 4096 (or 2048) pixels square; or none.
+  await page.keyboard.press('Control+v');
+  await page.locator('#config-tab-3d').click();
+  await expect(page.locator('#config-shadows-3d-simple')).toBeChecked();
+  await expect(page.locator('label:has(#config-shadows-3d-simple)')).toHaveAttribute(
+    'title',
+    /soft ellipse/,
+  );
+  await expect(
+    page.locator('#config-tab-3d-page label.config-label', { hasText: 'Shadows:' }),
+  ).toHaveAttribute('title', /sun/);
+  await page.locator('#config-shadows-3d-detailed').check();
+  await expect
+    .poll(async () => {
+      const s = await shadows();
+      return s && { cast: s.cast, blobs: s.blobs };
+    })
+    .toEqual({ cast: true, blobs: 0 });
+  expect([2048, 4096]).toContain((await shadows())?.mapSize);
   await page.locator('#camera-select').selectOption('top');
   await expect.poll(async () => (await shadows())?.cast).toBe(false);
   await page.locator('#camera-select').selectOption('closeup-ball');
   await expect.poll(async () => (await shadows())?.cast).toBe(true);
-
-  // The 3D tab turns them off; its Default on again.
-  await page.keyboard.press('Control+v');
-  await page.locator('#config-tab-3d').click();
-  const box = page.locator('#config-shadows-3d');
-  await expect(box).toBeChecked();
-  await expect(page.locator('label:has(#config-shadows-3d)')).toHaveAttribute('title', /sun/);
-  await box.uncheck();
-  await expect.poll(async () => (await shadows())?.cast).toBe(false);
+  await page.locator('#config-shadows-3d-off').check();
+  await expect
+    .poll(async () => {
+      const s = await shadows();
+      return s && { cast: s.cast, blobs: s.blobs };
+    })
+    .toEqual({ cast: false, blobs: 0 });
+  // The Default: simple again.
   await page.locator('#config-3d-default').click();
-  await expect(box).toBeChecked();
-  await expect.poll(async () => (await shadows())?.cast).toBe(true);
+  await expect(page.locator('#config-shadows-3d-simple')).toBeChecked();
+  await expect.poll(async () => (await shadows())?.blobs).toBe(22);
 });
 
 test('draws the cylinders where they are the first time after the figures', async ({ page }) => {
   // With the figures and the shadows, the cylinders were sent to the GPU
   // only in the shadow pass; the first frame from above, without one, drew
   // them as they were made: all at the field's center.
-  await openApp(page, '?view_3d=on&camera_3d=broadcast&player_model_3d=figure&shadows_3d=on');
+  await openApp(page, '?view_3d=on&camera_3d=broadcast&player_model_3d=figure&shadows_3d=detailed');
   await wait3d(page);
   await loadLog(page, 'json-sample.rcg.gz');
   await expect.poll(async () => (await scene(page))?.figures?.ready).toBe(true);
@@ -1771,11 +1808,22 @@ test('draws the cylinders where they are the first time after the figures', asyn
 test('shows the mowed stripes, the sky, the stands and a rolling ball, each of which can be hidden', async ({
   page,
 }) => {
+  // The shaders' errors (the realistic grass's lines in three.js's material).
+  const errors: string[] = [];
+  page.on('console', (m) => {
+    if (m.type() === 'error') {
+      errors.push(m.text());
+    }
+  });
   await openApp(page, '?view_3d=on&camera_3d=closeup-ball&shadows_3d=off');
   await wait3d(page);
   await loadLog(page, 'json-sample.rcg.gz');
   const scenery = async () => (await scene(page))?.scenery;
-  await expect.poll(scenery).toEqual({ stripes: true, sky: true, stands: true, ballPattern: true });
+  await expect
+    .poll(scenery)
+    .toEqual({ grass: 'stripes', sky: true, stands: true, ballPattern: true });
+  // The four stands: along both touch lines and behind both goals.
+  expect((await scene(page))?.stands).toEqual([0, 1, 2, 3]);
 
   // The ball rolls along its path, and is turned the same at a frame however it is reached.
   const turn = async (frame: number) => {
@@ -1801,21 +1849,62 @@ test('shows the mowed stripes, the sky, the stands and a rolling ball, each of w
     }
   };
   await page.locator('#config-tab-3d').click();
-  await uncheck(['grass-stripes', 'sky', 'stands']);
+  // The grass: realistic, drawn by the ground's shader with its lines; or plain.
+  await expect(page.locator('#config-grass-3d-stripes')).toBeChecked();
+  await expect(page.locator('label:has(#config-grass-3d-realistic)')).toHaveAttribute(
+    'title',
+    /worn/,
+  );
+  await page.locator('#config-grass-3d-realistic').check();
+  await expect.poll(async () => (await scenery())?.grass).toBe('realistic');
+  await hook(page, (h) => {
+    h.renderNow();
+  });
+  expect((await scene(page))?.drawCalls).toBeGreaterThan(0);
+  expect(errors.filter((e) => e.includes('THREE'))).toEqual([]);
+  await page.locator('#config-grass-3d-plain').check();
+  await uncheck(['sky', 'stands']);
   await page.locator('#config-tab-players-ball').click();
   await uncheck(['ball-pattern']);
   await expect
     .poll(scenery)
-    .toEqual({ stripes: false, sky: false, stands: false, ballPattern: false });
+    .toEqual({ grass: 'plain', sky: false, stands: false, ballPattern: false });
+  expect((await scene(page))?.stands).toEqual([]);
   // Plain, the ball shows no turn.
   await expect.poll(async () => (await scene(page))?.ballTurn).toEqual([0, 0, 0, 1]);
   await page.locator('#config-players-ball-default').click();
   await expect
     .poll(scenery)
-    .toEqual({ stripes: false, sky: false, stands: false, ballPattern: true });
+    .toEqual({ grass: 'plain', sky: false, stands: false, ballPattern: true });
   await page.locator('#config-tab-3d').click();
   await page.locator('#config-3d-default').click();
-  await expect.poll(scenery).toEqual({ stripes: true, sky: true, stands: true, ballPattern: true });
+  await expect
+    .poll(scenery)
+    .toEqual({ grass: 'stripes', sky: true, stands: true, ballPattern: true });
+});
+
+test('does not draw the stand that the camera is inside', async ({ page }) => {
+  // A close-up camera far and low near a touch line: 50 m from the ball at
+  // the center, 5 degrees up, is 4.4 m high and 49.8 m out, under the rows
+  // of the near stand (from 41.5 m out).
+  await openApp(
+    page,
+    '?view_3d=on&camera_3d=closeup-ball&closeup_distance_3d=50&closeup_elevation_3d=5',
+  );
+  await wait3d(page);
+  await loadLog(page, 'json-sample.rcg.gz');
+  await cameraStill(page);
+  await hook(page, (h) => {
+    h.renderNow();
+  });
+  expect((await scene(page))?.stands).toEqual([0, 2, 3]);
+  // Higher, above the rows: all four.
+  await page.keyboard.press('Control+v');
+  await page.locator('#config-tab-camera').click();
+  await page.locator('#config-closeup-elevation-3d').fill('20');
+  await page.locator('#config-closeup-elevation-3d').press('Enter');
+  await cameraStill(page);
+  await expect.poll(async () => (await scene(page))?.stands).toEqual([0, 1, 2, 3]);
 });
 
 test('rings the ball on the ground and draws its trail, as set in the Players & Ball tab', async ({

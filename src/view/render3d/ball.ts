@@ -4,7 +4,12 @@
 // It rolls as far as the log says it went (ballSpinAt), from the frames
 // alone, so that a paused, stepped or rewound view shows it turned the same;
 // not where it was placed (ballRolls of interpolate.ts).
-import { MeshLambertMaterial, Quaternion, Vector3 } from 'three';
+import {
+  MeshLambertMaterial,
+  Quaternion,
+  Vector3,
+  type WebGLProgramParametersWithUniforms,
+} from 'three';
 import type { Frame } from '../../core/frame';
 import type { GameStore } from '../../core/game-store';
 import { ballRolls } from './interpolate';
@@ -46,22 +51,41 @@ export function pentagonCenters(): { centers: Vector3[]; toward: Vector3[] } {
  */
 const PENTAGON = 0.368;
 
-/** A Lambert material in the ball color, with the pentagons while `patterned` (a uniform: no recompile). */
-export function ballMaterial(): { material: MeshLambertMaterial; setPatterned(on: boolean): void } {
-  const material = new MeshLambertMaterial({ color: 0xffffff });
-  const { centers, toward } = pentagonCenters();
-  const patterned = { value: 1 };
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms['ballCenters'] = { value: centers };
-    shader.uniforms['ballToward'] = { value: toward };
-    shader.uniforms['ballPatterned'] = patterned;
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vBallDirection;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBallDirection = position;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        '#include <common>',
-        `#include <common>
+/**
+ * Where the pattern's lines go in three.js's Lambert material: after these
+ * chunks. A unit test checks that the material's shaders have them, so that
+ * a later three.js that renames them is noticed
+ * (docs/plan/2026-12-02-00_desktop-port.md U27).
+ */
+export const BALL_CHUNKS = Object.freeze({
+  vertex: ['#include <common>', '#include <begin_vertex>'],
+  fragment: ['#include <common>', '#include <color_fragment>'],
+});
+
+/**
+ * Adds the pentagons to the Lambert material's shaders (its
+ * onBeforeCompile), while ballPatterned is 1. Returns whether every chunk
+ * was found.
+ */
+export function injectBallPattern(
+  shader: Pick<WebGLProgramParametersWithUniforms, 'vertexShader' | 'fragmentShader' | 'uniforms'>,
+  uniforms: {
+    ballCenters: { value: Vector3[] };
+    ballToward: { value: Vector3[] };
+    ballPatterned: { value: number };
+  },
+): boolean {
+  const found =
+    BALL_CHUNKS.vertex.every((c) => shader.vertexShader.includes(c)) &&
+    BALL_CHUNKS.fragment.every((c) => shader.fragmentShader.includes(c));
+  Object.assign(shader.uniforms, uniforms);
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vBallDirection;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBallDirection = position;');
+  shader.fragmentShader = shader.fragmentShader
+    .replace(
+      '#include <common>',
+      `#include <common>
 uniform vec3 ballCenters[12];
 uniform vec3 ballToward[12];
 uniform float ballPatterned;
@@ -87,17 +111,31 @@ float ballPattern(vec3 n) {
   float w = max(fwidth(r), 1e-4);
   return mix(0.12, 1.0, smoothstep(edge - w, edge + w, r));
 }`,
-      )
-      .replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
+    )
+    .replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
 diffuseColor.rgb *= mix(1.0, ballPattern(normalize(vBallDirection)), ballPatterned);`,
-      );
+    );
+  return found;
+}
+
+/** A Lambert material in the ball color, with the pentagons while `patterned` (a uniform: no recompile). */
+export function ballMaterial(): { material: MeshLambertMaterial; setPatterned(on: boolean): void } {
+  const material = new MeshLambertMaterial({ color: 0xffffff });
+  const { centers, toward } = pentagonCenters();
+  const uniforms = {
+    ballCenters: { value: centers },
+    ballToward: { value: toward },
+    ballPatterned: { value: 1 },
+  };
+  material.onBeforeCompile = (shader) => {
+    injectBallPattern(shader, uniforms);
   };
   return {
     material,
     setPatterned(on: boolean) {
-      patterned.value = on ? 1 : 0;
+      uniforms.ballPatterned.value = on ? 1 : 0;
     },
   };
 }

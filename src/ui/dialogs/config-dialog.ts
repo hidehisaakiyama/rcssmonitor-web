@@ -886,8 +886,8 @@ export class ConfigDialog {
       ),
       this.titledGroup(
         'Rendering',
-        "How the scene is drawn: the edges of the shapes and the sun's shadows. Off, the GPU " +
-          'has less to do.',
+        "How the scene is drawn: the edges of the shapes and the sun's shadows. Off or simpler, " +
+          'the GPU has less to do.',
         this.row(
           this.check3d(
             'config-antialias-3d',
@@ -898,15 +898,16 @@ export class ConfigDialog {
               app.antialias3d = on;
             },
           ),
-          this.check3d(
-            'config-shadows-3d',
-            'Shadows',
-            SHADOWS_TOOLTIP,
-            () => app.shadows3d,
-            (on) => {
-              app.shadows3d = on;
-            },
-          ),
+        ),
+        this.choice(
+          'config-shadows-3d',
+          'Shadows:',
+          SHADOWS_TOOLTIP,
+          SHADOWS,
+          () => app.shadows3d,
+          (v) => {
+            app.shadows3d = v;
+          },
         ),
       ),
       this.titledGroup(
@@ -951,16 +952,15 @@ export class ConfigDialog {
             },
           ),
         ),
-        this.row(
-          this.check3d(
-            'config-grass-stripes-3d',
-            'Grass Stripes',
-            GRASS_STRIPES_TOOLTIP,
-            () => app.grassStripes3d,
-            (on) => {
-              app.grassStripes3d = on;
-            },
-          ),
+        this.choice(
+          'config-grass-3d',
+          'Grass:',
+          'How the grass of the pitch looks.',
+          GRASSES,
+          () => app.grass3d,
+          (v) => {
+            app.grass3d = v;
+          },
         ),
       ),
       this.default3d('config-3d-default', resetView3d, defaultView3d()),
@@ -1416,8 +1416,46 @@ const PLAYER_MODELS_3D: Choice<AppSettings['playerModel3d']>[] = [
   ],
 ];
 const SHADOWS_TOOLTIP =
-  'The players and the goals cast shadows from the sun on the ground, except from the top ' +
-  'camera. The ball keeps its shadow right below it, which tells its height.';
+  "The sun's shadows on the ground. The sun is beyond the far touch line on the left, 44° up: " +
+  'from the near side, the shadows fall toward the camera, on the right. Not from the Top ' +
+  'camera. The ball keeps its own shadow right below it, which tells its height.';
+const SHADOWS: Choice<AppSettings['shadows3d']>[] = [
+  ['off', 'Off', 'No shadows of the sun.'],
+  [
+    'simple',
+    'Simple',
+    'A soft ellipse under each player, away from the sun: almost no cost.',
+    'A soft ellipse under each player, away from the sun, as long as the player is tall: ' +
+      'almost no cost, for a slow GPU. The goal frames cast none.',
+  ],
+  [
+    'detailed',
+    'Detailed',
+    'The shapes of the players and the goal frames (a shadow map).',
+    'The shapes of the players and the goal frames, drawn from the sun into a shadow map: ' +
+      'the most for the GPU to do.',
+  ],
+];
+const GRASSES: Choice<AppSettings['grass3d']>[] = [
+  ['plain', 'Plain', 'The field color, plain.'],
+  [
+    'stripes',
+    'Stripes',
+    'Mowed in stripes, lighter and darker: the same from everywhere.',
+    'The grass mowed in stripes across the pitch, 5.25 m wide (20 on the pitch), a little ' +
+      'lighter and darker than the field color (the Color tab): they help to judge distances ' +
+      'and speeds along the pitch.',
+  ],
+  [
+    'realistic',
+    'Realistic',
+    'The stripes by the way you look, the blades of the grass, the worn grass.',
+    'The stripes light or dark by the way the camera looks at them, as the mower bent the ' +
+      'blades (from the other end they swap), the blades and patches of the grass, and the ' +
+      'grass worn in the goal mouths, at the penalty spots and the center. A little more for ' +
+      'the GPU near the camera.',
+  ],
+];
 const BALL_RING_TOOLTIP =
   'A ring on the ground around the ball, to find it where it is small; its line stays at least ' +
   '2 pixels wide however far the camera is.';
@@ -1435,12 +1473,9 @@ const BALL_PATTERN_TOOLTIP =
   'The ball with the twelve dark pentagons of a football, rolling along its path ' +
   '(at most a little under half a turn a cycle, so that a fast ball does not seem to turn back).';
 const STANDS_TOOLTIP =
-  'Stands along both touch lines, beyond the boards, with a crowd wearing more of the team ' +
-  'color on its half. None behind the goals, where the banners float. They never hide the ' +
-  'pitch from a camera in or behind them.';
-const GRASS_STRIPES_TOOLTIP =
-  'The grass mowed in stripes across the pitch, 5.25 m wide, lighter and darker than the field ' +
-  'color (the Color tab).';
+  'Stands of one tier along both touch lines and behind both goals, the corners open. The fans ' +
+  "in the team colors toward their team's end, behind a goal mostly the team that keeps it. A " +
+  'stand with the camera inside is not drawn.';
 const SKY_TOOLTIP =
   'A sky from the pale horizon to the blue above, with a haze over the far ground.';
 const BOARDS_TOOLTIP =
@@ -1464,11 +1499,11 @@ function defaultView3d(): string {
     `Minimap ${choiceLabel(GUIDES, d.minimap3d)}`,
     `FPS ${onOff(d.fps3d)}`,
     `Smooth Edges ${onOff(d.antialias3d)}`,
-    `Shadows ${onOff(d.shadows3d)}`,
+    `Shadows ${choiceLabel(SHADOWS, d.shadows3d)}`,
     `Boards ${onOff(d.boards3d)}`,
     `Banners ${onOff(d.banners3d)}`,
     `Stands ${onOff(d.stands3d)}`,
-    `Grass Stripes ${onOff(d.grassStripes3d)}`,
+    `Grass ${choiceLabel(GRASSES, d.grass3d)}`,
     `Sky ${onOff(d.sky3d)}`,
   ].join(', ');
 }
