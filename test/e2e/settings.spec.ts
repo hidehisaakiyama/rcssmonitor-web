@@ -273,6 +273,73 @@ test('takes settings from the URL without saving them', async ({ page }) => {
   await expect(page.locator('.toolbar')).toBeVisible();
 });
 
+test("chooses the page's color scheme, with the icons' colors, and keeps it", async ({ page }) => {
+  // The colors shown: the page's background, and the play icon's.
+  const colors = () =>
+    page.evaluate(() => ({
+      theme: document.documentElement.dataset['theme'] ?? null,
+      background: getComputedStyle(document.body).backgroundColor,
+      icon: document.querySelector('#play-button path')?.getAttribute('fill') ?? null,
+    }));
+  const light = { background: 'rgb(255, 255, 255)', icon: '#303030' };
+  const dark = { background: 'rgb(22, 22, 24)', icon: '#e0e0e0' };
+  // The system's by default, also when it changes.
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await openApp(page);
+  await expect.poll(colors).toEqual({ theme: null, ...dark });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect.poll(colors).toEqual({ theme: null, ...light });
+
+  // View > UI Color Scheme: chosen, the system's no longer counts.
+  const choose = async (scheme: string) => {
+    await page.locator('#menu-view').click();
+    await page.locator('#view-color-scheme').hover();
+    await page.locator(`#view-color-scheme-${scheme}`).click();
+  };
+  await choose('dark');
+  await expect.poll(colors).toEqual({ theme: 'dark', ...dark });
+  // The play button keeps its icon of the scheme when it plays and stops.
+  await loadLog(page, 'json-sample.rcg.gz');
+  await page.keyboard.press('Space');
+  await expect(page.locator('#play-button rect')).toHaveAttribute('fill', '#e0e0e0');
+  await page.keyboard.press('Space');
+  await expect.poll(colors).toEqual({ theme: 'dark', ...dark });
+  // Saved at once (as rcssmonitor), and checked in the menu.
+  await page.reload();
+  await expect.poll(colors).toEqual({ theme: 'dark', ...dark });
+  await page.locator('#menu-view').click();
+  await page.locator('#view-color-scheme').hover();
+  await expect(page.locator('#view-color-scheme-dark')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.locator('#view-color-scheme-dark')).toHaveAttribute(
+    'title',
+    /dark color scheme/,
+  );
+  await page.keyboard.press('Escape');
+  await choose('light');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect.poll(colors).toEqual({ theme: 'light', ...light });
+  // From the URL, for the session only.
+  await openApp(page, '?ui_color_scheme=dark');
+  await expect.poll(colors).toEqual({ theme: 'dark', ...dark });
+  await openApp(page);
+  await expect.poll(colors).toEqual({ theme: 'light', ...light });
+});
+
+test('has its own icon in the page, without another file', async ({ page }) => {
+  await openApp(page);
+  const icon = page.locator('link[rel="icon"]');
+  await expect(icon).toHaveAttribute('type', 'image/svg+xml');
+  await expect(icon).toHaveAttribute('href', /^data:image\/svg\+xml/);
+  // It draws.
+  const width = await page.evaluate(async () => {
+    const img = new Image();
+    img.src = document.querySelector<HTMLLinkElement>('link[rel="icon"]')?.href ?? '';
+    await img.decode();
+    return img.naturalWidth;
+  });
+  expect(width).toBe(32);
+});
+
 test('lists the player types and sorts them', async ({ page }) => {
   await openApp(page);
   await page.keyboard.press('Control+h');

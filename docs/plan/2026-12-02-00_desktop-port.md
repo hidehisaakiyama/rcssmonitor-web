@@ -20,7 +20,7 @@
 | §B | 設定ダイアログと 3D の設定 (§B。W17、W18、W20、W22、W23。U10、U11、U13、U22〜U24) | B.7 (2026-12-02) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/11 |
 | §C | 3D の見た目 (§C。W16、W21、W28。U9、U12、U16、U25〜U28) | C.7 (2026-12-02) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/12 |
 | §D | 3D の操作とフォーカス点 (§D。W14、W15。U8、U29〜U31) | D.7 (2026-12-02) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/13 |
-| §E | アイコンと配色 (§E。W1、W3。U3、U4) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/14 |
+| §E | アイコンと配色 (§E。W1、W3。U3、U4、U32、U33) | E.7 (2026-12-02) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/14 |
 | §F | ライブの時計 (§F。W24。U14) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/15 |
 | — | 単独の計画: ログの一覧 (§6.1。W2。U3) | — | (計画書を作るときに作る) |
 | — | 単独の計画: 宙を飛ぶボールと遅延ライブ (§6.2。W7、W8。U5) | — | (計画書を作るときに作る) |
@@ -118,6 +118,8 @@ W2 では、ログの一覧とログのファイルを、ブラウザから他�
 | U29 | W14: マウスの中ボタンのドラッグで寄せる・離す操作を残す。ほかのカメラからドラッグすると自由カメラになる。rcssmonitor と同じ (100 画素ごとに 5%) | 2026-12-02 (§D の初め) |
 | U30 | W15: 3D で選んだ選手の目からフォーカス点へ引く線は、描いた頭の中心の高さ (円柱で 1.65 m、人型で 1.98 m) から引く。選手視点のカメラの目の高さ (W25) は使わない。rcssmonitor と同じ。人型の始点は U31 で改めた | 2026-12-02 (§D の初め) |
 | U31 | W15: 人型 (マネキン) の線は、選手の真上の 1.98 m ではなく、描いた頭そのものの中心から引く。選手の真上では、頭が体の軸からずれた分 (立っていても 5 cm ほど)、後頭部や首の上から線が出て見え、違和感があるため。頭の骨とともに動くので、体を傾けても首を回しても頭の中心から出る。§D の中で直す | 2026-12-02 (§D の確かめのとき) |
+| U32 | W1: Web 版にだけある 3D と Viewpoints のボタンのアイコンは、rcssmonitor の描き方 (16×16 の格子、`palette.txt` の色) で描き直す。暗い配色でも、ほかのアイコンと同じく色を置き換える | 2026-12-02 (§E の初め) |
+| U33 | W1: favicon は、RoboCup のロゴを使わず、rcssmonitor のアプリのアイコンと同じモニタの枠に、ピッチを描いた絵にする。RoboCup のロゴの使い方の決まり (https://robocup.org/logo_guidelines) は、ロゴを使えるのをパートナーと参加チームに限り、メディアでの使用は事前に事務局に相談するよう求めていて、アイコンについては書いていないため | 2026-12-02 (§E の初め) |
 
 各項目の採否は、§4 の表を検討して決めたものから足す。
 
@@ -143,6 +145,9 @@ W2 では、ログの一覧とログのファイルを、ブラウザから他�
 | S16 | 3D の上のホイールは、OrbitControls の寄せる操作を止めず (`enableZoom` は中ボタンのドラッグも止める)、ホイールの出来事だけを OrbitControls に届かないようにする (`stopImmediatePropagation()`)。フレームの進め戻しは、2D と同じ `app.ts` の処理に任せる | 中ボタンのドラッグで寄せる操作を残す (U29) ため |
 | S17 | 3D のカメラの倍率の計算 (`dollyPose()`、`zoomCamera()`、`topView()`) は、three.js に依存しない `cameras.ts` に置く。Z、X、Ctrl+Z は、`I` キーと同じく、3D のときだけウィンドウのキー (`handleWindowKey()`) として扱い、2D では今までどおり 2D の倍率を変える | 単体テストで rcssmonitor の `test_cameras_3d` の場面を確かめるため。2D と 3D でキーの意味を切り替える所を 1 つにするため |
 | S18 | 3D の注視点は、rcssmonitor と同じく、視野の幅がわかる選手 (`viewWidth > 0`) だけに描く。2D は注視点の距離だけを見る (rcssmonitor と同じ) | rcssmonitor の 3D は `hasView()` を、2D は `focusDist()` だけを見ている |
+| S19 | ページの色は、CSS の `light-dark(明るい色, 暗い色)` で 1 か所に書き、ルートの `color-scheme` で切り替える。システムに従うときは `light dark`、選んだときは `data-theme` の属性で `light` か `dark` にする | 明るい配色と暗い配色の色を 2 か所 (`prefers-color-scheme` と `data-theme`) に重ねて書かずに済む。`color-scheme` は、入力欄やスクロールバーなどのブラウザの部品の配色も決めるので、E.2 の「ブラウザの部品」も同時に満たす。`light-dark()` は Chrome 123、Firefox 120、Safari 17.5 から使える |
+| S20 | ツールバーのアイコンは、rcssmonitor の SVG を明るい色のまま `icons.ts` に持ち、暗い配色では `palette.txt` の対応で色を置き換えた文字列を作る (rcssmonitor の `generate.sh` と同じ)。ツールバーは、見せている配色が変わったときだけアイコンを描き直す | SVG の色を CSS の変数にすると、元の SVG ファイルと形が変わり、rcssmonitor の絵との比べやすさがなくなる。描き直しを配色の変化に限るのは、再生ボタンの直し (`a5d1605`) と同じく、押している間にアイコンを差し替えないため |
+| S21 | favicon は SVG だけにし、`index.html` から `?inline` で参照して、分割ビルドと単一 HTML の両方に data URI で埋め込む | 単一 HTML は file:// で 1 つのファイルとして開くので、別のファイルにできない (`?inline` がないと、単一 HTML でも別のファイルになった)。SVG の favicon は Chrome と Firefox で使える (Safari での表示は確かめていない)。1.3 KB で小さい |
 
 ### 3.3 章の初めに決めること
 
@@ -163,8 +168,8 @@ W2 では、ログの一覧とログのファイルを、ブラウザから他�
   - マウスの中ボタンのドラッグで寄せる操作を残すか。→ 残す (U29)。
   - 3D の目の高さからの線に、W25 の目の高さを使うか。→ 描いた頭の中心から引く (U30)。
 - §E:
-  - Web 版にだけあるアイコン (3D、Viewpoints) の描き方。
-  - favicon に RoboCup のロゴを使うか。
+  - Web 版にだけあるアイコン (3D、Viewpoints) の描き方。→ rcssmonitor の描き方で描き直す (U32)。
+  - favicon に RoboCup のロゴを使うか。→ 使わず、モニタの枠にピッチを描く (U33)。
 - §F:
   - 2 サイクル遅れにするか。
 
@@ -930,8 +935,12 @@ W1、W3。アイコンは配色ごとに色を変えるので、配色を選ぶ�
 ### E.3 章の初めに決めること
 
 - **Web 版にだけあるアイコン:** 3D と Viewpoints のアイコンを、rcssmonitor の描き方で描き直すか、今のまま残すか。
+  - → rcssmonitor の描き方で描き直す (U32)。
 - **favicon:** RoboCup のロゴを使うか。使うなら、ロゴの使い方の決まりを確かめる。単一 HTML は約 100 KB 大きくなる。
+  - 調べたこと: 約 100 KB は、ロゴを埋め込んだ SVG の大きさ。rcssmonitor の PNG なら、16 px で 690 B、32 px で 1.7 KB。ロゴの使い方の決まり (https://robocup.org/logo_guidelines) は、ロゴを使えるのを RoboCup のパートナーと参加チームに限り、メディアでの使用は事前に事務局に相談するよう求めている。ロゴの加工やアイコンでの使い方は書いていない。
+  - → ロゴを使わず、rcssmonitor のアプリのアイコンと同じモニタの枠に、ピッチを描く (U33)。
 - **ライセンス:** soccerwindow2 由来のアイコンのライセンスを確かめ、README の謝辞に書く。
+  - 調べたこと: soccerwindow2 (手元の `dc684f9`) と rcssmonitor は、どちらも GPLv3 またはそれ以降 (ソースの冒頭に「either version 3, or (at your option) any later version」)。アイコンに別のライセンスの記述はない。このリポジトリ (GPL-3.0-or-later) と合う。
 
 ### E.4 変更するファイル (見込み)
 
@@ -959,6 +968,51 @@ W1、W3。アイコンは配色ごとに色を変えるので、配色を選ぶ�
 - 配色を手で選べる。
 - favicon が出る。
 - テストが通り、`docs/parity.md` を直す。
+
+### E.7 実装 (2026-12-02)
+
+章の初めに、E.3 を調べた。そのうえで、Web 版にだけある 3D と Viewpoints のアイコンを rcssmonitor の描き方で描き直すこと (U32) と、favicon に RoboCup のロゴを使わず、モニタの枠にピッチを描くこと (U33) を決めた。
+
+- **W1 (アイコン):**
+  - `icons.ts` に、rcssmonitor の `icons/svg/` の 15 個の SVG の中身を、明るい配色の色のまま写した。元のファイルの説明 (soccerwindow2 のどのファイルの写しか) も、コメントに残した。
+  - 色の対応 `ICON_PALETTE` (rcssmonitor の `palette.txt` の 13 の役割) を持つ。`iconSvg(name, scheme)` は、暗い配色では明るい色を暗い色に置き換える (S20)。
+  - 3D と Viewpoints のアイコンを、16×16 の格子と `palette.txt` の色で描いた (U32)。
+    - 3D: LIVE と同じ角ばった字で「3D」を、`fg` の色で描く。
+    - Viewpoints: 四隅のかぎ (`fg`) の中に、ピッチ (`field` の緑と、`field_line` の白い中央の線) を描く。
+  - Live Delay のアイコン (`liveDelay`) も取り込んだ。ツールバーにはまだ置かない (W8 で使う)。
+  - `toolbar.ts` の `setScheme()` は、見せている配色が変わったときだけ、すべてのボタンのアイコンを描き直す。再生ボタンは、再生中なら停止のアイコンを描く。
+- **W1 (favicon):** `src/ui/favicon.svg` (1.3 KB) を作った。
+  - 絵: rcssmonitor の `make_rcssmonitor_svg.py` と同じモニタの枠 (黒いベゼル、銀色の縁、支柱、台) の画面に、ピッチ (緑の地に、白い外枠、中央の線、センターサークル、ペナルティエリア) を描いた (U33)。画面はピッチの縦横比 (27×17.5) にした。
+  - 埋め込み: `index.html` から `?inline` で参照し、分割ビルドと単一 HTML の両方に data URI で埋め込む (S21)。`?inline` がないと、単一 HTML でも別のファイルになった。開発サーバでも出る。
+- **W3 (配色):**
+  - `color-scheme.ts` を足した。
+    - 設定の選択肢 `UI_COLOR_SCHEMES` (system、light、dark)、メニューの文字とツールチップ (rcssmonitor のステータスのヒント)、`effectiveScheme()` を持つ。
+    - `ColorScheme` は、選んだ配色をルートの `data-theme` に書く (system では消す)。システムの配色の変化 (`matchMedia`) も見て、見せている配色が変わったらツールバーに伝える。
+  - `index.html`: 色の変数を `light-dark()` で 1 か所に書き、ルートの `color-scheme` を `light dark` にした。`data-theme` が `light` か `dark` のときは、`color-scheme` をそれだけにする (S19)。入力欄、選択欄、スクロールバーも配色に合う。
+  - 設定 `ui_color_scheme` (既定は `system`) を足した。URL パラメータでも指定できる (保存しない)。
+  - View > UI Color Scheme (System、Light、Dark) を、rcssmonitor と同じく Full Screen と Preference のあいだに置いた。選んだらすぐ保存する (rcssmonitor と同じ)。
+  - フィールド (2D と 3D) の色は変えない。
+- **文書:**
+  - README: View の説明に配色を足し、ライセンスの節に謝辞を書いた (ツールバーのアイコンは rcssmonitor のもので、10 個は soccerwindow2 のもの。人型は Quaternius のマネキン)。
+  - `docs/parity.md`: ツールバーのアイコン、UI の配色、アプリのアイコンの行を足し、URL パラメータの行に `ui_color_scheme` を足した。
+- **確かめたこと:**
+  - lint、format:check、型検査が通った。
+  - 単体テスト 34 ファイル 334 件が通った。足したテスト (`test/unit/icons.test.ts`) は次のとおり。
+    - アイコンの一覧 (rcssmonitor の 15 個と、3D、Viewpoints)。
+    - どのアイコンも、`palette.txt` の明るい色だけを使うこと (rcssmonitor の決まり)。
+    - 暗い配色では、色だけが暗い色に置き換わること。
+    - 配色の決め方 (システムの配色、選んだ配色)。
+    - `ui_color_scheme` の既定、保存と読み込み、URL パラメータ。
+  - 分割ビルドと単一 HTML ができた。どちらも favicon を data URI で持ち、別のファイルを作らない。
+  - Chromium の E2E テスト 81 件が通った。足したテストは次のとおり (`test/e2e/settings.spec.ts`)。
+    - 既定ではシステムの配色に従い、途中で変わっても追うこと。
+    - View > UI Color Scheme で選ぶと、ページの背景とアイコンの色が変わり、システムの配色に左右されないこと。再生と停止でも、アイコンがその配色の色のままであること。
+    - 選んだらすぐ保存され、読み込み直しても残ること。メニューのチェックとツールチップ。
+    - URL パラメータで指定でき、保存しないこと。
+    - ページのアイコンが SVG の data URI で、32×32 の絵として読めること。
+  - 再生ボタンがクリックで止まるテスト (`test/e2e/player.spec.ts`) は、そのまま通った。
+  - 1 回目の全体の実行で、3D の審判のテスト (擬似サーバからのライブ) が 1 件落ちた。単独で 5 回、全体でもう一度動かすと通った。`docs/todo.md` のフレークの項目に書いた。
+  - Chromium で、明るい配色と暗い配色のツールバーと、favicon (16 px と 32 px) のスクリーンショットを撮り、見た目を確かめた。
 
 ## §F ライブの時計
 
@@ -1189,3 +1243,13 @@ W24。
 - 直した後、ユーザが Firefox の E2E テストとブラウザで人型の線を確かめた。
 - Z と X の E2E テストを直した。3D で開いたアプリでは、2D の倍率は 2D を最初に描くときに画面に合わせて決まるが、テストは 2D に切り替えた直後、その描画の前に倍率を読むことがあった。読む前に描かせ (`renderNow()`)、倍率が 1 より大きいことも確かめるようにした。Chromium でこのテストが通ることを確かめた。
 - この後: コミットして push し、CI を確かめる。§D を取り込んだ後、ユーザの確認を受けて §E に着手する。
+
+### 2026-12-02: §E アイコンと配色
+
+- §E の初めに、E.3 を調べた。soccerwindow2 と rcssmonitor のライセンスは GPLv3 またはそれ以降で、このリポジトリと合う。RoboCup のロゴの使い方の決まりは、ロゴを使えるのをパートナーと参加チームに限っている。
+- ユーザが、3D と Viewpoints のアイコンを rcssmonitor の描き方で描き直すこと (U32) と、favicon に RoboCup のロゴを使わず、モニタの枠にピッチを描くこと (U33) を決めた。
+- W1、W3 を実装した (E.7)。設計上の判断 S19〜S21 を足した。
+- 確かめたこと: lint、format:check、型検査、単体テスト 334 件、2 つのビルド、Chromium の E2E テスト 81 件、ツールバーと favicon のスクリーンショット。詳しくは E.7。
+- `docs/todo.md` §4 の W1、W3 を片付けた。フレークの項目に、手元で 1 回落ちたテストを書き足した。
+- ユーザが、Firefox の E2E テストを動かし (すべて通った)、ツールバーと favicon の見た目を確かめた。
+- この後: コミットして push し、CI を確かめる。§E を取り込んだ後、ユーザの確認を受けて §F に着手する。

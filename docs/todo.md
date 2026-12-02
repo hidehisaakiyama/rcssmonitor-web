@@ -51,9 +51,9 @@ rcssmonitor (Qt 版) が 20.0.0 に向けて足した機能と、3D 表示を We
 
 rcssmonitor の総合の計画の F1〜F6 のうち、Web 版に入れるかどうか。2026-11-25 にユーザが決めた (総合の計画 U21)。
 
-- [ ] W1 アイコン: rcssmonitor の新しいアイコン (SVG の統一したデザイン、明るい配色用と暗い配色用) に合わせる。アプリのアイコン (RoboCup のロゴ) をページのアイコン (favicon) にも使う。規模は中。rcssmonitor では未着手 (入れる)。Web 版は自前の 16×16 の SVG (`currentColor`) を持つ (`src/ui/icons.ts`)。favicon はない (総合の計画 F2、[アイコンの計画](https://github.com/rcsoccersim/rcssmonitor/blob/develop/docs/plan/2026-11-22-01_icon-redesign.md))。→ 計画書 U3、§E で行う。
+- [x] W1 アイコン: rcssmonitor の新しいアイコン (SVG の統一したデザイン、明るい配色用と暗い配色用) に合わせる。アプリのアイコン (RoboCup のロゴ) をページのアイコン (favicon) にも使う。規模は中。rcssmonitor では未着手 (入れる)。Web 版は自前の 16×16 の SVG (`currentColor`) を持つ (`src/ui/icons.ts`)。favicon はない (総合の計画 F2、[アイコンの計画](https://github.com/rcsoccersim/rcssmonitor/blob/develop/docs/plan/2026-11-22-01_icon-redesign.md))。→ 計画書 U3、§E で行う。2026-12-02 に片付けた (計画書 E.7)。favicon は、RoboCup のロゴを使わず、モニタの枠にピッチを描いた絵にした (計画書 U33)。
 - [ ] W2 ログの一覧 (File > Browse Game Logs): GitHub のリポジトリ (Git Trees API)、archive.robocup.info (h5ai)、ページのリンク (Apache、nginx)。ソースの追加と削除、絞り込み (チーム、相手、結果、日付)、一覧のキャッシュ。規模は大。rcssmonitor では未着手 (入れる)。Web 版は URL からの読み込み (GitHub のページ、Git LFS) をすでに持つ。ブラウザでは CORS が要る: GitHub の API と raw は読める。archive.robocup.info は、h5ai の応答もログのファイルも `Access-Control-Allow-Origin: *` を返すことを 2026-12-02 に確かめた。Apache や nginx は、サーバが CORS を許さなければ読めない (だめなら中継か、案内だけ)。キャッシュは localStorage か IndexedDB (総合の計画 F5、[リモートのログの計画](https://github.com/rcsoccersim/rcssmonitor/blob/develop/docs/plan/2026-11-22-02_remote-logs.md))。→ 計画書 U3、§6.1 (単独の計画書) で行う。
-- [ ] W3 配色を選ぶ (システム、ライト、ダーク)。規模は小。rcssmonitor では未決: Web 版は OS の配色に従う (`prefers-color-scheme`)。手で選べるようにするか (総合の計画 F1)。→ 2026-12-02 に入れると決めた (計画書 U4、§E)。
+- [x] W3 配色を選ぶ (システム、ライト、ダーク)。規模は小。rcssmonitor では未決: Web 版は OS の配色に従う (`prefers-color-scheme`)。手で選べるようにするか (総合の計画 F1)。→ 2026-12-02 に入れると決めた (計画書 U4、§E)。2026-12-02 に片付けた (計画書 E.7)。
 
 ### 4.2 rcssmonitor だけにある機能
 
@@ -96,10 +96,11 @@ rcssmonitor の 3D の計画で決めたこと。詳しくは 3D の計画 §0.2
 - [ ] リリースノート (`docs/release-notes/vX.Y.Z.md`) を、計画書の記録から自動で作れるようにする。できるまでは手で書き、ユーザが確かめる。
 - [ ] CI の E2E テストのフレーク (コードを変えなくても、ときどき落ちるテスト) を調べる。2026-12-02 に後で調べることにした (計画 RMW-01 §A の CI、https://github.com/hidehisaakiyama/rcssmonitor-web/issues/10)。
   - Firefox の `test/e2e/view3d.spec.ts` の「layers the ground by the drawing order, not by depth」が、CI の仮想の画面 (`xvfb-run`) の上で、WebGL の文脈を作れずに落ちる (`Error creating WebGL context`)。動かし直すと通る。
-  - 起きたのは、2026-11-25 の develop (https://github.com/hidehisaakiyama/rcssmonitor-web/actions/runs/45563931875) と、2026-12-02 の `feature/3d-small-fixes` (https://github.com/hidehisaakiyama/rcssmonitor-web/actions/runs/46717720989)。2026-12-02 の develop (20.0.0-beta.5 の準備を取り込んだ後、https://github.com/hidehisaakiyama/rcssmonitor-web/actions/runs/46801450583 の 1 回目) でも、同じテストが同じエラーで落ちた (3 回目)。失敗したジョブを動かし直すと通った。
+  - 起きたのは、2026-11-25 の develop (https://github.com/hidehisaakiyama/rcssmonitor-web/actions/runs/45563931875) と、2026-12-02 の `feature/3d-small-fixes` (https://github.com/hidehisaakiyama/rcssmonitor-web/actions/runs/46717720989)。2026-12-02 の develop (20.0.0-beta.5 の準備を取り込んだ後、https://github.com/hidehisaakiyama/rcssmonitor-web/actions/runs/46801450583 の 1 回目) でも、同じテストが同じエラーで落ちた (3 回目)。失敗したジョブを動かし直すと通った。2026-12-02 の `feature/3d-controls` (https://github.com/hidehisaakiyama/rcssmonitor-web/actions/runs/46856689967 の 1 回目) でも落ちた (4 回目)。
   - 最初の 2 回は、どちらも Firefox で最初に動く 3D のテストだった。起動したばかりの Firefox が、最初の WebGL を作るときに失敗するように見える (推測で、確かめていない)。
   - 2026-11-25 の実行では、Chromium の「shows a live game one cycle behind, to move smoothly」も 1 件落ちた。別のフレークかもしれない。
   - Chromium のこのテストは、2026-12-02 の develop (上の実行の 1 回目) でも落ちた (2 回目)。`test/e2e/view3d.spec.ts` の 446 行目の `expect.poll` が、5 秒のうちに真にならなかった (`Timeout 5000ms exceeded while waiting on the predicate`)。Firefox のフレークと同じ実行で起きたが、エラーは WebGL ではなく待ち時間切れなので、別の原因と見ている (確かめていない)。
+  - 2026-12-02 の手元 (`feature/icons-color-scheme`) の Chromium の E2E テストの全体の実行で、`test/e2e/view3d.spec.ts` の「sends the referee commands aimed in 3D」が 1 回落ちた (`page.evaluate: TypeError: Cannot read properties of undefined (reading 'players')`)。擬似サーバからのライブのテストで、止まるフレームは、それまでに届いたフレームの数で変わる。単独で 5 回動かすと 5 回とも通り、全体をもう一度動かすと通った。
   - 抑える案: CI のときだけ、失敗したテストを 1 回やり直す (Playwright の `retries`)。ただし本当の失敗も隠れやすくなるので、先に原因を調べる。
   - Claude Code のサンドボックスの中で、Firefox の WebGL が毎回作れないこと (Unix ドメインソケットが止められている) とは別の問題。
 
