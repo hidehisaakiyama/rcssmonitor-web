@@ -259,20 +259,36 @@ export class App {
     this.updateToolbar();
   }
 
-  /** Gives the 3D view the settings of the preference dialog's 3D tab. */
+  /** Gives the 3D view the settings of the preference dialog's 3D, Players & Ball and Camera tabs. */
   private applyView3d(): void {
     void this.render3d?.then((r) => this.configure3d(r));
   }
 
-  /** The close-up and player cameras, the compass and the minimap, the boards and the banners. */
+  /** The settings of the 3D view's tabs, to the 3D renderer. */
   private configure3d(r: Render3D): void {
     const s = this.settings;
+    try {
+      r.setAntialias(s.antialias3d);
+    } catch (e) {
+      // WebGL could not be had again: the old renderer stays.
+      s.antialias3d = !s.antialias3d;
+      this.settingsChanged();
+      this.status.showMessage(
+        `The smooth edges could not be changed: ${e instanceof Error ? e.message : String(e)}`,
+        5000,
+      );
+      if (this.config.panel.isOpen) {
+        this.config.refresh();
+      }
+    }
+    r.setFps(s.fps3d);
     r.setCloseup(closeupOptions(s));
     r.setPlayerCamera(playerCameraOptions(s));
     r.setGuides({ compass: s.compass3d, minimap: s.minimap3d });
     r.setStadium({ boards: s.boards3d, banners: s.banners3d });
     r.setPlayerModel(s.playerModel3d);
     r.setShadows(s.shadows3d);
+    r.setBallSize(s.ballSize3d);
     r.setScenery({
       stripes: s.grassStripes3d,
       sky: s.sky3d,
@@ -311,7 +327,7 @@ export class App {
       return;
     }
     this.render3d ??= import('../view/render3d/render3d').then((m) => {
-      const r = new m.Render3D();
+      const r = new m.Render3D({ antialias: this.settings.antialias3d });
       r.setCameraMode(this.settings.camera3d);
       this.configure3d(r);
       // A drag makes the broadcast or goal camera free.

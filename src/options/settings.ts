@@ -24,6 +24,7 @@ import {
   type CloseupOptions,
 } from '../view/render3d/cameras';
 import { PLAYER_MODELS, type PlayerModel } from '../view/render3d/figures/figures';
+import { BALL_SIZE_3D } from '../view/render3d/scene-math';
 import {
   DEFAULT_PLAYER_CAMERA,
   PLAYER_CAMERA_DIRECTIONS,
@@ -72,6 +73,10 @@ export interface AppSettings {
   /** The compass and the minimap over the 3D view (hud/guides.ts). */
   compass3d: GuideMode;
   minimap3d: GuideMode;
+  /** The frames per second over the 3D view (hud/fps-meter.ts). */
+  fps3d: boolean;
+  /** Smooth edges of the 3D view: the WebGL context's antialias. */
+  antialias3d: boolean;
   /** The boards around the pitch and the banners behind the goals of the 3D view (stadium.ts). */
   boards3d: boolean;
   banners3d: boolean;
@@ -84,6 +89,8 @@ export interface AppSettings {
   sky3d: boolean;
   stands3d: boolean;
   ballPattern3d: boolean;
+  /** The ball's radius in the 3D view (m); below 0.01, the real size (scene-math.ts ballRadius). */
+  ballSize3d: number;
   /** The ring around the ball and its trail (render3d/ball-aids.ts). */
   ballRing3d: boolean;
   ballRingRadius3d: number;
@@ -113,6 +120,8 @@ export const DEFAULT_APP_SETTINGS: Readonly<AppSettings> = Object.freeze({
   playerCameraFixedFov: DEFAULT_PLAYER_CAMERA.fixedFov,
   compass3d: 'off',
   minimap3d: 'off',
+  fps3d: false,
+  antialias3d: true,
   boards3d: true,
   banners3d: true,
   playerModel3d: 'simple',
@@ -121,6 +130,7 @@ export const DEFAULT_APP_SETTINGS: Readonly<AppSettings> = Object.freeze({
   sky3d: true,
   stands3d: true,
   ballPattern3d: true,
+  ballSize3d: BALL_SIZE_3D.real,
   ballRing3d: true,
   ballRingRadius3d: BALL_AIDS.ringRadius,
   ballTrail3d: true,
@@ -146,8 +156,39 @@ export function playerCameraOptions(app: AppSettings): PlayerCameraOptions {
   };
 }
 
-/** The settings of the preference dialog's Player Camera tab. */
-const PLAYER_CAMERA_KEYS = [
+// The settings of the preference dialog's three tabs of the 3D view, as
+// rcssmonitor's (config_dialog.cpp create3DTab(), createPlayersBallTab(),
+// createCameraTab()); each tab's Default sets only its own.
+
+/** The 3D tab: the guides, the rendering and the stadium. */
+export const VIEW_3D_KEYS = [
+  'compass3d',
+  'minimap3d',
+  'fps3d',
+  'antialias3d',
+  'shadows3d',
+  'boards3d',
+  'banners3d',
+  'stands3d',
+  'grassStripes3d',
+  'sky3d',
+] as const satisfies readonly (keyof AppSettings)[];
+
+/** The Players & Ball tab: the players' model, the ball's look and the aids to find it. */
+export const PLAYERS_AND_BALL_3D_KEYS = [
+  'playerModel3d',
+  'ballPattern3d',
+  'ballSize3d',
+  'ballRing3d',
+  'ballRingRadius3d',
+  'ballTrail3d',
+  'ballTrailCycles3d',
+] as const satisfies readonly (keyof AppSettings)[];
+
+/** The Camera tab: the close-up cameras, the player camera's styles and its sight. */
+export const CAMERA_3D_KEYS = [
+  'closeupDistance3d',
+  'closeupElevation3d',
   'playerCameraPosition',
   'playerCameraDirection',
   'playerCameraMotion',
@@ -158,40 +199,25 @@ const PLAYER_CAMERA_KEYS = [
   'playerCameraFixedFov',
 ] as const satisfies readonly (keyof AppSettings)[];
 
-/** The settings of its 3D tab. */
-const VIEW_3D_KEYS = [
-  'closeupDistance3d',
-  'closeupElevation3d',
-  'compass3d',
-  'minimap3d',
-  'boards3d',
-  'banners3d',
-  'playerModel3d',
-  'shadows3d',
-  'grassStripes3d',
-  'sky3d',
-  'stands3d',
-  'ballPattern3d',
-  'ballRing3d',
-  'ballRingRadius3d',
-  'ballTrail3d',
-  'ballTrailCycles3d',
-] as const satisfies readonly (keyof AppSettings)[];
-
 function reset(app: AppSettings, keys: readonly (keyof AppSettings)[]): void {
   for (const key of keys) {
     Object.assign(app, { [key]: DEFAULT_APP_SETTINGS[key] });
   }
 }
 
-/** The player camera's styles and sight back to the defaults. */
-export function resetPlayerCamera(app: AppSettings): void {
-  reset(app, PLAYER_CAMERA_KEYS);
-}
-
-/** Everything of the 3D tab back to the defaults: the close-up cameras, the guides, the players, the stadium and the scenery. */
+/** The 3D tab back to the defaults. */
 export function resetView3d(app: AppSettings): void {
   reset(app, VIEW_3D_KEYS);
+}
+
+/** The Players & Ball tab back to the defaults. */
+export function resetPlayersAndBall3d(app: AppSettings): void {
+  reset(app, PLAYERS_AND_BALL_3D_KEYS);
+}
+
+/** The Camera tab back to the defaults. */
+export function resetCamera3d(app: AppSettings): void {
+  reset(app, CAMERA_3D_KEYS);
 }
 
 /** What the settings apply to. */
@@ -307,6 +333,8 @@ export const SETTINGS: readonly Entry[] = [
   appNumber('player_camera_fixed_fov', 'playerCameraFixedFov', { min: 20, max: 120 }),
   appChoice('compass_3d', 'compass3d', GUIDE_MODES),
   appChoice('minimap_3d', 'minimap3d', GUIDE_MODES),
+  appBool('fps_3d', 'fps3d'),
+  appBool('antialias_3d', 'antialias3d'),
   appBool('boards_3d', 'boards3d'),
   appBool('banners_3d', 'banners3d'),
   appChoice('player_model_3d', 'playerModel3d', PLAYER_MODELS),
@@ -315,6 +343,7 @@ export const SETTINGS: readonly Entry[] = [
   appBool('sky_3d', 'sky3d'),
   appBool('stands_3d', 'stands3d'),
   appBool('ball_pattern_3d', 'ballPattern3d'),
+  appNumber('ball_size_3d', 'ballSize3d', BALL_SIZE_3D),
   appBool('ball_ring_3d', 'ballRing3d'),
   appNumber('ball_ring_radius_3d', 'ballRingRadius3d', BALL_AIDS.ringRange),
   appBool('ball_trail_3d', 'ballTrail3d'),

@@ -17,7 +17,7 @@
 | Phase | 内容 | 実装の記録 | Issue |
 |---|---|---|---|
 | §A | 3D の小さな直し (§A。W12、W13、W19、W25、W26、W27。U7、U11、U14、U15、U20、U21) | A.7 (2026-12-02) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/10 |
-| §B | 設定ダイアログと 3D の設定 (§B。W17、W18、W20、W22、W23。U10、U11、U13) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/11 |
+| §B | 設定ダイアログと 3D の設定 (§B。W17、W18、W20、W22、W23。U10、U11、U13、U22〜U24) | B.7 (2026-12-02) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/11 |
 | §C | 3D の見た目 (§C。W16、W21、W28。U9、U12、U16) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/12 |
 | §D | 3D の操作とフォーカス点 (§D。W14、W15。U8) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/13 |
 | §E | アイコンと配色 (§E。W1、W3。U3、U4) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/14 |
@@ -108,6 +108,9 @@ W2 では、ログの一覧とログのファイルを、ブラウザから他�
 | U19 | W5 (審判の笛) は、この計画では入れない (U3 のまま)。技術的には作れるので、将来また検討する。`docs/todo.md` の §7 (対象外) から §3 (将来の拡張) へ移し、検討のメモを書いた | 2026-12-02 (計画のレビュー) |
 | U20 | W13: キャッチの向きのパラメータ (`min_catch_angle`、`max_catch_angle`) がないログ (サーバ 17 より前) は、±180° (制限なし) として読む。rcssmonitor と同じ | 2026-12-02 (§A の初め) |
 | U21 | W25: 選手視点の目の高さには、身長の比に加えて、人型の拡大倍率 (1.2) も掛ける。円柱の選手では掛けない。rcssmonitor と同じ | 2026-12-02 (§A の初め) |
+| U22 | W23: なめらかな縁は、切り替えたときにレンダラ (canvas と WebGL の文脈) を作り直して切り替える (B.3 の案 1)。描き先に描いて写す案 2 は、three.js では描き先に色を線形のまま書くので、オンのときだけ半透明の重なり方が変わるため採らない | 2026-12-02 (§B の初め) |
+| U23 | W17: ツールチップのある項目の点線を、ラベルに加えて、チェックボックス、ラジオボタン、グループの見出しにも引く。rcssmonitor と同じ | 2026-12-02 (§B の初め) |
+| U24 | W17: タッチの端末で説明を読めるように、設定ダイアログに説明を出す切り替え (Descriptions) を置く。オンにすると、各項目の下にツールチップの説明を出す。マウスのない端末 (`hover: none`) では最初からオンにする。Web 版だけの機能 | 2026-12-02 (§B の初め) |
 
 各項目の採否は、§4 の表を検討して決めたものから足す。
 
@@ -123,6 +126,9 @@ W2 では、ログの一覧とログのファイルを、ブラウザから他�
 | S6 | 「Phase と Issue」の表の 1 列目には、章 (§A〜§F) を書く。章の Issue のタイトルは `[<計画 ID>] §<記号>: <名前>` にする | 総合の計画書の単位は章 (CLAUDE.md の「計画 ID と Issue のタイトル」) |
 | S7 | 章は、設定とファイルが重なるものでまとめる。§B は設定ダイアログ、§C は 3D の見た目、§D は 3D の操作 | 同じファイルを何度も直さない。テストをまとめられる |
 | S8 | 新しい設定の名前は rcssmonitor と同じにする (`ball_size_3d`、`fps_3d`、`antialias_3d`、`show_all_focus_points`、`ui_color_scheme` など) | 今の設定の決まり (`settings.ts`) |
+| S9 | 設定ダイアログのグループのツールチップは、グループの見出し (`legend`) に付ける。rcssmonitor はグループの枠全体に付ける | 枠全体 (`fieldset`) に付けると、項目の間のすき間でもグループの説明が出る (Qt も同じ)。点線を引く見出しに限り、点線のある所にだけツールチップがあるようにする |
+| S10 | Descriptions (U24) のオンとオフは保存しない。既定は、マウスのない端末 (`hover: none`) でオン、それ以外でオフ | 端末ごとの使い勝手の切り替えで、rcssmonitor の設定にない。URL や設定ファイルで渡す必要がない |
+| S11 | なめらかな縁を切り替えて WebGL の文脈を作れなかったときは、前のレンダラのまま描き続け、設定を元に戻し、ステータスバーに理由を出す | 3D 表示を開けなかったときの扱い (2D のままにして理由を出す) にそろえる。CI のヘッドレスの Firefox は、ときどき文脈を作れない |
 
 ### 3.3 章の初めに決めること
 
@@ -132,9 +138,9 @@ W2 では、ログの一覧とログのファイルを、ブラウザから他�
   - キャッチの向きのパラメータがないログの扱い。
   - 目の高さに人型の拡大倍率 (1.2) を掛けるか。
 - §B:
-  - なめらかな縁を切り替える作り方。
-  - チェックボックスとラジオボタンにも点線を引くか。
-  - タッチの端末で説明を読む方法。
+  - なめらかな縁を切り替える作り方。→ レンダラを作り直す (U22)。
+  - チェックボックスとラジオボタンにも点線を引くか。→ 引く (U23)。
+  - タッチの端末で説明を読む方法。→ 説明を出す切り替え (U24)。
 - §C:
   - 保存してある `shadows_3d` と `grass_stripes_3d` (どちらも真偽値) の移し方。
   - 簡易な影の描き方。
@@ -427,9 +433,14 @@ W17、W18、W20、W22、W23。3D のタブを分け、そこに新しい設定�
 - **W23 の作り方:** なめらかな縁を切り替える作り方。WebGL の `antialias` は、文脈を作った後に変えられない。
   - 案 1: canvas とレンダラを作り直す。簡単だが、テクスチャなどを作り直す時間がかかる。
   - 案 2: 既定の描き先は `antialias: false` にし、`samples: 4` の `WebGLRenderTarget` に描いて写す。rcssmonitor と同じ作りで、その場で切り替えられる。写す手間が毎フレーム増える。
+  - 調べたこと: three.js (0.186) は、`WebGLRenderTarget` に描くとき、色を作業用の色空間 (線形) のまま書く (`WebGLPrograms.js` の `outputColorSpace`)。画面に直接描くときは sRGB に直してから書く。そのため案 2 では、半透明の物 (軌跡、輪、影など) を重ねる計算が線形の値で行われ、オンとオフで重なり方が少し変わる。rcssmonitor は自前の OpenGL で、どちらも同じ値で重ねるので、この違いは出ない。
+  - → 案 1 にした (U22)。
 - **W17 の点線:** チェックボックスとラジオボタンのツールチップにも、点線を引くか。rcssmonitor は引く。
+  - → 引く。グループの見出しにも引く (U23)。
 - **W17 のタッチの端末:** タブレットなど、マウスを重ねられない端末では、ツールチップ (`title`) が出ない。そこで説明を読む方法 (説明を開く小さなボタンなど) が要るか (U10)。
+  - → 説明を出す切り替えを置く (U24)。
 - **既定値の一覧:** Default のボタンのツールチップにある既定値の一覧 (`defaultView3d()` など) を、タブごとに分けるか。
+  - → Default をタブごとにするので、一覧もタブごとに分ける (rcssmonitor と同じ)。
 
 ### B.4 変更するファイル (見込み)
 
@@ -460,6 +471,71 @@ W17、W18、W20、W22、W23。3D のタブを分け、そこに新しい設定�
 - 要約と説明の行がなくなる。
 - 新しい設定 3 つ (`ball_size_3d`、`fps_3d`、`antialias_3d`) が効き、保存され、URL パラメータでも指定できる。
 - テストが通り、`docs/parity.md` を直す。
+
+### B.7 実装 (2026-12-02)
+
+章の初めに、W23 の作り方 (U22)、点線を引く所 (U23)、タッチの端末で説明を読む方法 (U24) を決めた。
+
+- **W18 (設定):**
+  - `settings.ts` の `VIEW_3D_KEYS` (16 項目) と `PLAYER_CAMERA_KEYS` (8 項目) を、タブごとの 3 つの一覧にした。
+    - `VIEW_3D_KEYS` (3D): 方位の帯、ミニマップ、FPS、なめらかな縁、影、広告板、看板、観客席、芝の縞、空。
+    - `PLAYERS_AND_BALL_3D_KEYS` (Players & Ball): 選手の描き方、ボールの模様、ボールの大きさ、輪と軌跡 (4 つ)。
+    - `CAMERA_3D_KEYS` (Camera): 寄りのカメラ (2 つ)、選手のカメラ (8 つ)。
+  - Default のための関数を `resetView3d()`、`resetPlayersAndBall3d()`、`resetCamera3d()` にした。`resetPlayerCamera()` は `resetCamera3d()` に置き換えた。
+- **W18 (ダイアログ):**
+  - `config-dialog.ts` の 3D のタブを、3D、Players & Ball、Camera の 3 つにした。グループは rcssmonitor と同じ並び。
+    - 3D: Guides (Compass、Minimap、FPS)、Rendering (Smooth Edges、Shadows)、Stadium (Boards、Banners、Stands、Sky、Grass Stripes)。
+    - Players & Ball: Players (Model)、Ball (Pattern、Ring、Trail、Size、Ring Radius、Trail Cycles)。
+    - Camera: Close-up Camera、Player Camera、Player Sight。
+  - Web 版にまだない項目 (Flight、Bodies、Figure Scale) は置かない。影と芝の縞は、§C で 3 択になるまでチェックボックスのまま、rcssmonitor の位置 (Rendering と Stadium) に置いた。
+  - Default はタブごとにした。ツールチップの既定値の一覧も、rcssmonitor の並びでタブごとにした (B.3)。
+  - タブの id は、名前からではなく明示して付けた (`config-tab-players-ball` など)。`&` を id に入れないため。
+  - 7 つのタブの名前が 1 行に収まるよう、タブの左右の余白を 12 px から 8 px にした。12 px では 441 px になり、440 px の幅を 1 px 超えた。
+- **W17:**
+  - 選択肢の下の要約の行 (`config-hint`) と、説明の段落 (`note()`) をやめた。説明は、グループの見出しのツールチップ (S9) に移した。
+  - ツールチップのある文字の点線を、ラベルに加えて、チェックボックス、ラジオボタン、グループの見出しにも引くようにした (U23。CSS)。
+  - Ring Radius、Trail Cycles、Model のツールチップと、Trail Cycles のラベル (前は `Trail (cycles):`) を rcssmonitor の文に合わせた。
+- **Descriptions (U24):**
+  - ダイアログの下に Descriptions のチェックボックスを置いた。オンにすると、各行の下に、その行のラベル、チェックボックス、ラジオボタンのツールチップを「名前: 説明」の形で出す。グループの見出しの下には、グループのツールチップを出す。
+  - 説明の要素は、タブを作った後に、ツールチップを集めて作る (`addDescriptions()`)。どのタブにも効く。
+  - `matchMedia('(hover: none)')` が真の端末では、最初からオンにする。保存しない (S10)。
+- **W20:**
+  - 設定 `ball_size_3d` (既定 0、範囲 0〜1 m) を足した。`scene-math.ts` の `ballRadius()` は、2D の `ViewOptions` ではなく、この値を受け取る。0.01 未満は実寸 (サーバの `ball_size`)。
+  - 3D のボール、影、転がり、軌跡は、この半径を使う。既定の 3D のボールは、0.35 m から実寸 (0.085 m) になった (U11。リリースノートに書く)。
+  - Canvas タブの Ball のラベルに、rcssmonitor と同じく、3D には別の設定があることを書いたツールチップを付けた。
+- **W22:**
+  - `hud/fps-meter.ts` に `FpsMeter` を移した (rcssmonitor の `fps_meter.cpp`)。直近 1 秒のフレームの数と、GPU の時間から「60 fps · GPU 5.6 ms」の文を作る。
+  - `render3d/gpu-timer.ts` に `GpuTimer` を移した (rcssmonitor の `gpu_timer.cpp`)。`EXT_disjoint_timer_query_webgl2` の問い合わせを 4 つの輪で使い回し、数フレーム後に結果を読む。拡張がない (WebGL 1、Firefox の既定など) ときは作らない。
+  - `Render3D` は、描くたびにフレームを数え、`fpsText()` で文を返す。`FieldRenderer` に `fpsText?()` を足した。
+  - `field-view.ts` は、この後も描き続けるか (`moving()`) を見て、描き続けないときは「- fps」にさせる。HUD (`hud.ts`) が右下 (ミニマップがあればその上) に、暗い箱に白い文字で書く。
+  - 設定 `fps_3d` (既定はオフ) を足した。
+- **W23:**
+  - 設定 `antialias_3d` (既定はオン) を足した。
+  - `Render3D` の作り方を `makeRenderer()` にまとめ、作るときに antialias を渡す (`new Render3D({ antialias })`)。`canvas` は、その時のレンダラの canvas を返す getter にした。
+  - `setAntialias()` は、新しいレンダラを作ってから、古い canvas と入れ替え、古いレンダラを捨てる (`dispose()`、`forceContextLoss()`)。シーンはそのままで、新しい文脈にはバッファ、テクスチャ、シェーダが次の描画で送られる。太陽の影の地図は古い文脈のものなので捨て、新しいレンダラに作らせる。GPU のタイマーも作り直す。
+  - 文脈を作れなかったときは、前のレンダラのまま描き、`app.ts` が設定を戻してステータスバーに理由を出す (S11)。
+- **文書:** `docs/parity.md` の設定ダイアログの行と 3D 表示の行、README の 3D の段落 (タブの名前、ボールの大きさ、FPS、なめらかな縁、Descriptions) を直した。
+- **計画から変えたこと:**
+  - E2E のテストのフック (`inspect()`) に `rendering` (なめらかな縁、作ったレンダラの数、GPU のタイマーの有無) を足した。HUD は書いた FPS の文と位置を `fps` に残す。
+  - B.5 にない E2E テストを足した: 文脈を作れないとき前のレンダラが残ること、タッチの端末で Descriptions が最初からオンになること。
+- **確かめたこと:**
+  - lint、format:check、型検査が通った。
+  - 単体テスト 31 ファイル 302 件が通った。足したテストは次のとおり。
+    - タブごとの設定の一覧が重ならず、3D の設定をすべて含むこと。タブごとの Default がそのタブの項目だけを戻すこと。
+    - 3 つの新しい設定の既定値、URL パラメータ、`ball_size_3d` の範囲。
+    - `ballRadius()` の実寸の扱い (0 と 0.01 未満)。
+    - FPS の数え方 (窓の中のフレーム数、フレームが少ないときと止まっているときの「-」、GPU の時間の文)。
+    - GPU のタイマー (拡張がないとき、数フレーム後に読むこと、輪が埋まったときに飛ばすこと、disjoint で捨てること)。偽の WebGL で確かめた。
+  - 分割ビルドと単一 HTML (1.40 MB) ができた。
+  - Chromium の E2E テスト 75 件が通った。既存のテストは、新しいタブと、3D のボールの既定の大きさ (0.085 m) に合わせて直した。足したテストは次のとおり。
+    - タブの名前が 1 行に収まり、グループが rcssmonitor と同じ並びであること。点線、ツールチップ、Default の一覧、Descriptions。
+    - タッチの端末で Descriptions が最初からオンになること。
+    - FPS の表示 (止まっているときの「-」、再生中の数、ミニマップの上の位置) と、なめらかな縁の切り替え (canvas が入れ替わり、描き続け、保存され、Default で戻る)。
+    - 文脈を作れないとき、前のレンダラと設定が残ること。
+    - `ball_size_3d` を変えても 2D のボールは変わらず、2D の Ball Size を変えても 3D のボールは変わらないこと。
+  - Chromium で、3 つのタブ、Descriptions をオンにしたダイアログ、FPS の表示のスクリーンショットを撮り、見た目を確かめた。ヘッドレスの Chromium (SwiftShader) には GPU のタイマーの拡張がなく、FPS はレートだけを書いた。
+  - Firefox の E2E テスト 75 件は、サンドボックスの中では WebGL を作れないので、ユーザがサンドボックスの外で `npm run test:e2e:firefox` で動かして通った。
+  - ユーザが、内蔵 GPU の PC の Chrome で、FPS の表示に GPU の時間が出ることと、Smooth Edges の切り替えが想定どおりに動くことを確かめた。
 
 ## §C 3D の見た目
 
@@ -940,3 +1016,13 @@ W24。
 - 版を 20.0.0-beta.5 にし、リリースノートを書き、README の版を直し、`docs/todo.md` §1 の再生ボタンの項目を片付けた。
 - 確かめたこと: lint、format:check、型検査、単体テスト 292 件、2 つのビルド、Chromium の E2E テスト 71 件が通った。ビルドした単一 HTML の版は 20.0.0-beta.5 になった。この準備はコードを変えないので、Firefox の E2E テストは develop と main の CI で確かめる。
 - この後: develop に push して CI を確かめ、develop を main に取り込み、ユーザがタグを付ける。その後、§B に着手する。
+
+### 2026-12-02: §B 設定ダイアログと 3D の設定
+
+- §B の初めに、W23 はレンダラを作り直して切り替えること (U22)、点線をチェックボックス、ラジオボタン、グループの見出しにも引くこと (U23)、タッチの端末のために Descriptions を置くこと (U24) を決めた。
+  - W23 の案 2 を調べて、three.js では描き先に色を線形のまま書くので、半透明の重なり方が変わるとわかった (B.3)。
+- W17、W18、W20、W22、W23 を実装した (B.7)。設計上の判断 S9〜S11 を足した。
+- 確かめたこと: lint、format:check、型検査、単体テスト 302 件、2 つのビルド、Chromium の E2E テスト 75 件、ダイアログと FPS の表示のスクリーンショット。Firefox の E2E テスト 75 件と、GPU のある Chrome での FPS の表示 (GPU の時間) となめらかな縁の切り替えは、ユーザが確かめた。詳しくは B.7。
+- `docs/todo.md` §4 の W17、W18、W20、W22、W23 を片付けた。§6 の CI のフレークの項目に、2026-12-02 の develop で 2 つのフレークが同時に起きたことを書き足した。
+- 手元の rcssmonitor のクローンは develop の `f2898ed` で、計画の作成時の `70e9b72` より 2 コミット前だった。その 2 コミットは出力 (W6) の直しで、§B で読んだファイルは同じ。
+- この後: push して CI を確かめる。§B を取り込んだ後、ユーザの確認を受けて §C に着手する。

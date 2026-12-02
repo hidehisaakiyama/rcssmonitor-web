@@ -34,9 +34,18 @@ export function yaw(directionDeg: number): number {
 /** The height of the goals (crossbar), when the server does not give one. */
 export const GOAL_HEIGHT = 2.44;
 
-/** The ball's radius: the view option, or the real size below 0.01 (as in 2D). */
-export function ballRadius(options: ViewOptions, sp: ServerParam): number {
-  return options.ballSize >= 0.01 ? options.ballSize : sp.ball_size;
+/**
+ * The setting ball_size_3d (m), the 3D view's own (rcssmonitor's Options):
+ * by default 0, the real size, which any value below 0.01 means too.
+ */
+export const BALL_SIZE_3D = { real: 0, min: 0, max: 1 } as const;
+
+/**
+ * The ball's radius in the 3D view: the setting ball_size_3d, or below 0.01
+ * the real size (the server's ball_size). The 2D view's ball_size is its own.
+ */
+export function ballRadius(size: number, sp: ServerParam): number {
+  return size >= 0.01 ? size : sp.ball_size;
 }
 
 /** The height of the ball's center: on the ground unless the show has a height. */

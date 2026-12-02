@@ -1,7 +1,8 @@
 // Overlay drawn above either renderer: the score board, the team logos and
 // the measuring tool (rcssmonitor src/score_board_painter.cpp,
 // src/team_graphic_painter.cpp), and over the 3D view the compass and the
-// minimap when they are on (guides.ts).
+// minimap when they are on (guides.ts), and the frames per second
+// (fps-meter.ts; rcssmonitor src/view3d/field_view_3d.cpp).
 import type { Vec2 } from '../../core/geometry';
 import { DEFAULT_SERVER_PARAM } from '../../core/params';
 import type { TeamGraphic } from '../../core/team-graphic';
@@ -23,6 +24,11 @@ import {
 } from './guides';
 import { scoreBoardText } from './score-board';
 
+/** The frames per second: the page's font (index.html), the height of its line, and around it. */
+const FPS_FONT = '13px system-ui, sans-serif';
+const FPS_TEXT_HEIGHT = 16;
+const FPS_MARGIN = 4;
+
 interface LogoCache {
   graphic: TeamGraphic;
   revision: number;
@@ -40,6 +46,8 @@ export class Hud {
   private readonly minimapField = new MinimapField();
   /** What the guides drew last, for the end-to-end tests. */
   guides: { compass: CompassMarks | null; minimap: Rect | null } = { compass: null, minimap: null };
+  /** The frames per second written last, and where (for the end-to-end tests); null: none. */
+  fps: { text: string; box: Rect } | null = null;
 
   constructor() {
     this.canvas = document.createElement('canvas');
@@ -71,10 +79,12 @@ export class Hud {
     toField: (x: number, y: number) => Vec2,
     guide: CameraGuide | null = null,
     labels: readonly ScreenLabel[] = [],
+    fps: string | null = null,
   ): void {
     this.ctx.clearRect(0, 0, this.width, this.height);
     this.drawLabels(view, labels);
     this.drawGuides(scene, view, guide);
+    this.drawFps(fps);
     if (scene) {
       if (view.options.showScoreBoard) {
         this.drawScoreBoard(scene, view);
@@ -135,6 +145,34 @@ export class Hud {
       drawMinimap(this.ctx, r, guide, view, frame, field);
       this.guides.minimap = r;
     }
+  }
+
+  /**
+   * The frames per second at the bottom right, over the minimap if it is
+   * drawn: white on a dark box, in the page's font (rcssmonitor: the
+   * application's).
+   */
+  private drawFps(text: string | null): void {
+    this.fps = null;
+    if (text === null) {
+      return;
+    }
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.font = FPS_FONT;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+    const width = Math.ceil(ctx.measureText(text).width) + 2 * FPS_MARGIN;
+    const height = FPS_TEXT_HEIGHT + 2 * FPS_MARGIN;
+    const minimap = this.guides.minimap;
+    const bottom = (minimap ? Math.floor(minimap.y) : this.height) - FPS_MARGIN;
+    const box = { x: this.width - FPS_MARGIN - width, y: bottom - height, width, height };
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+    ctx.fillRect(box.x, box.y, box.width, box.height);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(text, box.x + width / 2, box.y + height / 2);
+    ctx.restore();
+    this.fps = { text, box };
   }
 
   private drawScoreBoard(scene: SceneSnapshot, view: ViewState): void {

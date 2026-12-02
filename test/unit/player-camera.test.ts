@@ -7,7 +7,7 @@ import {
   applySettings,
   defaultTargets,
   playerCameraOptions,
-  resetPlayerCamera,
+  resetCamera3d,
   settingsFromUrl,
 } from '../../src/options/settings';
 import type { CameraPose } from '../../src/view/render3d/cameras';
@@ -338,7 +338,8 @@ describe("the player camera's settings", () => {
       fov: 'fixed',
       timeConstant: 0.5,
     });
-    resetPlayerCamera(t.app);
+    // The Camera tab's Default.
+    resetCamera3d(t.app);
     expect(playerCameraOptions(t.app)).toEqual(DEFAULT_PLAYER_CAMERA);
   });
 });
