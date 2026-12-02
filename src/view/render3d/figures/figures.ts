@@ -51,6 +51,12 @@ export interface Figures {
   update(players: readonly FigureInput[], time: FigureTime): void;
   /** What the end-to-end tests and the comparison read. */
   inspect(): FigureState;
+  /**
+   * Where the center of a drawn figure's head is now (world X, Y, Z), where
+   * the line to its focus point starts; null where the player is not drawn
+   * as a figure.
+   */
+  headCenter(index: number): { readonly x: number; readonly y: number; readonly z: number } | null;
   dispose(): void;
 }
 

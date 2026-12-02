@@ -141,7 +141,7 @@ export interface CloseupOptions {
 
 export const DEFAULT_CLOSEUP: CloseupOptions = Object.freeze({ distance: 12, elevation: 20 });
 
-/** The ranges of the close-up settings (the wheel stays within the distance's). */
+/** The ranges of the close-up settings (Z and X stay within the distance's). */
 export const CLOSEUP_RANGE = Object.freeze({
   distance: { min: 3, max: 60 },
   elevation: { min: 5, max: 85 },
@@ -208,6 +208,81 @@ export function goalPose(side: -1 | 1, ball: { x: number; y: number }): CameraPo
 export function topHalfSize(aspect: number): { halfWidth: number; halfHeight: number } {
   const halfHeight = Math.max(TEXTURE_AREA.width / 2 / 0.85, TEXTURE_AREA.length / 2 / aspect);
   return { halfWidth: halfHeight * aspect, halfHeight };
+}
+
+// ---- zoom (Z, X, Ctrl+Z over the 3D view; rcssmonitor src/view3d/cameras_3d.cpp,
+// docs/plan/2026-12-02-00_desktop-port.md §D, W14)
+
+export const ZOOM = Object.freeze({
+  /** The zoom of the following and the top cameras: 1 / 25 of the distance (or of the top's height) to 4 times. */
+  min: 0.04,
+  max: 4,
+  /** How near and how far the camera may be from what it looks at (m), as the controls' range. */
+  minDistance: 3,
+  maxDistance: 400,
+});
+
+/** The pose `scale` times as far from what it looks at (within ZOOM's distances), the same direction. */
+export function dollyPose<P extends { position: World; target: World }>(pose: P, scale: number): P {
+  const t = pose.target;
+  const p = pose.position;
+  const radius = distance(p, t);
+  if (radius <= 0) {
+    return pose;
+  }
+  const k = clamp(radius * scale, ZOOM.minDistance, ZOOM.maxDistance) / radius;
+  return {
+    ...pose,
+    position: { x: t.x + (p.x - t.x) * k, y: t.y + (p.y - t.y) * k, z: t.z + (p.z - t.z) * k },
+  };
+}
+
+/** What the zoom of a camera is: its own (the following and the top cameras), or the close-ups' distance. */
+export interface CameraZoom {
+  readonly zoom: number;
+  readonly closeupDistance: number;
+}
+
+/**
+ * Zooms by `factor` (below 1 nearer): the close-up cameras change their
+ * distance (the setting, within its range); the free one is moved by the
+ * caller (dollyPose); the others zoom within ZOOM's range.
+ */
+export function zoomCamera(mode: CameraMode, z: CameraZoom, factor: number): CameraZoom {
+  if (isCloseup(mode)) {
+    const { min, max } = CLOSEUP_RANGE.distance;
+    return { ...z, closeupDistance: clamp(z.closeupDistance * factor, min, max) };
+  }
+  if (mode === 'free') {
+    return z;
+  }
+  return { ...z, zoom: clamp(z.zoom * factor, ZOOM.min, ZOOM.max) };
+}
+
+/**
+ * The top camera's view zoomed: the height `zoom` times the whole pitch's;
+ * zoomed in, around the ball, but within the drawn ground (as the 2D view
+ * with its focus on the ball). Its center (world X, Z) and half sizes.
+ */
+export function topView(
+  aspect: number,
+  zoom: number,
+  ball: { x: number; y: number },
+): { x: number; z: number; halfWidth: number; halfHeight: number } {
+  const whole = topHalfSize(aspect);
+  const halfHeight = whole.halfHeight * zoom;
+  const halfWidth = halfHeight * aspect;
+  if (zoom >= 1) {
+    return { x: 0, z: 0, halfWidth, halfHeight };
+  }
+  const roomX = Math.max(0, TEXTURE_AREA.length / 2 - halfWidth);
+  const roomZ = Math.max(0, TEXTURE_AREA.width / 2 - halfHeight);
+  return {
+    x: clamp(ball.x, -roomX, roomX),
+    z: clamp(ball.y, -roomZ, roomZ),
+    halfWidth,
+    halfHeight,
+  };
 }
 
 /** Moves `from` toward `to`, a fraction that depends on the time step (seconds). */

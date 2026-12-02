@@ -32,6 +32,8 @@ interface Renderer {
       position: { x: number; y: number; z: number };
       target: { x: number; y: number; z: number };
       fov: number;
+      zoom: number;
+      top: { x: number; z: number; halfHeight: number };
     };
     stadium: {
       sides: { color: string; name: string; logo: boolean }[];
@@ -43,12 +45,15 @@ interface Renderer {
       bodyLines: number;
       neckLines: number;
       focusPoints: number;
+      focusNoiseLines: number;
+      focusSpots: number;
       catchAreas: number;
       tackleAreas: number;
       kickAccelAreas: number;
       pointtos: number;
       offsideLines: number;
       ballPath: number;
+      focusEye: { x: number; y: number; z: number } | null;
       labels: string[];
     };
     labels: string[];
@@ -370,10 +375,79 @@ test('keeps the referee menu and the mouse position in 3D', async ({ page }) => 
   await expect(page.locator('#context-menu')).toBeVisible();
   await page.keyboard.press('Escape');
 
-  // The wheel zooms the camera instead of stepping frames.
+  // The wheel steps the frames, as in 2D (a step every 50 pixels), and
+  // leaves the camera as it is (W14).
   await page.mouse.wheel(0, 300);
-  await page.waitForTimeout(200);
-  await expect(page.locator('#frame-label')).toHaveText('1 (1 / 267)');
+  await expect(page.locator('#frame-label')).toHaveText('7 (7 / 267)');
+  expect((await scene(page))?.camera.mode).toBe('broadcast');
+});
+
+test('zooms the cameras with Z and X, back with another camera; the middle button too', async ({
+  page,
+}) => {
+  await openApp(page, '?view_3d=on&camera_3d=broadcast');
+  await wait3d(page);
+  await loadLog(page, 'json-sample.rcg.gz');
+  const camera = async () => (await scene(page))?.camera;
+  const away = async () => {
+    const c = await camera();
+    return c
+      ? Math.hypot(c.position.x - c.target.x, c.position.y - c.target.y, c.position.z - c.target.z)
+      : 0;
+  };
+  await cameraStill(page);
+  const start = await away();
+  // Z: the broadcast camera 1 / 1.5 as far, still after the ball.
+  await page.keyboard.press('z');
+  await expect.poll(async () => (await camera())?.zoom).toBeCloseTo(1 / 1.5, 9);
+  await cameraStill(page);
+  expect(await away()).toBeCloseTo(start / 1.5, 2);
+  expect((await camera())?.mode).toBe('broadcast');
+  // X and Ctrl+Z: farther.
+  await page.keyboard.press('x');
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await camera())?.zoom).toBeCloseTo(1.5, 9);
+  // Another camera: its own distance again. The top one: half as high around the ball.
+  await page.locator('#camera-select').selectOption('top');
+  await expect.poll(async () => (await camera())?.zoom).toBe(1);
+  const whole = (await camera())?.top.halfHeight ?? 0;
+  await page.keyboard.press('z');
+  await page.keyboard.press('z');
+  await expect.poll(async () => (await camera())?.top.halfHeight).toBeCloseTo(whole / 2.25, 3);
+  const ball = (await scene(page))?.ball;
+  const top = (await camera())?.top;
+  expect(top?.x).toBeCloseTo(ball?.x ?? NaN, 3);
+  expect(top?.z).toBeCloseTo(ball?.z ?? NaN, 3);
+  // The free camera, toward what it looks at.
+  await page.locator('#camera-select').selectOption('free');
+  const before = await away();
+  await page.keyboard.press('z');
+  await expect.poll(away).toBeCloseTo(before / 1.5, 2);
+  // In 2D, Z zooms the field as before.
+  await page.keyboard.press('d');
+  await expect.poll(() => kind(page)).toBe('2d');
+  const scale = await hook(page, (h) => h.view.fieldScale);
+  await page.keyboard.press('z');
+  expect(await hook(page, (h) => h.view.fieldScale)).toBeCloseTo(scale * 1.5, 9);
+
+  // The middle button's drag still zooms, and makes the camera free (U29).
+  await page.keyboard.press('d');
+  await wait3d(page);
+  await page.locator('#camera-select').selectOption('broadcast');
+  await cameraStill(page);
+  const box = await page.locator('.field-view').boundingBox();
+  if (!box) {
+    throw new Error('no field view');
+  }
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  const far = await away();
+  await page.mouse.move(x, y);
+  await page.mouse.down({ button: 'middle' });
+  await page.mouse.move(x, y - 100, { steps: 5 });
+  await page.mouse.up({ button: 'middle' });
+  await expect.poll(async () => (await camera())?.mode).toBe('free');
+  expect(await away()).toBeLessThan(far);
 });
 
 test('interpolates between two frames', async ({ page }) => {
@@ -1157,12 +1231,15 @@ test('draws the overlays of the 2D view in 3D', async ({ page }) => {
       bodyLines: 22,
       neckLines: 22,
       focusPoints: 0, // it does not attentionto
+      focusNoiseLines: 0,
+      focusSpots: 0,
       catchAreas: 2,
       tackleAreas: 1,
       kickAccelAreas: 1,
       pointtos: 12,
       offsideLines: 2,
       ballPath: 10,
+      focusEye: null,
       labels: ['T=0.995,F=1', 'MaxAccel=2.209'],
     });
   // The number labels with the player types; the texts for the HUD, on the canvas.
@@ -1210,12 +1287,15 @@ test('draws the overlays of the 2D view in 3D', async ({ page }) => {
       bodyLines: 22,
       neckLines: 22,
       focusPoints: 0,
+      focusNoiseLines: 0,
+      focusSpots: 0,
       catchAreas: 0,
       tackleAreas: 0,
       kickAccelAreas: 0,
       pointtos: 0,
       offsideLines: 0,
       ballPath: 0,
+      focusEye: null,
       labels: [],
     });
   // The view areas show the faces' directions instead.
@@ -1229,6 +1309,163 @@ test('draws the overlays of the 2D view in 3D', async ({ page }) => {
     })
     .toEqual([22, 0]);
   expect((await scene(page))?.labels[6]).toBe('7');
+});
+
+/**
+ * A JSON log of one frame: the left 1 at the center facing +x, its focus
+ * point 10 m ahead; the left 2 and the right 1 with focus points of their
+ * own; the right 2 without one.
+ */
+const FOCUS = `${JSON.stringify([
+  {
+    show: {
+      time: 1,
+      ball: { x: 0, y: 0, vx: 0, vy: 0 },
+      players: [
+        ['l', 1, 0, 0, 0, 10, 0],
+        ['l', 2, -10, 10, 0, 5, 20],
+        ['r', 1, 10, -10, 180, 8, -15],
+        ['r', 2, 20, 20, 180, 0, 0],
+      ].map(([side, unum, x, y, body, fdist, fdir]) => ({
+        side,
+        unum,
+        type: 0,
+        state: 1,
+        x,
+        y,
+        body,
+        neck: 0,
+        vw: 120,
+        fdist,
+        fdir,
+        stamina: 8000,
+        effort: 1,
+        recovery: 1,
+      })),
+    },
+  },
+])}\n`;
+
+test('draws the focus points with the lines of the same noise, and all with the option', async ({
+  page,
+}) => {
+  await openApp(page, '?view_3d=on&camera_3d=top&show_focus_point=on');
+  await wait3d(page);
+  await page.setInputFiles('#rcg-file', {
+    name: 'focus.rcg',
+    mimeType: 'application/json',
+    buffer: Buffer.from(FOCUS),
+  });
+  await expect(page.locator('#load-result')).toContainText('1 frame');
+  const focus = async () => {
+    const o = (await scene(page))?.overlays;
+    return o && { points: o.focusPoints, lines: o.focusNoiseLines, spots: o.focusSpots };
+  };
+  // None without a selected player.
+  await expect.poll(focus).toEqual({ points: 0, lines: 0, spots: 0 });
+  // The selected player's: the reticle over three discs, a line of the same
+  // noise for each of the three steps, cut to its view.
+  await hook(page, (h) => {
+    h.view.selectPlayer(1);
+  });
+  await expect.poll(focus).toEqual({ points: 1, lines: 3, spots: 3 });
+  // All players': the others' smaller ones (not the right 2, which has none).
+  await page.keyboard.press('Control+v');
+  const all = page.locator('#config-showAllFocusPoints');
+  await expect(all).toBeEnabled();
+  await expect(page.locator('label:has(#config-showAllFocusPoints)')).toHaveAttribute(
+    'title',
+    /team colors/,
+  );
+  await all.check();
+  await expect.poll(focus).toEqual({ points: 3, lines: 3, spots: 3 });
+  // Only with Focus Point.
+  await page.locator('#config-showFocusPoint').uncheck();
+  await expect(all).toBeDisabled();
+  await expect.poll(focus).toEqual({ points: 0, lines: 0, spots: 0 });
+  await page.locator('#config-showFocusPoint').check();
+
+  // In 2D the same: the others' reticles in their team colors, around their focus points.
+  await page.locator('#config-dialog-close').click();
+  await page.keyboard.press('d');
+  await expect.poll(() => kind(page)).toBe('2d');
+  const colorAt = (x: number, y: number) =>
+    page.evaluate(
+      ({ x, y }) => {
+        const field = (
+          window.rcssmonitorWeb as {
+            field: {
+              renderNow(): void;
+              renderer: {
+                canvas: HTMLCanvasElement;
+                fieldToScreen(x: number, y: number): { x: number; y: number } | null;
+              };
+            };
+          }
+        ).field;
+        field.renderNow();
+        const s = field.renderer.fieldToScreen(x, y);
+        const c = field.renderer.canvas;
+        const k = c.width / c.clientWidth;
+        const ctx = c.getContext('2d');
+        if (!s || !ctx) {
+          return null;
+        }
+        // The pixels around the point: the most of the team colors' red and blue.
+        const n = 7;
+        const d = ctx.getImageData(Math.round(s.x * k) - n, Math.round(s.y * k) - n, 2 * n, 2 * n);
+        let red = 0;
+        let blue = 0;
+        for (let i = 0; i < d.data.length; i += 4) {
+          red = Math.max(red, (d.data[i] ?? 0) - (d.data[i + 2] ?? 0));
+          blue = Math.max(blue, (d.data[i + 2] ?? 0) - (d.data[i] ?? 0));
+        }
+        return { red, blue };
+      },
+      { x, y },
+    );
+  // The left 2's focus point: 5 m along 20° from (-10, 10); the reticle's
+  // circle crosses the points 0.6 × focus point size (2 m) away.
+  const at = (px: number, py: number, dist: number, dir: number, r: number) => {
+    const a = (dir * Math.PI) / 180;
+    return { x: px + dist * Math.cos(a) + r, y: py + dist * Math.sin(a) };
+  };
+  const left = at(-10, 10, 5, 20, 1.2);
+  const right = at(10, -10, 8, 180 - 15, 1.2);
+  // The default team colors: the left yellow (more red than blue), the right blue.
+  await expect.poll(async () => (await colorAt(left.x, left.y))?.red ?? 0).toBeGreaterThan(100);
+  await expect.poll(async () => (await colorAt(right.x, right.y))?.blue ?? 0).toBeGreaterThan(100);
+});
+
+test('starts the line to the focus point from the center of the head drawn', async ({ page }) => {
+  await openApp(
+    page,
+    '?view_3d=on&camera_3d=broadcast&player_model_3d=figure&shadows_3d=off&show_focus_point=on',
+  );
+  await wait3d(page);
+  await page.setInputFiles('#rcg-file', {
+    name: 'focus.rcg',
+    mimeType: 'application/json',
+    buffer: Buffer.from(FOCUS),
+  });
+  await expect(page.locator('#load-result')).toContainText('1 frame');
+  await expect.poll(async () => (await scene(page))?.figures?.ready).toBe(true);
+  await hook(page, (h) => {
+    h.view.selectPlayer(1);
+  });
+  const eye = async () => (await scene(page))?.overlays.focusEye ?? null;
+  // The left 1 stands at the center: the figure's head (1.2 times life
+  // size, its top at 2.2 m) is not where a cylinder's would be (1.98 m
+  // over the player), but around its own center, as its head bone holds it.
+  await expect.poll(eye).not.toBeNull();
+  const figure = await eye();
+  expect(figure?.y).toBeGreaterThan(1.9);
+  expect(figure?.y).toBeLessThan(2.1);
+  expect(Math.hypot(figure?.x ?? 0, figure?.z ?? 0)).toBeGreaterThan(0.01);
+  expect(Math.hypot(figure?.x ?? 0, figure?.z ?? 0)).toBeLessThan(0.15);
+  // From above, the cylinders: from the sphere of the head, over the player.
+  await page.locator('#camera-select').selectOption('top');
+  await expect.poll(eye).toEqual({ x: 0, y: 1.65, z: 0 });
 });
 
 test('draws the stamina and the capacity as bars in 3D', async ({ page }) => {
@@ -1559,7 +1796,7 @@ async function closeUp(
   return ok ? 'ok' : JSON.stringify({ ...got, want: w });
 }
 
-test('follows the ball or the selected player close up, the wheel setting the distance', async ({
+test('follows the ball or the selected player close up, Z and X setting the distance', async ({
   page,
 }) => {
   await openApp(page, '?view_3d=on&camera_3d=broadcast');
@@ -1593,20 +1830,15 @@ test('follows the ball or the selected player close up, the wheel setting the di
   // player font (9 pt: 12 px) on the screen.
   await expect.poll(async () => (await scene(page))?.largestNumber).toBeCloseTo(24, 1);
 
-  // The wheel: farther, kept as the setting, still the close-up camera.
-  const box = await page.locator('.field-view').boundingBox();
-  if (!box) {
-    throw new Error('no field view');
-  }
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.wheel(0, 100);
-  await expect(page.locator('#status-message')).toContainText('Close-up distance');
+  // X: 1.5 times as far, kept as the setting, still the close-up camera (W14).
+  await page.keyboard.press('x');
+  await expect(page.locator('#status-message')).toContainText('Close-up distance: 18.0 m');
   await expect(page.locator('#camera-select')).toHaveValue('closeup-player');
   await page.keyboard.press('Control+v');
   await page.locator('#config-tab-camera').click();
   const field = page.locator('#config-closeup-distance-3d');
-  await expect.poll(async () => Number(await field.inputValue())).toBeGreaterThan(12.5);
-  const farther = Number(await field.inputValue());
+  await expect(field).toHaveValue('18');
+  const farther = 18;
   await expect.poll(() => closeUp(page, () => p, farther, 20)).toBe('ok');
   await expect(page.locator('label[for="config-closeup-distance-3d"]')).toHaveAttribute(
     'title',

@@ -29,6 +29,184 @@ export function focusPointOf(player: PlayerState): Vec2 | null {
 }
 
 /**
+ * How the focus point is drawn, the same in 2D and 3D (rcssmonitor
+ * OverlayMath::FocusLook; docs/plan/2026-12-02-00_desktop-port.md §D, W15):
+ * a reticle (a circle of the focus point size with four ticks, one toward
+ * the player) over a soft spot (discs of the focus color, darker to the
+ * center), the line from the player, and the lines of the same noise
+ * (focusNoiseLines(), fainter outward). The other players' focus points
+ * (show_all_focus_points) are smaller reticles in their team colors.
+ */
+export const FOCUS_LOOK = Object.freeze({
+  /** The ticks of the reticle, from and to, times its radius. */
+  tickIn: 0.5,
+  tickOut: 1.5,
+  /** The discs of the spot, times the radius, and the opacity of each. */
+  spotRadii: [1, 0.66, 0.33] as const,
+  spotOpacity: 0.12,
+  /** Of the lines of the same noise, inward first. */
+  noiseOpacity: [0.8, 0.55, 0.3] as const,
+  /** The other players' reticles, times the radius. */
+  otherScale: 0.6,
+});
+
+/**
+ * The four ticks of the focus point's reticle, one pointing along
+ * `direction` (from the player to the focus point, degrees): their ends,
+ * two for each.
+ */
+export function focusTicks(center: Vec2, radius: number, direction: number): Vec2[] {
+  const ends: Vec2[] = [];
+  for (let i = 0; i < 4; ++i) {
+    const dir = direction + 90 * i;
+    for (const k of [FOCUS_LOOK.tickIn, FOCUS_LOOK.tickOut]) {
+      const p = polar(radius * k, dir);
+      ends.push({ x: center.x + p.x, y: center.y + p.y });
+    }
+  }
+  return ends;
+}
+
+/** How much farther than the shortest the lines of the same noise around the focus point go (m). */
+export const FOCUS_NOISE_STEPS = [10, 20, 40] as const;
+
+/**
+ * The lines of the same observation noise around the focus point, within
+ * the view of the player (rcssmonitor OverlayMath::focusNoiseLines()).
+ *
+ * The noise of a distance that the player sees grows with the distance from
+ * the player and that from the focus point (rcssserver 18 and later; in 19's
+ * gaussian model, its deviation is dist_noise_rate times the first plus
+ * focus_dist_noise_rate times the second, of the player type). The points of
+ * the same noise, where a |q - player| + b |q - focus| is the same, make an
+ * ellipse with the player and the focus point as its foci when the rates are
+ * the same (the default). A line goes where that sum is larger than its
+ * smallest by (a + b) / 2 times a step of FOCUS_NOISE_STEPS: with the same
+ * rates, where the way from the player through the point to the focus point
+ * is that much longer than the straight way. Only the parts within the view
+ * angle are kept, as nothing outside is seen.
+ *
+ * Each line is found along rays from where the noise is smallest (the focus
+ * point when its rate is not smaller, else the player): the sum is convex, so
+ * it grows along each ray and crosses the level once. The closed polygon of
+ * the rays is then cut to the view: a half plane on each side of the face
+ * direction, as the view is never wider than 180 degrees.
+ *
+ * @returns for each step, the polylines of its line (none without a focus
+ *   point or a view, or with both rates 0)
+ */
+export function focusNoiseLines(
+  type: Pick<PlayerType, 'dist_noise_rate' | 'focus_dist_noise_rate'>,
+  player: PlayerState,
+): Vec2[][][] {
+  const focus = focusPointOf(player);
+  const a = Math.max(0, type.dist_noise_rate);
+  const b = Math.max(0, type.focus_dist_noise_rate);
+  if (!focus || player.viewWidth <= 0 || a + b <= 0) {
+    return [];
+  }
+  const pos = { x: player.x, y: player.y };
+  const dist = (p: Vec2, q: Vec2) => Math.hypot(p.x - q.x, p.y - q.y);
+  const d = dist(pos, focus);
+  const noise = (q: Vec2) => a * dist(q, pos) + b * dist(q, focus);
+  const center = a <= b ? focus : pos;
+  const smallest = Math.min(a, b) * d; // noise(center)
+
+  // The sides of the view: inside when left of the right side and right of the left side.
+  const face = player.body + player.neck;
+  const halfWidth = Math.min(90, player.viewWidth * 0.5);
+  const rightSide = polar(1, face - halfWidth);
+  const leftSide = polar(1, face + halfWidth);
+  /** > 0 inside a side (linear in q). */
+  const sideValue = (side: Vec2, sign: number, q: Vec2) =>
+    sign * (side.x * (q.y - pos.y) - side.y * (q.x - pos.x));
+  const sides: readonly (readonly [Vec2, number])[] = [
+    [rightSide, 1],
+    [leftSide, -1],
+  ];
+
+  const RAYS = 96;
+  return FOCUS_NOISE_STEPS.map((step) => {
+    const level = smallest + (a + b) * 0.5 * step;
+    // The closed polygon of the line.
+    const ring: Vec2[] = [];
+    for (let i = 0; i < RAYS; ++i) {
+      const u = polar(1, (360 * i) / RAYS);
+      // noise(center + r u) >= (a + b) r - smallest, so it is over the level here.
+      let lo = 0;
+      let hi = (level + smallest) / (a + b);
+      for (let k = 0; k < 30; ++k) {
+        const mid = (lo + hi) * 0.5;
+        if (noise({ x: center.x + u.x * mid, y: center.y + u.y * mid }) < level) {
+          lo = mid;
+        } else {
+          hi = mid;
+        }
+      }
+      ring.push({ x: center.x + u.x * hi, y: center.y + u.y * hi });
+    }
+    ring.push(ring[0] as Vec2);
+
+    // Cut it to the view, keeping the runs inside.
+    const lines: Vec2[][] = [];
+    let run: Vec2[] = [];
+    const along = (p0: Vec2, p1: Vec2, t: number) => ({
+      x: p0.x + (p1.x - p0.x) * t,
+      y: p0.y + (p1.y - p0.y) * t,
+    });
+    for (let i = 1; i < ring.length; ++i) {
+      const p0 = ring[i - 1] as Vec2;
+      const p1 = ring[i] as Vec2;
+      let t0 = 0;
+      let t1 = 1;
+      for (const [side, sign] of sides) {
+        const v0 = sideValue(side, sign, p0);
+        const v1 = sideValue(side, sign, p1);
+        if (v0 < 0 && v1 < 0) {
+          t0 = 1;
+          t1 = 0;
+          break;
+        }
+        if (v0 < 0) {
+          t0 = Math.max(t0, v0 / (v0 - v1));
+        } else if (v1 < 0) {
+          t1 = Math.min(t1, v0 / (v0 - v1));
+        }
+      }
+      if (t0 >= t1) {
+        if (run.length >= 2) {
+          lines.push(run);
+        }
+        run = [];
+        continue;
+      }
+      if (run.length === 0 || t0 > 0) {
+        if (run.length >= 2) {
+          lines.push(run);
+        }
+        run = [along(p0, p1, t0)];
+      }
+      run.push(along(p0, p1, t1));
+      if (t1 < 1) {
+        lines.push(run);
+        run = [];
+      }
+    }
+    if (run.length >= 2) {
+      // Join the last run to the first when the ring went on through its start.
+      const first = lines[0];
+      const last = run[run.length - 1] as Vec2;
+      if (first && dist(first[0] as Vec2, last) < 1.0e-9) {
+        lines[0] = [...run, ...first.slice(1)];
+      } else {
+        lines.push(run);
+      }
+    }
+    return lines;
+  });
+}
+
+/**
  * The goalie's catchable area (rcssmonitor src/overlay_math.cpp catchArea):
  * the radius reaching the far corners of the catch box and the box's length,
  * and with a catchable_area_l_stretch over 1, the largest and the smallest by

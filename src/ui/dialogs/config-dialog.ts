@@ -60,7 +60,8 @@ const SHOW: [BooleanOption, string][] = [
   ['showOffsideLine', 'Offside Line'],
 ];
 
-const PLAYER_INFO: [BooleanOption, string][] = [
+/** [option, label, tooltip]. */
+const PLAYER_INFO: [BooleanOption, string, string?][] = [
   ['showPlayerNumber', 'Unum'],
   ['showPlayerType', 'Type'],
   ['showCard', 'Card'],
@@ -69,6 +70,12 @@ const PLAYER_INFO: [BooleanOption, string][] = [
   ['showStaminaCapacity', 'Stamina Capacity'],
   ['showViewArea', 'View Area'],
   ['showFocusPoint', 'Focus Point'],
+  [
+    'showAllFocusPoints',
+    'All Focus Points',
+    'With Focus Point, show the focus points of all players, smaller and in their team ' +
+      "colors. The selected player's focus point has the line and the lines of the same noise.",
+  ],
   ['showCatchArea', 'Catch Area'],
   ['showTackleArea', 'Tackle Area'],
   ['showKickAccelArea', 'Kick Accel Area'],
@@ -252,7 +259,7 @@ export class ConfigDialog {
     for (const legend of page.querySelectorAll<HTMLElement>('.config-group > legend[title]')) {
       legend.after(description([['', legend.title]]));
     }
-    for (const row of page.querySelectorAll<HTMLElement>('.config-row')) {
+    for (const row of page.querySelectorAll<HTMLElement>('.config-row, .config-checks')) {
       const items: [string, string][] = [];
       for (const e of row.querySelectorAll<HTMLElement>(
         '.config-label[title], .config-check[title]',
@@ -436,17 +443,19 @@ export class ConfigDialog {
   private showTab(): HTMLElement {
     const page = el('div');
     const v = this.view;
-    const checks = (items: [BooleanOption, string][]) => {
+    const checks = (items: [BooleanOption, string, string?][]) => {
       const grid = el('div', 'config-checks');
-      for (const [name, label] of items) {
-        grid.append(
-          this.checkbox(
-            `config-${name}`,
-            label,
-            () => v.options[name],
-            (on) => v.set(name, on),
-          ),
+      for (const [name, label, tooltip] of items) {
+        const check = this.checkbox(
+          `config-${name}`,
+          label,
+          () => v.options[name],
+          (on) => v.set(name, on),
         );
+        if (tooltip) {
+          check.title = tooltip;
+        }
+        grid.append(check);
       }
       return grid;
     };
@@ -476,9 +485,17 @@ export class ConfigDialog {
       ['fix', 'Fix'],
       ['unselect', 'Unselect'],
     ];
+    const playerInfo = checks(PLAYER_INFO);
+    // All Focus Points works with Focus Point only (rcssmonitor).
+    const allFocus = playerInfo.querySelector<HTMLInputElement>('#config-showAllFocusPoints');
+    this.refreshers.push(() => {
+      if (allFocus) {
+        allFocus.disabled = !v.options.showFocusPoint;
+      }
+    });
     page.append(
       this.group('Show', checks(SHOW)),
-      this.group('Player Info', checks(PLAYER_INFO)),
+      this.group('Player Info', playerInfo),
       this.group(
         'Player Selection',
         this.radio(
@@ -1083,7 +1100,7 @@ export class ConfigDialog {
             'config-closeup-distance-3d',
             'Distance (m):',
             'How far the close-up cameras are from the ball or the player they follow, in ' +
-              'meters. The wheel over the view changes it too.',
+              'meters. Z and X (and Ctrl+Z) over the 3D view change it too.',
             () => app.closeupDistance3d,
             (v) => {
               app.closeupDistance3d = v;

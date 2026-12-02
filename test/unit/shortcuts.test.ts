@@ -26,8 +26,9 @@ function handled(k: KeySpec): boolean {
     open: noop,
     toggle3d: noop,
     nextCamera: noop,
-    // As in 3D: I and Ctrl+I are the viewpoints.
+    // As in 3D: I and Ctrl+I are the viewpoints, Z, X and Ctrl+Z the camera's zoom.
     viewpoint: () => true,
+    zoom: () => true,
     toggleMenuBar: noop,
     playerTypes: noop,
     preference: noop,
@@ -77,6 +78,44 @@ describe('the shortcut list', () => {
         expect(listed.has(id(k)), keyLabel(k)).toBe(handled(k));
       }
     }
+  });
+
+  it('zooms the 3D camera with Z, X and Ctrl+Z, else the field (W14)', () => {
+    const zooms: boolean[] = [];
+    const key = (k: string, ctrl = false) =>
+      ({ key: k, ctrlKey: ctrl, metaKey: false, altKey: false, shiftKey: false }) as KeyboardEvent;
+    const actions = (in3d: boolean) => ({
+      open: noop,
+      toggle3d: noop,
+      nextCamera: noop,
+      viewpoint: () => in3d,
+      zoom: (out: boolean) => {
+        if (in3d) {
+          zooms.push(out);
+        }
+        return in3d;
+      },
+      toggleMenuBar: noop,
+      playerTypes: noop,
+      preference: noop,
+      fullScreen: noop,
+    });
+    for (const [k, ctrl] of [
+      ['z', false],
+      ['x', false],
+      ['z', true],
+      ['Z', false],
+    ] as const) {
+      expect(handleWindowKey(actions(true), key(k, ctrl))).toBe(true);
+    }
+    // Nearer with Z, farther with X and Ctrl+Z.
+    expect(zooms).toEqual([false, true, true, false]);
+    // In 2D, the view's zoom.
+    const view = new ViewState();
+    const before = view.fieldScale;
+    expect(handleWindowKey(actions(false), key('z'))).toBe(false);
+    expect(handleViewKey(view, key('z'))).toBe(true);
+    expect(view.fieldScale).toBeGreaterThan(before);
   });
 
   it('names the keys', () => {

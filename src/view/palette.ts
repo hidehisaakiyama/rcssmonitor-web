@@ -122,6 +122,12 @@ export function darker(color: string, factor: number): string {
   return rgb(...([r, g, b].map((c) => Math.round((c * 100) / factor)) as [number, number, number]));
 }
 
+/** A color ("#rrggbb") with an opacity (0-1), as a CSS color (QColor::setAlphaF). */
+export function withAlpha(color: string, alpha: number): string {
+  const [r, g, b] = parseHex(color);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
 /** The color `k` (0-1) of the way from `from` to `to`, channel by channel. */
 export function mix(from: string, to: string, k: number): string {
   const a = parseHex(from);
