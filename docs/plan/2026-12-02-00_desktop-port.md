@@ -25,7 +25,7 @@
 | — | 単独の計画: ログの一覧 (§6.1。W2。U3) | — | (計画書を作るときに作る) |
 | — | 単独の計画: 宙を飛ぶボールと遅延ライブ (§6.2。W7、W8。U5) | — | (計画書を作るときに作る) |
 | — | 単独の計画: 人型の動き (§6.3。W29。U17) | — | (計画書を作るときに作る) |
-| — | プレリリース 20.0.0-beta.5 (§5.3。U1、U18) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/16 |
+| — | プレリリース 20.0.0-beta.5 (§5.3。U1、U18) | 5.3.1 (2026-12-02) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/16 |
 
 ## 1. 目的と方針
 
@@ -212,6 +212,19 @@ rcssmonitor の TODO §2 の W1〜W29 のうち、Web 版に入れるかを検�
 - **beta.5:** §A を取り込んだ後に出す (U18)。develop にある再生ボタンの直し (`docs/todo.md` §1) も一緒に出す。手順は `docs/release.md` に従い、タグはユーザが付ける。
 - **beta.6 から:** 章を取り込むたびに、出すかをユーザが決める。決めたら、ここと「Phase と Issue」の表に足す。
 - **20.0.0:** 正式リリース 20.0.0 は開発計画 §5 で行う。この計画で入れると決めた項目が済んでから出す (U1)。
+
+#### 5.3.1 20.0.0-beta.5 の準備 (2026-12-02)
+
+§A を develop に取り込んだ後に、`docs/release.md` の手順 1〜2 を develop で行った。
+
+- **版:** `npm version 20.0.0-beta.5 --no-git-tag-version` で、`package.json` と `package-lock.json` の版を 20.0.0-beta.5 にした。
+- **リリースノート:** `docs/release-notes/v20.0.0-beta.5.md` を書いた (英語)。beta.4 と同じ形で、次を書いた。
+  - rcssmonitor 20 からの 6 つの変更 (§A の W13、W19、W25、W12、W26、W27)。
+  - 再生ボタンの直し (`a5d1605`。beta.4 のタグの後に develop に入れたもの)。
+  - 確かめた範囲は、Linux のヘッドレスの Chrome と Firefox (ログと擬似サーバ) と、ユーザの手での確認。asio 版の rcssserver にはつないでいないので、そう書かなかった。
+- **README:** 「Beta.」の行の版を 20.0.0-beta.5 にした。ほかの説明は、§A の後も合っている。
+- **TODO:** `docs/todo.md` §1 の、再生ボタンの直しを次の版で出す項目を片付けた。
+- **この後:** コミットして develop に push し、CI を確かめる。develop を main に通常の merge で取り込み、main の CI を確かめてから、ユーザがタグ `v20.0.0-beta.5` を付けて push する (`docs/release.md` の手順 3〜5)。
 
 ### 5.4 他のリポジトリ
 
@@ -920,3 +933,10 @@ W24。
 - 確かめたこと: lint、format:check、型検査、単体テスト 292 件、2 つのビルド、E2E テスト 142 件。Firefox の 3D の 24 件は、サンドボックスの中では X の画面に接続できないので、ユーザがサンドボックスの外で `xvfb-run -a` で動かした。詳しくは A.7。
 - `docs/todo.md` §4 の W12、W13、W19、W25、W26、W27 を片付けた。
 - この後: ユーザの確認を受けて、§A を取り込み、20.0.0-beta.5 を出す (§5.3)。その後、§B に着手する。
+
+### 2026-12-02: 20.0.0-beta.5 の準備
+
+- §A を develop に取り込んだ後に、ユーザの確認を受けて、beta.5 の準備を始めた (5.3.1)。
+- 版を 20.0.0-beta.5 にし、リリースノートを書き、README の版を直し、`docs/todo.md` §1 の再生ボタンの項目を片付けた。
+- 確かめたこと: lint、format:check、型検査、単体テスト 292 件、2 つのビルド、Chromium の E2E テスト 71 件が通った。ビルドした単一 HTML の版は 20.0.0-beta.5 になった。この準備はコードを変えないので、Firefox の E2E テストは develop と main の CI で確かめる。
+- この後: develop に push して CI を確かめ、develop を main に取り込み、ユーザがタグを付ける。その後、§B に着手する。
