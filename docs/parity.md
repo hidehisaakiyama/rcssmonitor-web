@@ -13,6 +13,7 @@ rcssmonitor (Qt 版) の機能と、rcssmonitor-web での扱いをまとめた�
 | 接続先を指定して接続 (Connect to ...) | connect_dialog.cpp | 4 | 済 | ツールバーのボタン。host、port、path に加えて自動再接続と待ち時間も指定する。トランスポートの選択はない (WebSocket のみ)。接続先は localStorage に保存する。既定は localhost:6080/monitor |
 | 切断 (`(dispbye)`) | main_window.cpp:314 | 4 | 済 | ツールバーのボタン。ページを閉じたときも `(dispbye)` を送る |
 | ライブモード (Ctrl+L) | main_window.cpp:330 | 4 | 済 | 接続中だけ使える (rcssmonitor と同じ)。ライブ中もコマ送りなどで過去に戻れ、Ctrl+L で最新に戻る |
+| ライブの 3D の描く時刻 | view3d/interpolate.cpp (`LiveClock`) | 20.0.0 | 済 | 最新の 1 つ前のフレームから、最新のフレームが届いてからの時間で進む時刻に、時計で寄せていく (rcssmonitor 20 の `LiveClock` と同じ。追いつく時定数 3 サイクル、2 サイクルより離れたら跳ぶ、戻らない、最新のフレームの先へ進まない)。フレームが早く、または遅く見えても、描く時刻が跳ばない。時計は画面のフレームの時刻 (`requestAnimationFrame`) で進める。遅れは 1 サイクル (rcssmonitor は人型の動作のために 2 サイクル。W29 で決める)。`docs/plan/2026-12-02-00_desktop-port.md` §F、W24 |
 | 起動時に自動接続 | options.cpp:218 | 4 | 済 | URL パラメータ `connect=1` (`host`、`port`、`path` も指定できる)。既定は接続しない |
 | 無通信 5 秒で切断 | monitor_client.cpp:319-338 | 4 | 済 | 自動再接続のときは待ち時間の秒数 (rcssmonitor と同じ) |
 | 自動再接続と待ち時間 | monitor_client.cpp:345-360 | 4 | 済 | 接続ダイアログ、または URL パラメータ `auto_reconnect_mode`、`auto_reconnect_wait`。切断の 1 秒後に接続し直す。rcssmonitor と違い、新しい接続が受け入れられるまで前の試合を表示したままにする |

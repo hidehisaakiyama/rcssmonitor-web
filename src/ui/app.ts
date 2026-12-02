@@ -31,6 +31,7 @@ import {
   type CameraMode,
   type Viewpoint,
 } from '../view/render3d/cameras';
+import { LiveClock, liveTime, positionAt, type FramePosition } from '../view/render3d/interpolate';
 import type { Render3D } from '../view/render3d/render3d';
 import { ViewState, ZOOM_RATIO } from '../view/view-state';
 import {
@@ -99,6 +100,11 @@ export class App {
   /** When the newest frame arrived (performance.now()), for the live 3D view. */
   private lastFrameAt = 0;
   private lastFrameCount = 0;
+  /** The time the live 3D view is drawn at, and when it was drawn last (null: not live). */
+  private readonly liveClock = new LiveClock();
+  private lastLiveDraw: number | null = null;
+  /** The time of the screen frame being drawn (requestAnimationFrame's), null before the first. */
+  private tickAt: number | null = null;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -508,21 +514,38 @@ export class App {
 
   /**
    * The frame the 3D view shows and the fraction of the way to the next one.
-   * Live, it shows the frame before the newest, moving toward the newest
-   * over one simulation step: one cycle late, but smooth (§4.3).
+   * Live, the frame before the newest, moving toward the newest over one
+   * simulation step from when it came: one cycle late, but smooth (§4.3).
+   * The time drawn goes on by a clock that only leans toward that, so that
+   * it does not jump when a frame is seen early or late
+   * (docs/plan/2026-12-02-00_desktop-port.md §F, W24).
    */
-  private scenePosition(): { index: number; alpha: number } {
+  private scenePosition(): FramePosition {
     const p = this.playback;
     const store = p.store;
+    // The screen frame's time, as the newest frame's: when the frame drawn
+    // is shown, not when its drawing (slow in software) gets here.
+    const now = this.tickAt ?? performance.now();
+    const step = store?.serverParam.simulator_step || 100;
+    const elapsed = this.lastLiveDraw === null ? 0 : (now - this.lastLiveDraw) / step;
     if (!store) {
+      this.stopLiveClock();
       return { index: 0, alpha: 0 };
     }
     if (p.live && store.frameCount >= 2) {
-      const step = store.serverParam.simulator_step || 100;
-      const alpha = Math.min(1, (performance.now() - this.lastFrameAt) / step);
-      return { index: store.frameCount - 2, alpha };
+      this.lastLiveDraw = now;
+      const latest = store.frameCount - 1;
+      const target = liveTime(store.frameCount, (now - this.lastFrameAt) / step);
+      return positionAt(store.frameCount, this.liveClock.advance(target, elapsed, latest));
     }
+    this.stopLiveClock();
     return p.position();
+  }
+
+  /** Not live: the clock starts again where the frames put it. */
+  private stopLiveClock(): void {
+    this.liveClock.reset();
+    this.lastLiveDraw = null;
   }
 
   // ---- menus (MainWindow::createMenus)
@@ -903,6 +926,7 @@ export class App {
   }
 
   private tick(now: number): void {
+    this.tickAt = now;
     const store = this.playback.store;
     if (store && store.frameCount !== this.lastFrameCount) {
       this.lastFrameCount = store.frameCount;
