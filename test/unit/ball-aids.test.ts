@@ -2,7 +2,7 @@ import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import type { Frame } from '../../src/core/frame';
 import type { GameStore } from '../../src/core/game-store';
-import { applySettings, defaultTargets, resetView3d } from '../../src/options/settings';
+import { applySettings, defaultTargets, resetPlayersAndBall3d } from '../../src/options/settings';
 import { BALL_AIDS, ballTrailPoints, trailRibbon } from '../../src/view/render3d/ball-aids';
 
 /** A store whose ball is at `xs[i]` (field x) in frame i, in the play mode `modes[i]`. */
@@ -88,7 +88,7 @@ describe('the trail behind the ball', () => {
 });
 
 describe('the ring and the trail', () => {
-  it('are settings of the 3D tab, on by default: 0.7 m (kickable_margin), 5 cycles', () => {
+  it('are settings of the Players & Ball tab, on by default: 0.7 m (kickable_margin), 5 cycles', () => {
     const t = defaultTargets();
     const a = t.app;
     expect([a.ballRing3d, a.ballRingRadius3d, a.ballTrail3d, a.ballTrailCycles3d]).toEqual([
@@ -119,7 +119,7 @@ describe('the ring and the trail', () => {
         ball_trail_cycles_3d: 2.5,
       }),
     ).toEqual([]);
-    resetView3d(a);
+    resetPlayersAndBall3d(a);
     expect([a.ballRing3d, a.ballRingRadius3d, a.ballTrail3d, a.ballTrailCycles3d]).toEqual([
       true,
       0.7,

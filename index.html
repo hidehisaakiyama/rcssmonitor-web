@@ -359,8 +359,9 @@
         margin-bottom: 8px;
         border-bottom: 1px solid var(--border);
       }
+      /* Narrow enough for the names of all 7 tabs in one row, as rcssmonitor shows them. */
       .tab {
-        padding: 4px 12px;
+        padding: 4px 8px;
         color: var(--fg);
         background: none;
         border: 1px solid transparent;
@@ -399,13 +400,15 @@
         gap: 4px 8px;
         margin: 2px 0;
       }
-      .config-hint {
-        margin: 0 0 6px;
-        font-size: 12px;
-      }
-      .config-label[title] {
-        text-decoration: underline dotted;
+      /* A dotted line under the text of an item with a tooltip (rcssmonitor src/tooltip_marker.cpp). */
+      .config-label[title],
+      .config-check[title],
+      .config-group legend[title] {
+        text-decoration: underline dotted var(--muted);
         text-underline-offset: 3px;
+      }
+      .config-label[title],
+      .config-group legend[title] {
         cursor: help;
       }
       .config-label.disabled,
@@ -415,8 +418,23 @@
       .config-choice > .config-label {
         min-width: 7em;
       }
-      .config-hint.indented {
-        padding-left: calc(7em + 8px);
+      /* The tooltips' texts under the items, with Descriptions. */
+      .config-desc {
+        display: none;
+        margin: 0 0 6px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .config-desc p {
+        margin: 2px 0;
+      }
+      .config-dialog.show-descriptions .config-desc {
+        display: block;
+      }
+      .config-footer {
+        margin-top: 4px;
+        padding-top: 6px;
+        border-top: 1px solid var(--border);
       }
       .config-check {
         display: inline-flex;

@@ -3,7 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { PITCH } from '../../src/core/constants';
 import type { Frame } from '../../src/core/frame';
 import type { GameStore } from '../../src/core/game-store';
-import { applySettings, defaultTargets, resetView3d } from '../../src/options/settings';
+import {
+  applySettings,
+  defaultTargets,
+  resetPlayersAndBall3d,
+  resetView3d,
+} from '../../src/options/settings';
 import { ballSpinAt, MAX_ROLL, pentagonCenters } from '../../src/view/render3d/ball';
 import { BOARDS, TEXTURE_AREA } from '../../src/view/render3d/scene-math';
 import {
@@ -119,7 +124,7 @@ describe('the ball', () => {
 });
 
 describe('the scenery settings', () => {
-  it('are on by default, in the 3D tab', () => {
+  it('are on by default, in the 3D tab (the ball pattern in the Players & Ball tab)', () => {
     const t = defaultTargets();
     const a = t.app;
     expect([a.grassStripes3d, a.sky3d, a.stands3d, a.ballPattern3d]).toEqual([
@@ -143,6 +148,13 @@ describe('the scenery settings', () => {
       false,
     ]);
     resetView3d(a);
-    expect(a.sky3d).toBe(true);
+    expect([a.grassStripes3d, a.sky3d, a.stands3d, a.ballPattern3d]).toEqual([
+      true,
+      true,
+      true,
+      false,
+    ]);
+    resetPlayersAndBall3d(a);
+    expect(a.ballPattern3d).toBe(true);
   });
 });

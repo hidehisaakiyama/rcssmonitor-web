@@ -79,6 +79,12 @@ interface Renderer {
       capacity: number | null;
       at: { x: number; y: number; z: number };
     }[];
+    rendering: {
+      antialias: boolean;
+      contextAntialias: boolean;
+      renderers: number;
+      gpuTimer: boolean;
+    };
     frameIndex: number;
     drawCalls: number;
   };
@@ -97,6 +103,7 @@ interface Hook {
         compass: { left: number; right: number; ball: number | null } | null;
         minimap: { x: number; y: number; width: number; height: number } | null;
       };
+      fps: { text: string; box: { x: number; y: number; width: number; height: number } } | null;
     };
   };
   playback: { index: number };
@@ -297,15 +304,47 @@ test('draws the ball at its height, with its shadow on the ground', async ({ pag
     buffer: Buffer.from(FLYING_BALL),
   });
   await expect(page.locator('#load-result')).toContainText('2 frames');
-  await expect.poll(async () => (await scene(page))?.ball.y).toBeCloseTo(3.35); // 3 m + radius 0.35
+  // 3 m + the real radius (ball_size_3d is 0 by default: the server's 0.085 m).
+  await expect.poll(async () => (await scene(page))?.ball.y).toBeCloseTo(3.085);
   let s = await scene(page);
   expect([s?.ball.x, s?.ball.z]).toEqual([10, -5]); // field (x, y) is world (X, Z)
   expect(s?.shadow).toEqual({ visible: true, x: 10, y: 0.03, z: -5 });
 
   await page.keyboard.press('ArrowRight');
-  await expect.poll(async () => (await scene(page))?.ball.y).toBeCloseTo(0.35);
+  await expect.poll(async () => (await scene(page))?.ball.y).toBeCloseTo(0.085);
   s = await scene(page);
   expect(s?.shadow.x).toBe(10.5);
+
+  // The 2D view's Ball Size is its own; the 3D one is in the Players & Ball tab.
+  await page.keyboard.press('Control+v');
+  await page.locator('#config-tab-canvas').click();
+  await expect(page.locator('label[for="config-ball-size"]')).toHaveAttribute(
+    'title',
+    /The 3D view has its own/,
+  );
+  await page.locator('#config-ball-size').fill('1');
+  await page.locator('#config-ball-size').press('Enter');
+  await expect.poll(() => hook(page, (h) => h.view.options.ballSize)).toBe(1);
+  expect((await scene(page))?.ball.y).toBeCloseTo(0.085);
+  await page.locator('#config-tab-players-ball').click();
+  const size = page.locator('#config-ball-size-3d');
+  await expect(size).toHaveValue('0');
+  await expect(page.locator('label[for="config-ball-size-3d"]')).toHaveAttribute(
+    'title',
+    /the real size.*Range: 0–1 m/,
+  );
+  await size.fill('0.5');
+  await size.press('Enter');
+  await expect.poll(async () => (await scene(page))?.ball.y).toBeCloseTo(0.5);
+  // Below 0.01, the real size again.
+  await size.fill('0.005');
+  await size.press('Enter');
+  await expect.poll(async () => (await scene(page))?.ball.y).toBeCloseTo(0.085);
+  await size.fill('0.5');
+  await size.press('Enter');
+  await page.locator('#config-players-ball-default').click();
+  await expect(size).toHaveValue('0');
+  await expect.poll(async () => (await scene(page))?.ball.y).toBeCloseTo(0.085);
 });
 
 test('keeps the referee menu and the mouse position in 3D', async ({ page }) => {
@@ -351,7 +390,7 @@ test('interpolates between two frames', async ({ page }) => {
   });
   const s = await scene(page);
   expect(s?.ball.x).toBeCloseTo(10.25);
-  expect(s?.ball.y).toBeCloseTo(1.5 + 0.35);
+  expect(s?.ball.y).toBeCloseTo(1.5 + 0.085);
 });
 
 test('switches the cameras', async ({ page }) => {
@@ -480,15 +519,17 @@ test('chooses the player camera styles in the preference dialog', async ({ page 
   expect((await scene(page))?.players).toBe(5);
 
   await page.keyboard.press('Control+v');
-  await page.locator('#config-tab-player-camera').click();
+  await page.locator('#config-tab-camera').click();
   for (const id of ['position-shoulder', 'direction-head', 'motion-smooth', 'fov-fixed']) {
     await expect(page.locator(`#config-player-camera-${id}`)).toBeChecked();
   }
   await expect(page.locator('#config-player-camera-sight-server')).toBeChecked();
   await expect(page.locator('#config-player-camera-fixed-fov')).toHaveValue('120');
-  // The note below a row describes the chosen style; every style has a tooltip.
-  const positionHint = page.locator('#config-player-camera-position-hint');
-  await expect(positionHint).toContainText('6 m behind the player');
+  // Every style has a tooltip (no line below the row: W17).
+  await expect(page.locator('label:has(#config-player-camera-position-shoulder)')).toHaveAttribute(
+    'title',
+    /6 m behind the player/,
+  );
   await expect(page.locator('label:has(#config-player-camera-motion-smooth)')).toHaveAttribute(
     'title',
     /at most ω·Δt/,
@@ -497,14 +538,13 @@ test('chooses the player camera styles in the preference dialog', async ({ page 
     'title',
     /fastest/,
   );
-  await expect(page.locator('#config-player-camera-default')).toHaveAttribute(
+  await expect(page.locator('#config-camera-default')).toHaveAttribute(
     'title',
-    /Over the Shoulder, Head, Smooth, Fixed, Server Rules, τ 0\.5 s, ω 90°\/s, Fixed 120°/,
+    /Close-up 12 m, 20°, Player camera Over the Shoulder, Head, Smooth, Fixed, Server Rules, τ 0\.5 s, ω 90°\/s, Fixed 120°/,
   );
 
   // The first, plain camera can still be chosen: at the eyes, as wide as the view (90).
   await page.locator('#config-player-camera-position-eye').check();
-  await expect(positionHint).toContainText('At the eyes, 1.65 m high');
   await expect.poll(async () => (await camera())?.position).toEqual({ x: 0, y: 1.65, z: 0 });
   await page.locator('#config-player-camera-fov-view').check();
   await expect.poll(async () => (await camera())?.fov).toBeCloseTo(vertical(90), 3);
@@ -545,15 +585,13 @@ test('chooses the player camera styles in the preference dialog', async ({ page 
   await page.reload();
   await wait3d(page);
   await page.keyboard.press('Control+v');
-  await page.locator('#config-tab-player-camera').click();
+  await page.locator('#config-tab-camera').click();
   await expect(page.locator('#config-player-camera-position-eye')).toBeChecked();
   await expect(page.locator('#config-player-camera-fixed-fov')).toHaveValue('60');
-  await expect(positionHint).toContainText('At the eyes');
-  await page.locator('#config-player-camera-default').click();
+  await page.locator('#config-camera-default').click();
   await expect(page.locator('#config-player-camera-position-shoulder')).toBeChecked();
   await expect(page.locator('#config-player-camera-fov-fixed')).toBeChecked();
   await expect(page.locator('#config-player-camera-fixed-fov')).toHaveValue('120');
-  await expect(positionHint).toContainText('6 m behind the player');
 });
 
 test("draws only what the player camera's player perceives", async ({ page }) => {
@@ -593,7 +631,7 @@ test("draws only what the player camera's player perceives", async ({ page }) =>
   });
 
   await page.keyboard.press('Control+v');
-  await page.locator('#config-tab-player-camera').click();
+  await page.locator('#config-tab-camera').click();
   await expect(page.locator('#config-player-camera-sight-server')).toBeChecked();
   await page.locator('#config-player-camera-sight-view').check();
   await expect.poll(seen).toEqual({
@@ -739,6 +777,141 @@ test('stays 2D when WebGL fails, and can try again', async ({ page }) => {
   await wait3d(page);
   await expect(page.locator('#view-3d-button')).toHaveAttribute('aria-pressed', 'true');
   expect(test.info().annotations.some((a) => a.description?.includes('first try'))).toBe(true);
+});
+
+/** The app's message when the smooth edges cannot be changed (app.ts configure3d). */
+const NOT_CHANGED = 'The smooth edges could not be changed';
+
+/**
+ * Turns the smooth edges on or off in the 3D tab, which makes a new WebGL
+ * context. As wait3d, once more if the browser could not make it (now and
+ * then on the CI), noted in the report.
+ */
+async function setSmoothEdges(page: Page, on: boolean): Promise<void> {
+  const box = page.locator('#config-antialias-3d');
+  const status = page.locator('#status-message');
+  const done = async () => {
+    await expect
+      .poll(
+        async () =>
+          (await scene(page))?.rendering.antialias === on ||
+          (await status.textContent())?.includes(NOT_CHANGED),
+      )
+      .toBe(true);
+    return (await scene(page))?.rendering.antialias === on;
+  };
+  await box.setChecked(on);
+  if (!(await done())) {
+    const message = (await status.textContent()) ?? '';
+    expect(message).toContain('Error creating WebGL context');
+    test.info().annotations.push({ type: 'warning', description: `smooth edges: ${message}` });
+    await box.setChecked(on);
+    expect(await done()).toBe(true);
+  }
+}
+
+test('shows the frames per second and changes the smooth edges, as set in the 3D tab', async ({
+  page,
+}) => {
+  await openApp(page, '?view_3d=on&camera_3d=free&minimap_3d=all');
+  await wait3d(page);
+  await loadLog(page, 'json-sample.rcg.gz');
+  const hud = () =>
+    hook(page, (h) => {
+      h.renderNow();
+      return { fps: h.field.hud.fps, minimap: h.field.hud.guides.minimap };
+    });
+  expect((await hud()).fps).toBeNull();
+  expect((await scene(page))?.rendering).toMatchObject({ antialias: true, renderers: 1 });
+
+  await page.keyboard.press('Control+v');
+  await page.locator('#config-tab-3d').click();
+  await page.locator('#config-fps-3d').check();
+  // Still: "-" for the rate, and the GPU's time where the browser gives it.
+  await expect.poll(async () => (await hud()).fps?.text).toMatch(/^- fps( · GPU \d+\.\d ms)?$/);
+  // At the bottom right, over the minimap.
+  const { fps, minimap } = await hud();
+  if (!fps || !minimap) {
+    throw new Error('no frames per second or minimap');
+  }
+  expect(fps.box.y + fps.box.height).toBeLessThanOrEqual(minimap.y);
+  expect(fps.box.x + fps.box.width).toBeGreaterThan(minimap.x + minimap.width / 2);
+  // Playing, it counts the frames drawn.
+  await page.locator('#config-dialog-close').click();
+  await page.locator('#play-button').click();
+  await expect
+    .poll(() => hook(page, (h) => h.field.hud.fps?.text ?? ''))
+    .toMatch(/^\d+ fps( · GPU \d+\.\d ms)?$/);
+  await page.locator('#play-button').click();
+
+  // Without the smooth edges: a new renderer on a new canvas in the old one's
+  // place, which draws on, with the GPU timed as before.
+  const timed = (await scene(page))?.rendering.gpuTimer;
+  await page.keyboard.press('Control+v');
+  await page.locator('#config-tab-3d').click();
+  await setSmoothEdges(page, false);
+  await expect(page.locator('.field-view canvas')).toHaveCount(2); // the 3D view and the HUD
+  await hook(page, (h) => {
+    h.showFrame(100);
+  });
+  await expect.poll(async () => (await scene(page))?.frameIndex).toBe(100);
+  const s = await scene(page);
+  expect(s?.drawCalls).toBeGreaterThan(0);
+  expect(s?.rendering).toEqual({
+    antialias: false,
+    contextAntialias: false,
+    renderers: 2,
+    gpuTimer: timed,
+  });
+  expect(await hook(page, (h) => h.field.renderer.canvas.isConnected)).toBe(true);
+
+  // Kept; Default sets the smooth edges on and the frames per second off.
+  await page.reload();
+  await wait3d(page);
+  expect((await scene(page))?.rendering).toMatchObject({ antialias: false, renderers: 1 });
+  await page.keyboard.press('Control+v');
+  await page.locator('#config-tab-3d').click();
+  await expect(page.locator('#config-fps-3d')).toBeChecked();
+  await expect(page.locator('#config-antialias-3d')).not.toBeChecked();
+  await page.locator('#config-3d-default').click();
+  await expect.poll(async () => (await scene(page))?.rendering.antialias).toBe(true);
+  await expect.poll(async () => (await hud()).fps).toBeNull();
+});
+
+test('keeps the renderer when WebGL cannot be had for the smooth edges', async ({ page }) => {
+  // The second WebGL context cannot be created.
+  await page.addInitScript(() => {
+    const proto = HTMLCanvasElement.prototype as unknown as {
+      getContext: (this: HTMLCanvasElement, type: string, ...rest: unknown[]) => unknown;
+    };
+    const get = proto.getContext;
+    let contexts = 0;
+    proto.getContext = function (type, ...rest) {
+      if (type.startsWith('webgl') && ++contexts === 2) {
+        return null;
+      }
+      return get.call(this, type, ...rest);
+    };
+  });
+  await openApp(page, '?view_3d=on');
+  await wait3d(page);
+  await page.keyboard.press('Control+v');
+  await page.locator('#config-tab-3d').click();
+  await page.locator('#config-antialias-3d').click(); // turned back at once
+  await expect(page.locator('#status-message')).toContainText(
+    `${NOT_CHANGED}: THREE.WebGLRenderer: Error creating WebGL context`,
+  );
+  // The old one draws on, and the setting is as it was.
+  await expect(page.locator('#config-antialias-3d')).toBeChecked();
+  expect((await scene(page))?.rendering).toMatchObject({ antialias: true, renderers: 1 });
+  expect(await hook(page, (h) => h.field.renderer.canvas.isConnected)).toBe(true);
+  expect(
+    await page.evaluate(
+      () =>
+        (window.rcssmonitorWeb as { app: { settings: { antialias3d: boolean } } }).app.settings
+          .antialias3d,
+    ),
+  ).toBe(true);
 });
 
 interface AimHook {
@@ -997,7 +1170,7 @@ test('draws the overlays of the 2D view in 3D', async ({ page }) => {
   });
   await page.locator('#camera-select').selectOption('player');
   await page.keyboard.press('Control+v');
-  await page.locator('#config-tab-player-camera').click();
+  await page.locator('#config-tab-camera').click();
   await page.locator('#config-player-camera-sight-view').check();
   await page.keyboard.press('Escape');
   await expect.poll(async () => (await scene(page))?.overlays.kickAccelAreas).toBe(1);
@@ -1283,14 +1456,14 @@ test('draws the players as human figures, but cylinders from above and when unse
   // direction marks: none at all.
   expect((await scene(page))?.facings).toBe(0);
 
-  // Chosen in the 3D tab, and Simple by default.
+  // Chosen in the Players & Ball tab, and Simple by default.
   await page.keyboard.press('Control+v');
-  await page.locator('#config-tab-3d').click();
+  await page.locator('#config-tab-players-ball').click();
   await expect(page.locator('#config-player-model-3d-figure')).toBeChecked();
   await page.locator('#config-player-model-3d-simple').check();
   await expect.poll(async () => (await scene(page))?.figures).toBeNull();
   await page.locator('#config-player-model-3d-figure').check();
-  await page.locator('#config-3d-default').click();
+  await page.locator('#config-players-ball-default').click();
   await expect(page.locator('#config-player-model-3d-simple')).toBeChecked();
 });
 
@@ -1423,7 +1596,7 @@ test('follows the ball or the selected player close up, the wheel setting the di
   await expect(page.locator('#status-message')).toContainText('Close-up distance');
   await expect(page.locator('#camera-select')).toHaveValue('closeup-player');
   await page.keyboard.press('Control+v');
-  await page.locator('#config-tab-3d').click();
+  await page.locator('#config-tab-camera').click();
   const field = page.locator('#config-closeup-distance-3d');
   await expect.poll(async () => Number(await field.inputValue())).toBeGreaterThan(12.5);
   const farther = Number(await field.inputValue());
@@ -1440,8 +1613,8 @@ test('follows the ball or the selected player close up, the wheel setting the di
   await expect(elevation).toHaveValue('85');
   await expect.poll(() => closeUp(page, () => p, farther, 85)).toBe('ok');
 
-  // Back to the defaults with the 3D tab's Default.
-  await page.locator('#config-3d-default').click();
+  // Back to the defaults with the Camera tab's Default.
+  await page.locator('#config-camera-default').click();
   await expect(field).toHaveValue('12');
   await expect(elevation).toHaveValue('20');
   await expect.poll(() => closeUp(page, () => p, 12, 20)).toBe('ok');
@@ -1616,25 +1789,38 @@ test('shows the mowed stripes, the sky, the stands and a rolling ball, each of w
   expect(await turn(45)).not.toEqual(at40);
   expect(await turn(40)).toEqual(at40);
 
-  // Each in the 3D tab; its Default shows them again.
+  // Each in the 3D tab, the ball's pattern in the Players & Ball tab; their
+  // Defaults show them again.
   await page.keyboard.press('Control+v');
+  const uncheck = async (ids: string[]) => {
+    for (const id of ids) {
+      const box = page.locator(`#config-${id}-3d`);
+      await expect(box).toBeChecked();
+      await expect(page.locator(`label:has(#config-${id}-3d)`)).toHaveAttribute('title', /./);
+      await box.uncheck();
+    }
+  };
   await page.locator('#config-tab-3d').click();
-  for (const id of ['grass-stripes', 'sky', 'stands', 'ball-pattern']) {
-    const box = page.locator(`#config-${id}-3d`);
-    await expect(box).toBeChecked();
-    await expect(page.locator(`label:has(#config-${id}-3d)`)).toHaveAttribute('title', /./);
-    await box.uncheck();
-  }
+  await uncheck(['grass-stripes', 'sky', 'stands']);
+  await page.locator('#config-tab-players-ball').click();
+  await uncheck(['ball-pattern']);
   await expect
     .poll(scenery)
     .toEqual({ stripes: false, sky: false, stands: false, ballPattern: false });
   // Plain, the ball shows no turn.
   await expect.poll(async () => (await scene(page))?.ballTurn).toEqual([0, 0, 0, 1]);
+  await page.locator('#config-players-ball-default').click();
+  await expect
+    .poll(scenery)
+    .toEqual({ stripes: false, sky: false, stands: false, ballPattern: true });
+  await page.locator('#config-tab-3d').click();
   await page.locator('#config-3d-default').click();
   await expect.poll(scenery).toEqual({ stripes: true, sky: true, stands: true, ballPattern: true });
 });
 
-test('rings the ball on the ground and draws its trail, as set in the 3D tab', async ({ page }) => {
+test('rings the ball on the ground and draws its trail, as set in the Players & Ball tab', async ({
+  page,
+}) => {
   await openApp(page, '?view_3d=on&camera_3d=broadcast&shadows_3d=off');
   await wait3d(page);
   await loadLog(page, 'json-sample.rcg.gz');
@@ -1653,7 +1839,7 @@ test('rings the ball on the ground and draws its trail, as set in the 3D tab', a
   expect((await scene(page))?.ballRing.width).toBeGreaterThan(0.06);
 
   await page.keyboard.press('Control+v');
-  await page.locator('#config-tab-3d').click();
+  await page.locator('#config-tab-players-ball').click();
   for (const id of ['ring', 'trail']) {
     await expect(page.locator(`label:has(#config-ball-${id}-3d)`)).toHaveAttribute('title', /./);
   }
@@ -1677,7 +1863,7 @@ test('rings the ball on the ground and draws its trail, as set in the 3D tab', a
       return s && [s.ballRing.visible, s.ballTrail];
     })
     .toEqual([false, 0]);
-  await page.locator('#config-3d-default').click();
+  await page.locator('#config-players-ball-default').click();
   await expect(radius).toHaveValue('0.7');
   await expect(cycles).toHaveValue('5');
   await expect.poll(async () => (await scene(page))?.ballTrail).toBe(6);

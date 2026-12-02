@@ -72,13 +72,13 @@ rcssmonitor の 3D の計画で決めたこと。詳しくは 3D の計画 §0.2
 - [ ] W14 3D の操作を 2D にそろえる (ホイールでフレームを進め戻し、Z と X でカメラを寄せる・離す)。規模は中。rcssmonitor では未着手。→ 2026-12-02 に入れると決めた (計画書 U8、§D)。
 - [ ] W15 フォーカス点の表示 (誤差が同じになる線、照準とスポットライト、目の高さからの線、全員のフォーカス点)。規模は中。rcssmonitor では未着手。→ 2026-12-02 に入れると決めた (計画書 U8、§D)。
 - [ ] W16 影の設定を `off` / `simple` / `detailed` の 3 択にし、既定を `simple` にする (Web 版はオンとオフだけ)。規模は中。rcssmonitor では未着手。→ 2026-12-02 に入れると決めた (計画書 U9、§C)。
-- [ ] W17 設定ダイアログを小さくする (選択肢の要約と説明の行をツールチップへ)。規模は小。rcssmonitor では未着手。→ 2026-12-02 に入れると決めた (計画書 U10、§B)。
-- [ ] W18 設定ダイアログの 3D のタブを 3 つ (3D、Players & Ball、Camera) に分け、Default をタブごとにする。規模は小。rcssmonitor では未着手。→ 2026-12-02 に入れると決めた (計画書 U10、§B)。
+- [x] W17 設定ダイアログを小さくする (選択肢の要約と説明の行をツールチップへ)。規模は小。rcssmonitor では未着手。→ 2026-12-02 に入れると決めた (計画書 U10、§B)。2026-12-02 に片付けた (計画書 B.7)。
+- [x] W18 設定ダイアログの 3D のタブを 3 つ (3D、Players & Ball、Camera) に分け、Default をタブごとにする。規模は小。rcssmonitor では未着手。→ 2026-12-02 に入れると決めた (計画書 U10、§B)。2026-12-02 に片付けた (計画書 B.7)。
 - [x] W19 選手視点で、背番号の見えないキーパーをフィールドプレイヤーの色にする。規模は小。rcssmonitor では未着手。→ 2026-12-02 に入れると決めた (計画書 U11、§A)。2026-12-02 に片付けた (計画書 A.7)。
-- [ ] W20 2D と 3D でボールの大きさを別に設定する (`ball_size_3d`)。規模は小。rcssmonitor では未着手。→ 2026-12-02 に入れると決めた (計画書 U11、§B)。
+- [x] W20 2D と 3D でボールの大きさを別に設定する (`ball_size_3d`)。規模は小。rcssmonitor では未着手。→ 2026-12-02 に入れると決めた (計画書 U11、§B)。2026-12-02 に片付けた (計画書 B.7)。既定の 3D のボールが実寸になることは、次のプレリリースのリリースノートに書く (U11)。
 - [ ] W21 リアルな芝 (`plain` / `stripes` / `realistic`。Web 版は縞のあり・なしだけ)。規模は中。rcssmonitor では未着手。→ 2026-12-02 に入れると決めた (計画書 U12、§C)。
-- [ ] W22 FPS の表示 (`fps_3d`)。規模は小。rcssmonitor では未着手。→ 2026-12-02 に入れると決めた (計画書 U13、§B)。
-- [ ] W23 なめらかな縁の切り替え (`antialias_3d`。Web 版はいつもオン)。規模は小。rcssmonitor では未着手。→ 2026-12-02 に入れると決めた (計画書 U13、§B)。
+- [x] W22 FPS の表示 (`fps_3d`)。規模は小。rcssmonitor では未着手。→ 2026-12-02 に入れると決めた (計画書 U13、§B)。2026-12-02 に片付けた (計画書 B.7)。
+- [x] W23 なめらかな縁の切り替え (`antialias_3d`。Web 版はいつもオン)。規模は小。rcssmonitor では未着手。→ 2026-12-02 に入れると決めた (計画書 U13、§B)。2026-12-02 に片付けた (計画書 B.7)。
 - [ ] W24 ライブの描き方 (2 サイクル遅れ、表示の時計が届いた時刻に時定数で追いつく。Web 版は 1 サイクル遅れで、届いた時刻から測り直す)。規模は中。rcssmonitor では未着手。→ 2026-12-02 に入れると決めた (計画書 U14、§F)。2 サイクル遅れにするかは W29 で決める。
 - [x] W25 選手視点の目の高さを選手の身長に合わせる (Web 版は 1.65 m の固定)。規模は小。rcssmonitor では未着手。→ 2026-12-02 に入れると決めた (計画書 U14、§A)。2026-12-02 に片付けた (計画書 A.7。人型では 1.2 倍も掛ける、U21)。
 - [x] W26 ボールの転がりと軌跡を、補間と同じ規則で切る (プレイモードの変化、4 m を超える置き直し。Web 版は 5 m の置き直しだけ)。規模は小。rcssmonitor では未着手。→ 2026-12-02 に入れると決めた (計画書 U15、§A)。2026-12-02 に片付けた (計画書 A.7)。
@@ -96,9 +96,10 @@ rcssmonitor の 3D の計画で決めたこと。詳しくは 3D の計画 §0.2
 - [ ] リリースノート (`docs/release-notes/vX.Y.Z.md`) を、計画書の記録から自動で作れるようにする。できるまでは手で書き、ユーザが確かめる。
 - [ ] CI の E2E テストのフレーク (コードを変えなくても、ときどき落ちるテスト) を調べる。2026-12-02 に後で調べることにした (計画 RMW-01 §A の CI、https://github.com/hidehisaakiyama/rcssmonitor-web/issues/10)。
   - Firefox の `test/e2e/view3d.spec.ts` の「layers the ground by the drawing order, not by depth」が、CI の仮想の画面 (`xvfb-run`) の上で、WebGL の文脈を作れずに落ちる (`Error creating WebGL context`)。動かし直すと通る。
-  - 起きたのは、2026-11-25 の develop (https://github.com/hidehisaakiyama/rcssmonitor-web/actions/runs/45563931875) と、2026-12-02 の `feature/3d-small-fixes` (https://github.com/hidehisaakiyama/rcssmonitor-web/actions/runs/46717720989)。
-  - 2 回とも、Firefox で最初に動く 3D のテストだった。起動したばかりの Firefox が、最初の WebGL を作るときに失敗するように見える (推測で、確かめていない)。
+  - 起きたのは、2026-11-25 の develop (https://github.com/hidehisaakiyama/rcssmonitor-web/actions/runs/45563931875) と、2026-12-02 の `feature/3d-small-fixes` (https://github.com/hidehisaakiyama/rcssmonitor-web/actions/runs/46717720989)。2026-12-02 の develop (20.0.0-beta.5 の準備を取り込んだ後、https://github.com/hidehisaakiyama/rcssmonitor-web/actions/runs/46801450583 の 1 回目) でも、同じテストが同じエラーで落ちた (3 回目)。失敗したジョブを動かし直すと通った。
+  - 最初の 2 回は、どちらも Firefox で最初に動く 3D のテストだった。起動したばかりの Firefox が、最初の WebGL を作るときに失敗するように見える (推測で、確かめていない)。
   - 2026-11-25 の実行では、Chromium の「shows a live game one cycle behind, to move smoothly」も 1 件落ちた。別のフレークかもしれない。
+  - Chromium のこのテストは、2026-12-02 の develop (上の実行の 1 回目) でも落ちた (2 回目)。`test/e2e/view3d.spec.ts` の 446 行目の `expect.poll` が、5 秒のうちに真にならなかった (`Timeout 5000ms exceeded while waiting on the predicate`)。Firefox のフレークと同じ実行で起きたが、エラーは WebGL ではなく待ち時間切れなので、別の原因と見ている (確かめていない)。
   - 抑える案: CI のときだけ、失敗したテストを 1 回やり直す (Playwright の `retries`)。ただし本当の失敗も隠れやすくなるので、先に原因を調べる。
   - Claude Code のサンドボックスの中で、Firefox の WebGL が毎回作れないこと (Unix ドメインソケットが止められている) とは別の問題。
 

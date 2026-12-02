@@ -31,7 +31,11 @@
 // - To tell the ends apart, the goal nets, the boards around the pitch and
 //   the banners above and behind the goals are in the team colors
 //   (stadium.ts; the boards and the banners can be hidden). The HUD may show
-//   a compass and a minimap of where the camera is (guide()).
+//   a compass and a minimap of where the camera is (guide()), and the frames
+//   per second (fpsText()).
+// - Smooth edges (antialias_3d) are the WebGL context's own antialias, which
+//   is fixed when the context is made: turning them on or off makes the
+//   renderer again (setAntialias()).
 import {
   AmbientLight,
   BoxGeometry,
@@ -87,6 +91,7 @@ import {
 import type { GameStore } from '../../core/game-store';
 import { DEG2RAD, RAD2DEG, type Vec2 } from '../../core/geometry';
 import { DEFAULT_PLAYER_TYPE, DEFAULT_SERVER_PARAM, type ServerParam } from '../../core/params';
+import { FpsMeter } from '../hud/fps-meter';
 import { guideShown, type CameraGuide, type GuideMode } from '../hud/guides';
 import type { FontSpec } from '../palette';
 import { playerStyle } from '../player-style';
@@ -127,6 +132,7 @@ import {
   type FigureState,
   type PlayerModel,
 } from './figures/figures';
+import { GpuTimer } from './gpu-timer';
 import { interpolateFrame } from './interpolate';
 import { Overlays, type OverlayState } from './overlays';
 import { DEFAULT_PLAYER_CAMERA, PlayerCamera, type PlayerCameraOptions } from './player-camera';
@@ -135,6 +141,7 @@ import {
   capacityRate,
   staminaHue,
   staminaRate,
+  BALL_SIZE_3D,
   ballRadius,
   fitCameraPosition,
   GOAL_HEIGHT,
@@ -290,6 +297,17 @@ export interface Render3DState {
   readonly ballTrail: number;
   /** The ends in the team colors: the nets (left, right), the boards and the banners. */
   readonly stadium: StadiumState & { readonly nets: readonly string[] };
+  /**
+   * How it draws: the smooth edges asked for and those the context has (the
+   * browser may not give them), how many renderers were made (the first and
+   * one for each change of the smooth edges), and whether the GPU is timed.
+   */
+  readonly rendering: {
+    readonly antialias: boolean;
+    readonly contextAntialias: boolean;
+    readonly renderers: number;
+    readonly gpuTimer: boolean;
+  };
   /** The frame drawn last (before interpolation), or -1. */
   readonly frameIndex: number;
   readonly drawCalls: number;
@@ -320,16 +338,28 @@ function selectedPlayer(frame: Frame | null, view: ViewState): PlayerState | nul
   return p && isAlive(p) ? p : null;
 }
 
+/** How the 3D renderer is made. */
+export interface Render3DOptions {
+  /** Smooth edges (antialias_3d); by default on. */
+  readonly antialias?: boolean;
+}
+
 export class Render3D implements FieldRenderer {
   readonly kind = '3d';
-  readonly canvas: HTMLCanvasElement;
   onInvalidate: (() => void) | null = null;
   /** Called when the camera mode changes by itself (a drag makes it free). */
   onCameraModeChange: ((mode: CameraMode) => void) | null = null;
   /** Called when the wheel changes the close-up cameras' distance. */
   onCloseupDistanceChange: ((distance: number) => void) | null = null;
 
-  private readonly renderer: WebGLRenderer;
+  /** Made again when the smooth edges change (setAntialias). */
+  private renderer: WebGLRenderer;
+  private antialias: boolean;
+  private renderers = 0;
+  private readonly fps = new FpsMeter();
+  private fpsOn = false;
+  /** The GPU's time of the frames while the frames per second are shown, where the browser gives it. */
+  private gpuTimer: GpuTimer | null = null;
   private readonly scene = new Scene();
   private readonly perspective = new PerspectiveCamera(CAMERA_FOV, 1, 0.1, 2000);
   private readonly ortho = new OrthographicCamera(-1, 1, 1, -1, 1, 1000);
@@ -340,6 +370,7 @@ export class Render3D implements FieldRenderer {
   private readonly disposables: { dispose(): void }[] = [];
   private width = 1;
   private height = 1;
+  private pixelRatio = 1;
 
   private mode: CameraMode = 'broadcast';
   private closeup: CloseupOptions = DEFAULT_CLOSEUP;
@@ -405,6 +436,8 @@ export class Render3D implements FieldRenderer {
   private readonly nets: MeshBasicMaterial[] = [];
   private guides: { compass: GuideMode; minimap: GuideMode } = { compass: 'off', minimap: 'off' };
   private readonly ball: Mesh;
+  /** The setting ball_size_3d (m): below 0.01, the real size (ballRadius). */
+  private ballSize: number = BALL_SIZE_3D.real;
   private readonly ballMaterial: MeshLambertMaterial;
   private readonly setBallPatterned: (on: boolean) => void;
   private readonly sky = new Sky();
@@ -450,17 +483,13 @@ export class Render3D implements FieldRenderer {
   private readonly color = new Color();
   private readonly unknownTeam = new Color(UNKNOWN_TEAM_COLOR);
 
-  constructor() {
-    this.renderer = new WebGLRenderer({ antialias: true });
-    this.canvas = this.renderer.domElement;
-    this.canvas.className = 'field-layer';
-    this.renderer.setClearColor(new Color(CLEAR_COLOR));
+  constructor(options: Render3DOptions = {}) {
+    this.antialias = options.antialias ?? true;
+    this.renderer = this.makeRenderer(this.antialias);
     this.ortho.up.set(0, 0, -1); // -Z up on the screen, as the 2D view
 
     this.scene.add(new HemisphereLight(0xffffff, 0x3a5f3a, 1.6));
     this.scene.add(new AmbientLight(0xffffff, 0.4));
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = PCFShadowMap;
     this.sun = new DirectionalLight(0xffffff, 1.6);
     this.sun.position.set(SUN.x, SUN.y, SUN.z);
     this.fitSunShadow();
@@ -598,7 +627,84 @@ export class Render3D implements FieldRenderer {
     this.scene.add(this.shadow, this.ballRing.mesh, this.ballTrail.mesh);
   }
 
+  // ---- the renderer
+
+  /** A renderer with the smooth edges or not; it throws if WebGL cannot be had. */
+  private makeRenderer(antialias: boolean): WebGLRenderer {
+    const r = new WebGLRenderer({ antialias });
+    r.domElement.className = 'field-layer';
+    r.setClearColor(new Color(CLEAR_COLOR));
+    r.shadowMap.enabled = true;
+    r.shadowMap.type = PCFShadowMap;
+    ++this.renderers;
+    return r;
+  }
+
+  /**
+   * Smooth edges (antialias_3d). WebGL takes them only when a context is
+   * made, so a new renderer is made, on a new canvas in the old one's place
+   * (docs/plan/2026-12-02-00_desktop-port.md U22). The scene stays: the new
+   * context gets the buffers, the textures and the shaders on the next
+   * frame, a moment's pause once. If WebGL cannot be had, it throws and the
+   * old renderer stays.
+   */
+  setAntialias(on: boolean): void {
+    if (on === this.antialias) {
+      return;
+    }
+    const next = this.makeRenderer(on);
+    const old = this.renderer;
+    next.setPixelRatio(this.pixelRatio);
+    next.setSize(this.width, this.height);
+    old.domElement.replaceWith(next.domElement);
+    // The sun's shadow map is the old context's: the new renderer makes its own.
+    this.sun.shadow.map?.dispose();
+    this.sun.shadow.map = null;
+    this.gpuTimer?.dispose();
+    this.renderer = next;
+    this.antialias = on;
+    this.gpuTimer = this.fpsOn ? GpuTimer.create(next.getContext()) : null;
+    old.dispose();
+    old.forceContextLoss();
+    this.applyShadows();
+    this.onInvalidate?.();
+  }
+
+  /** The frames per second over the view (fps_3d), with the GPU's time of a frame where the browser gives it. */
+  setFps(on: boolean): void {
+    if (on === this.fpsOn) {
+      return;
+    }
+    this.fpsOn = on;
+    this.fps.clear();
+    this.gpuTimer?.dispose();
+    this.gpuTimer = on ? GpuTimer.create(this.renderer.getContext()) : null;
+    this.onInvalidate?.();
+  }
+
+  /**
+   * What the HUD writes at the bottom right: the frames per second and the
+   * GPU's time; "-" for the rate when `still` (no frame drawn after this
+   * one, which stays on the screen). Null while not shown.
+   */
+  fpsText(still: boolean): string | null {
+    return this.fpsOn ? this.fps.text(performance.now() / 1000, still) : null;
+  }
+
+  /** The ball's radius (ball_size_3d, m); below 0.01, the real size. */
+  setBallSize(size: number): void {
+    if (size === this.ballSize) {
+      return;
+    }
+    this.ballSize = size;
+    this.onInvalidate?.();
+  }
+
   // ---- FieldRenderer
+
+  get canvas(): HTMLCanvasElement {
+    return this.renderer.domElement;
+  }
 
   /** Listens to the mouse on the element that holds the canvas (the HUD covers it). */
   attach(element: HTMLElement): void {
@@ -640,7 +746,8 @@ export class Render3D implements FieldRenderer {
   resize(width: number, height: number, dpr: number): void {
     this.width = Math.max(1, width);
     this.height = Math.max(1, height);
-    this.renderer.setPixelRatio(Math.min(dpr, 2));
+    this.pixelRatio = Math.min(dpr, 2);
+    this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(this.width, this.height);
     this.perspective.aspect = this.width / this.height;
     this.perspective.updateProjectionMatrix();
@@ -693,7 +800,16 @@ export class Render3D implements FieldRenderer {
     // (from the top camera) it is drawn as it was: the cylinders, first
     // drawn after the figures, all at the origin. A number of its own.
     this.renderer.info.render.frame++;
+    this.gpuTimer?.begin();
     this.renderer.render(this.scene, this.camera);
+    this.gpuTimer?.end();
+    if (this.fpsOn) {
+      const gpu = this.gpuTimer?.take();
+      if (gpu) {
+        this.fps.gpu(gpu.total, gpu.count);
+      }
+      this.fps.frame(now / 1000);
+    }
   }
 
   /** The overlays' texts where they are on the canvas (CSS pixels), for the HUD. */
@@ -774,6 +890,8 @@ export class Render3D implements FieldRenderer {
       s.material.map?.dispose();
       s.material.dispose();
     }
+    this.gpuTimer?.dispose();
+    this.gpuTimer = null;
     this.renderer.dispose();
     this.canvas.remove();
   }
@@ -892,7 +1010,7 @@ export class Render3D implements FieldRenderer {
     if (this.ballRing.mesh.visible) {
       this.ballRing.update(at, a.ringRadius, mpp, color);
     }
-    const r = ballRadius(view.options, sp);
+    const r = ballRadius(this.ballSize, sp);
     const points =
       shown && a.trail && scene
         ? ballTrailPoints(scene.store, scene.frameIndex, scene.alpha, a.trailCycles, r)
@@ -1122,6 +1240,12 @@ export class Render3D implements FieldRenderer {
         position: this.cameraPosition,
         target: this.cameraTarget,
         fov: this.mode === 'top' ? 0 : this.perspective.fov,
+      },
+      rendering: {
+        antialias: this.antialias,
+        contextAntialias: this.renderer.getContext().getContextAttributes()?.antialias ?? false,
+        renderers: this.renderers,
+        gpuTimer: this.gpuTimer !== null,
       },
       frameIndex: this.drawnFrame,
       drawCalls: this.renderer.info.render.calls,
@@ -1942,7 +2066,7 @@ export class Render3D implements FieldRenderer {
     if (!ball || !shown) {
       return;
     }
-    const r = ballRadius(view.options, sp);
+    const r = ballRadius(this.ballSize, sp);
     this.ball.scale.setScalar(r);
     this.ball.position.set(ball.x, ballCenterHeight(ball, r), ball.y);
     // Rolled along its path with the pattern; plain, it shows no turn.
