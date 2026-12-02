@@ -94,6 +94,13 @@ rcssmonitor の 3D の計画で決めたこと。詳しくは 3D の計画 §0.2
 ## 6. 開発の進め方
 
 - [ ] リリースノート (`docs/release-notes/vX.Y.Z.md`) を、計画書の記録から自動で作れるようにする。できるまでは手で書き、ユーザが確かめる。
+- [ ] CI の E2E テストのフレーク (コードを変えなくても、ときどき落ちるテスト) を調べる。2026-12-02 に後で調べることにした (計画 RMW-01 §A の CI、https://github.com/hidehisaakiyama/rcssmonitor-web/issues/10)。
+  - Firefox の `test/e2e/view3d.spec.ts` の「layers the ground by the drawing order, not by depth」が、CI の仮想の画面 (`xvfb-run`) の上で、WebGL の文脈を作れずに落ちる (`Error creating WebGL context`)。動かし直すと通る。
+  - 起きたのは、2026-11-25 の develop (https://github.com/hidehisaakiyama/rcssmonitor-web/actions/runs/45563931875) と、2026-12-02 の `feature/3d-small-fixes` (https://github.com/hidehisaakiyama/rcssmonitor-web/actions/runs/46717720989)。
+  - 2 回とも、Firefox で最初に動く 3D のテストだった。起動したばかりの Firefox が、最初の WebGL を作るときに失敗するように見える (推測で、確かめていない)。
+  - 2026-11-25 の実行では、Chromium の「shows a live game one cycle behind, to move smoothly」も 1 件落ちた。別のフレークかもしれない。
+  - 抑える案: CI のときだけ、失敗したテストを 1 回やり直す (Playwright の `retries`)。ただし本当の失敗も隠れやすくなるので、先に原因を調べる。
+  - Claude Code のサンドボックスの中で、Firefox の WebGL が毎回作れないこと (Unix ドメインソケットが止められている) とは別の問題。
 
 ## 7. 対象外としたもの
 
