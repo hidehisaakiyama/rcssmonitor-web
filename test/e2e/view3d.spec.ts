@@ -569,6 +569,34 @@ test('shows a live game one cycle behind, to move smoothly', async ({ page }) =>
         { intervals: [50] },
       )
       .toBe(true);
+    // The time drawn goes on by a clock (docs/plan/2026-12-02-00_desktop-port.md
+    // §F): never back, between the frame before the newest and the newest
+    // (two before, just after a frame came).
+    const times = await page.evaluate(
+      () =>
+        new Promise<number[][]>((resolve) => {
+          const app = (
+            window.rcssmonitorWeb as {
+              app: { liveClock: { time: number }; playback: { frameCount: number } };
+            }
+          ).app;
+          const out: number[][] = [];
+          const frame = () => {
+            out.push([app.liveClock.time, app.playback.frameCount]);
+            if (out.length < 30) {
+              requestAnimationFrame(frame);
+            } else {
+              resolve(out);
+            }
+          };
+          requestAnimationFrame(frame);
+        }),
+    );
+    times.forEach(([time = NaN, count = NaN], i) => {
+      expect(time).toBeGreaterThanOrEqual(times[i - 1]?.[0] ?? 0);
+      expect(time).toBeGreaterThanOrEqual(count - 3);
+      expect(time).toBeLessThanOrEqual(count - 1);
+    });
   } finally {
     await server.close();
   }
