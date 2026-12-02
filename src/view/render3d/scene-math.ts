@@ -234,6 +234,85 @@ export const BOARD_SHADE = 0.32;
  */
 export const BANNER = Object.freeze({ behind: 22, width: 50, height: 8, bottom: 12 });
 
+/**
+ * How the grass of the pitch looks: the field color plain, mowed in
+ * stripes, or realistic (grass.ts). The setting grass_3d
+ * (docs/plan/2026-12-02-00_desktop-port.md §C, W21).
+ */
+export const GRASS_MODES = ['plain', 'stripes', 'realistic'] as const;
+export type GrassMode = (typeof GRASS_MODES)[number];
+
+// ---- the sun and its shadows (rcssmonitor src/view3d/sun_3d.cpp)
+
+/**
+ * The sun's shadows: none, simple ones (a soft ellipse on the ground under
+ * each player, away from the sun: almost no cost), or detailed ones (a
+ * shadow map: the shapes of the players and the goal frames). The setting
+ * shadows_3d (docs/plan/2026-12-02-00_desktop-port.md §C, W16).
+ */
+export const SHADOW_MODES = ['off', 'simple', 'detailed'] as const;
+export type ShadowMode = (typeof SHADOW_MODES)[number];
+
+/**
+ * Toward the sun (not of length 1): beyond the far touch line on the left,
+ * 44 degrees up, so that from the near side (the broadcast and close-up
+ * cameras) the shadows fall to the right and toward the camera, about as
+ * long as a player is high.
+ */
+export const SUN = Object.freeze({ x: -60, y: 65, z: -30 });
+
+/** How dark a full shadow is: the opacity of black over the ground. */
+export const SHADOW_OPACITY = 0.4;
+
+/** The smooth step of GLSL. */
+export function smoothstep(e0: number, e1: number, x: number): number {
+  const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * A simple shadow's opacity at `r` of the way from its middle to its edge
+ * (times SHADOW_OPACITY): full out to 0.35, then fading to nothing at the
+ * edge, so that the ellipse has no hard outline (rcssmonitor's blob.frag).
+ */
+export function blobAlpha(r: number): number {
+  return 1 - smoothstep(0.35, 1, r);
+}
+
+/** A simple shadow on the ground: its middle (world X, Z), its turn about +Y, and its two radii. */
+export interface BlobShadow {
+  readonly x: number;
+  readonly z: number;
+  /** About the world +Y, taking +X along the shadow (away from the sun). */
+  readonly yaw: number;
+  /** Along the shadow, and across it (m). */
+  readonly length: number;
+  readonly width: number;
+}
+
+/**
+ * The simple shadow of a standing player (rcssmonitor Sun3D::blobShadow()):
+ * an ellipse from half the width behind the feet, away from the sun, to as
+ * far as the sun's ray over the top of the head reaches the ground and half
+ * the width beyond; as wide as the body.
+ * @param x, z where the feet are (world, m)
+ * @param height the top of the head (m)
+ * @param width how wide the body is (m)
+ */
+export function blobShadow(x: number, z: number, height: number, width: number): BlobShadow {
+  const level = Math.hypot(SUN.x, SUN.z);
+  const away = { x: -SUN.x / level, z: -SUN.z / level };
+  const reach = (height * level) / SUN.y;
+  return {
+    x: x + away.x * reach * 0.5,
+    z: z + away.z * reach * 0.5,
+    // Turning by a about +Y takes +X to (cos a, 0, -sin a).
+    yaw: Math.atan2(-away.z, away.x),
+    length: (reach + width) * 0.5,
+    width: width * 0.5,
+  };
+}
+
 /** `color` (#rgb, #rrggbb or rgb(r, g, b)) times `k`, as #rrggbb; `color` itself if it cannot read it. */
 export function shade(color: string, k: number): string {
   const c = parseRgb(color);
@@ -265,7 +344,8 @@ export function textColorOn(color: string): '#000000' | '#ffffff' {
   return l > 0.179 ? '#000000' : '#ffffff';
 }
 
-function parseRgb(color: string): [number, number, number] | null {
+/** A color (#rgb, #rrggbb or rgb(r, g, b)) as its red, green and blue (0-255), or null. */
+export function parseRgb(color: string): [number, number, number] | null {
   const s = color.trim().toLowerCase();
   const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/.exec(s)?.[1];
   if (hex) {

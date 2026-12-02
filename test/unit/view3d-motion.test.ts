@@ -191,14 +191,15 @@ describe('the close-up cameras', () => {
 });
 
 describe('the shadows', () => {
-  it('are on by default, a setting of the 3D tab', () => {
+  it('are simple by default, a setting of the 3D tab: off, simple or detailed', () => {
     const t = defaultTargets();
-    expect(t.app.shadows3d).toBe(true);
-    expect(settingsFromUrl(new URLSearchParams('shadows_3d=off'))).toEqual({ shadows_3d: false });
-    expect(applySettings(t, { shadows_3d: false })).toEqual(['shadows_3d']);
-    expect(t.app.shadows3d).toBe(false);
+    expect(t.app.shadows3d).toBe('simple');
+    expect(settingsFromUrl(new URLSearchParams('shadows_3d=off'))).toEqual({ shadows_3d: 'off' });
+    expect(applySettings(t, { shadows_3d: 'detailed' })).toEqual(['shadows_3d']);
+    expect(t.app.shadows3d).toBe('detailed');
+    expect(applySettings(t, { shadows_3d: 'soft' })).toEqual([]);
     resetView3d(t.app);
-    expect(t.app.shadows3d).toBe(true);
+    expect(t.app.shadows3d).toBe('simple');
   });
 });
 
