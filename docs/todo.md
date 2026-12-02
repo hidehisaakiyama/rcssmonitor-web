@@ -1,0 +1,113 @@
+# TODO
+
+計画書で見送った作業、後回しにした確認、将来の拡張、対象外としたものをまとめる。計画書で何かを見送ったり対象外にしたりしたときは、ここに書く。
+
+- 各項目には、元になった計画書の節を括弧で添える。「開発計画」は [`docs/plan/2026-11-07-00_development.md`](plan/2026-11-07-00_development.md) を指す。
+- 片付けた項目は消さずに `[x]` にし、片付けた日付と、計画書の節かコミットを書き添える。
+
+## 1. 次のリリースで行うこと
+
+- [x] 再生中に再生ボタンが効かない不具合の直し (`a5d1605`、develop にある) を出し、リリースノートに書く。20.0.0-beta.4 はタグを付けた後だったので、次の版に回した (開発計画 §9「再生中に再生ボタンが効かない」)。→ 2026-12-02 に、20.0.0-beta.5 のリリースノート (`docs/release-notes/v20.0.0-beta.5.md`) に書いた (計画書 `docs/plan/2026-12-02-00_desktop-port.md` 5.3.1)。
+
+## 2. 正式リリース 20.0.0 の前に行うこと
+
+ベータの段階では環境の準備が要るので、後回しにした確認 (開発計画 §5「正式リリース 20.0.0」、§9 Phase 4、Phase 5)。
+
+- [ ] ふだん使うブラウザ (Chrome、Firefox。可能なら Safari も) で、ブラウザの機能と重なるキーを横取りできるか確かめる。対象は Ctrl+1〜0、Ctrl+-、Ctrl+L / K / H / M / S / P / F、F11 (`docs/parity.md` §8)。
+- [ ] LAN 内の別のマシンから、単一 HTML で接続できるか確かめる。
+- [ ] Pages 版から localhost のサーバに接続できるか確かめる (Chrome のローカルネットワークの許可を含む)。
+
+## 3. 将来の拡張
+
+rcssmonitor にない機能。初回の正式リリース 20.0.0 の対象外とした (開発計画 §5「将来の拡張」)。
+
+- [ ] ドラッグで選手を移動する (`(dispplayer SIDE UNUM X Y ANG)`。ANG は 16 倍せず整数の度で送る)。`docs/parity.md` で「将来」とした項目。rcssmonitor の TODO の W10。
+- [ ] ボールや選手の軌跡表示 (`docs/parity.md` で「将来」とした項目。3D のボールの軌跡は Phase 6 で加えた)、msg の一覧パネル (rcssmonitor の TODO の W11)、`stime` の表示。
+- [ ] 審判の笛 (rcssmonitor の TODO の W5、rcssmonitor の総合の計画 F4)。rcssmonitor の 20.0.0 の機能で、プレイモードの変化で笛を鳴らす (既定はオフ)。2026-11-25 に Web 版には入れないと決め (総合の計画 U21)、2026-12-02 にもこの決定を保った (計画書 [`2026-12-02-00_desktop-port.md`](plan/2026-12-02-00_desktop-port.md) U3、U19)。将来また検討する (2026-12-02、ユーザ)。検討するときのメモ:
+  - 技術的には作れる。Web Audio API は Chrome、Firefox、Safari で使え、file:// で開いた単一 HTML でも鳴る。
+  - 音は、rcssmonitor の `tools/make_whistle.py` が合成した WAV 2 つ (短い笛 9 kB、長い笛 84 kB。自前の音でライセンスの心配はない)。data URI で埋め込むか (単一 HTML が約 120 kB 増える)、合成 (約 90 行) を TypeScript に移して起動時に作る。
+  - 鳴らす規則は rcssmonitor の `src/whistle_rules.cpp` (133 行) を移せる。
+  - ブラウザは、ページでクリックやキー操作があるまで音を出させない (自動再生の制限)。URL パラメータ (`?log=`、`connect=1`) で開いて見ているだけのときは、「クリックで音を有効にする」などの案内が要る。
+  - タブを裏に回して描画が止まったときの扱いと、出力機器の休止 (rcssmonitor では HDMI の出口の休止で最初の笛が欠けた) も考える。
+- [ ] バイナリ rcg (v1〜v3) を読む (開発計画 §2 で対象外とした)。
+- [ ] rcssserver 自身による静的ファイル配信 (同じオリジンになり、Origin や mixed content の問題がなくなる)。
+- [ ] 2.5 次元シミュレータ (ボールが空中を飛ぶ) への対応のうち、サーバの形式が決まるまで決められないもの。Phase 6 では、ボールの高さを受け取って 3D に描くところまでを用意した。ログからボールの高さを推し量って描く「宙を飛ぶボール」(W7) は、§4 に書いた。
+  - [ ] プロトコルとログの形式: JSON のキー名と単位 (今は仮に `ball.z` / `ball.vz`)、テキスト rcg の新しい版、選手にも高さ (ジャンプ、ヘディング、キーパーの飛びつき) があるか。
+  - [ ] 2D 表示での高さの表し方 (影をずらす、大きさを変える、数値で出すなど)。rcssmonitor (Qt 版) と揃えて決める。
+  - [ ] ボールの予測軌道。今は地面の上の減衰だけを計算している。重力や跳ね返りが入るなら、サーバの物理を移植する。
+  - [ ] 審判操作 (ボールを置く高さ) と、空中のボールに対するキック範囲などの描き方。サーバの規則に合わせる。
+
+## 4. デスクトップ版 rcssmonitor からの移植
+
+rcssmonitor (Qt 版) が 20.0.0 に向けて足した機能と、3D 表示を Web 版から移した後に改善したことのうち、Web 版にまだないもの。rcssmonitor の TODO ([`docs/dev/todo.md`](https://github.com/rcsoccersim/rcssmonitor/blob/develop/docs/dev/todo.md) §2) から、2026-12-02 に写した (rcssmonitor の develop、`70e9b72`)。
+
+- 番号 W は rcssmonitor の TODO と同じにし、振り直さない。
+- 採否と順序は、計画書 [`docs/plan/2026-12-02-00_desktop-port.md`](plan/2026-12-02-00_desktop-port.md) で決める。
+- 規模は rcssmonitor の TODO の目安 (小は 1 日ほど、中は数日、大は 1 週以上)。「rcssmonitor では」の後に、rcssmonitor の TODO での状態を書いた。
+- W4〜W6 は rcssmonitor で入れないと決めた。W4 と W6 は §7 に書いた。W5 (審判の笛) は将来また検討するので、§3 に書いた。W10 と W11 は Web 版そのものの拡張で、§3 にある。
+- 由来の「総合の計画」は rcssmonitor の [`docs/plan/2026-11-22-00_v20-features.md`](https://github.com/rcsoccersim/rcssmonitor/blob/develop/docs/plan/2026-11-22-00_v20-features.md)、「3D の計画」は [`docs/plan/2026-11-11_3d-view.md`](https://github.com/rcsoccersim/rcssmonitor/blob/develop/docs/plan/2026-11-11_3d-view.md) を指す。
+
+### 4.1 rcssmonitor 20.0.0 の機能
+
+rcssmonitor の総合の計画の F1〜F6 のうち、Web 版に入れるかどうか。2026-11-25 にユーザが決めた (総合の計画 U21)。
+
+- [ ] W1 アイコン: rcssmonitor の新しいアイコン (SVG の統一したデザイン、明るい配色用と暗い配色用) に合わせる。アプリのアイコン (RoboCup のロゴ) をページのアイコン (favicon) にも使う。規模は中。rcssmonitor では未着手 (入れる)。Web 版は自前の 16×16 の SVG (`currentColor`) を持つ (`src/ui/icons.ts`)。favicon はない (総合の計画 F2、[アイコンの計画](https://github.com/rcsoccersim/rcssmonitor/blob/develop/docs/plan/2026-11-22-01_icon-redesign.md))。→ 計画書 U3、§E で行う。
+- [ ] W2 ログの一覧 (File > Browse Game Logs): GitHub のリポジトリ (Git Trees API)、archive.robocup.info (h5ai)、ページのリンク (Apache、nginx)。ソースの追加と削除、絞り込み (チーム、相手、結果、日付)、一覧のキャッシュ。規模は大。rcssmonitor では未着手 (入れる)。Web 版は URL からの読み込み (GitHub のページ、Git LFS) をすでに持つ。ブラウザでは CORS が要る: GitHub の API と raw は読める。archive.robocup.info は、h5ai の応答もログのファイルも `Access-Control-Allow-Origin: *` を返すことを 2026-12-02 に確かめた。Apache や nginx は、サーバが CORS を許さなければ読めない (だめなら中継か、案内だけ)。キャッシュは localStorage か IndexedDB (総合の計画 F5、[リモートのログの計画](https://github.com/rcsoccersim/rcssmonitor/blob/develop/docs/plan/2026-11-22-02_remote-logs.md))。→ 計画書 U3、§6.1 (単独の計画書) で行う。
+- [ ] W3 配色を選ぶ (システム、ライト、ダーク)。規模は小。rcssmonitor では未決: Web 版は OS の配色に従う (`prefers-color-scheme`)。手で選べるようにするか (総合の計画 F1)。→ 2026-12-02 に入れると決めた (計画書 U4、§E)。
+
+### 4.2 rcssmonitor だけにある機能
+
+Web 版に入れるかは未決。
+
+- [ ] W7 宙を飛ぶボール (`--ball-flight-3d`): ログのキックの初速、次に触るまでの時間と距離、パスの線の上の相手などから、ボールを仮想的に宙に飛ばし、バウンドさせる (既定はオフ)。規模は中。rcssmonitor では未決 (検討中) (3D の計画 §0.2、rcssmonitor の [`docs/3d-view.md`](https://github.com/rcsoccersim/rcssmonitor/blob/develop/docs/3d-view.md))。→ 2026-12-02 に入れると決めた (計画書 U5、§6.2)。
+- [ ] W8 遅れたライブ表示 (Live Delay): ライブを数秒遅らせて描く。遅らせれば、ライブでもボールを宙に飛ばせる。規模は中。rcssmonitor では未決 (W7 とあわせて検討中) (3D の計画 §0.2、§5.10、rcssmonitor の README)。→ 2026-12-02 に入れると決めた (計画書 U5、§6.2)。
+- [ ] W9 人型パック (glTF、VRM、FBX、BVH。human のパック)。規模は大。rcssmonitor では未決: ブラウザでのファイルの読み込みと置き場所を決める (3D の計画 §0.2、§5.9、rcssmonitor の [`docs/FIGURE_PACKS.md`](https://github.com/rcsoccersim/rcssmonitor/blob/develop/docs/FIGURE_PACKS.md))。→ 2026-12-02 に、W29 の後で決めることにした (計画書 U6)。決めること: パックの置き場所 (開くたびに渡す、File System Access API、OPFS や IndexedDB に写す、URL から読む) と、ローダ (FBX、BVH、VRM)。
+
+### 4.3 3D 表示の改善
+
+rcssmonitor の 3D の計画で決めたこと。詳しくは 3D の計画 §0.2 にある。
+
+- [x] W12 スタミナ容量のバーを 0.15 m に太くする (Web 版は 0.1 m)。規模は小。rcssmonitor では未着手。→ 2026-12-02 に入れると決めた (計画書 U7、§A)。2026-12-02 に片付けた (計画書 A.7)。
+- [x] W13 キーパーのキャッチ範囲に、キャッチの向きの制限 (`min_catch_angle`〜`max_catch_angle`) を反映する。2D と 3D の両方。Web 版は円を描き、2 つのパラメータは既定値にあるが使っていない。規模は小。rcssmonitor では未着手。→ 2026-12-02 に入れると決めた (計画書 U7、§A)。2026-12-02 に片付けた (計画書 A.7。パラメータのないログは ±180、U20)。
+- [ ] W14 3D の操作を 2D にそろえる (ホイールでフレームを進め戻し、Z と X でカメラを寄せる・離す)。規模は中。rcssmonitor では未着手。→ 2026-12-02 に入れると決めた (計画書 U8、§D)。
+- [ ] W15 フォーカス点の表示 (誤差が同じになる線、照準とスポットライト、目の高さからの線、全員のフォーカス点)。規模は中。rcssmonitor では未着手。→ 2026-12-02 に入れると決めた (計画書 U8、§D)。
+- [ ] W16 影の設定を `off` / `simple` / `detailed` の 3 択にし、既定を `simple` にする (Web 版はオンとオフだけ)。規模は中。rcssmonitor では未着手。→ 2026-12-02 に入れると決めた (計画書 U9、§C)。
+- [ ] W17 設定ダイアログを小さくする (選択肢の要約と説明の行をツールチップへ)。規模は小。rcssmonitor では未着手。→ 2026-12-02 に入れると決めた (計画書 U10、§B)。
+- [ ] W18 設定ダイアログの 3D のタブを 3 つ (3D、Players & Ball、Camera) に分け、Default をタブごとにする。規模は小。rcssmonitor では未着手。→ 2026-12-02 に入れると決めた (計画書 U10、§B)。
+- [x] W19 選手視点で、背番号の見えないキーパーをフィールドプレイヤーの色にする。規模は小。rcssmonitor では未着手。→ 2026-12-02 に入れると決めた (計画書 U11、§A)。2026-12-02 に片付けた (計画書 A.7)。
+- [ ] W20 2D と 3D でボールの大きさを別に設定する (`ball_size_3d`)。規模は小。rcssmonitor では未着手。→ 2026-12-02 に入れると決めた (計画書 U11、§B)。
+- [ ] W21 リアルな芝 (`plain` / `stripes` / `realistic`。Web 版は縞のあり・なしだけ)。規模は中。rcssmonitor では未着手。→ 2026-12-02 に入れると決めた (計画書 U12、§C)。
+- [ ] W22 FPS の表示 (`fps_3d`)。規模は小。rcssmonitor では未着手。→ 2026-12-02 に入れると決めた (計画書 U13、§B)。
+- [ ] W23 なめらかな縁の切り替え (`antialias_3d`。Web 版はいつもオン)。規模は小。rcssmonitor では未着手。→ 2026-12-02 に入れると決めた (計画書 U13、§B)。
+- [ ] W24 ライブの描き方 (2 サイクル遅れ、表示の時計が届いた時刻に時定数で追いつく。Web 版は 1 サイクル遅れで、届いた時刻から測り直す)。規模は中。rcssmonitor では未着手。→ 2026-12-02 に入れると決めた (計画書 U14、§F)。2 サイクル遅れにするかは W29 で決める。
+- [x] W25 選手視点の目の高さを選手の身長に合わせる (Web 版は 1.65 m の固定)。規模は小。rcssmonitor では未着手。→ 2026-12-02 に入れると決めた (計画書 U14、§A)。2026-12-02 に片付けた (計画書 A.7。人型では 1.2 倍も掛ける、U21)。
+- [x] W26 ボールの転がりと軌跡を、補間と同じ規則で切る (プレイモードの変化、4 m を超える置き直し。Web 版は 5 m の置き直しだけ)。規模は小。rcssmonitor では未着手。→ 2026-12-02 に入れると決めた (計画書 U15、§A)。2026-12-02 に片付けた (計画書 A.7)。
+- [x] W27 精緻な影が覆う高さ (rcssmonitor は 4 m、Web 版は 3 m)。Web 版の人型 (1.2 倍) の頭や手の影が欠けないか確かめる。規模は小。rcssmonitor では未着手。→ 2026-12-02 に入れると決めた (計画書 U15、§A)。2026-12-02 に片付けた (計画書 A.7。4 m にした)。
+- [ ] W28 観客席を作り直す (4 か所のスタンド、閉じた立体、人の並びと色)。規模は中。rcssmonitor では未着手。→ 2026-12-02 に入れると決めた (計画書 U16、§C)。
+- [ ] W29 人型の動きの改善 (位相をそろえた混ぜ方、方向つきの歩きと走り、傾き、キックの接触をログの瞬間に、首を首・頭・胸に分ける)。規模は大。rcssmonitor では未着手。→ 2026-12-02 に入れると決めた (計画書 U17、§6.3)。単独の計画書で行う。
+
+## 5. ほかのプロジェクトへの報告
+
+- [ ] 移植のときに直した rcssmonitor の不具合 10 件を、rcssmonitor に Issue として報告する (開発計画 §6 の表)。
+- [ ] asio 版 rcssserver で見つかった問題 3 件 (`dispcard` / `dispdiscard` の unum の範囲検査、`change_player_type` の比較文字列、JSON 文字列のエスケープ) を、サーバ側で検討してもらう (開発計画 §6)。
+
+## 6. 開発の進め方
+
+- [ ] リリースノート (`docs/release-notes/vX.Y.Z.md`) を、計画書の記録から自動で作れるようにする。できるまでは手で書き、ユーザが確かめる。
+- [ ] CI の E2E テストのフレーク (コードを変えなくても、ときどき落ちるテスト) を調べる。2026-12-02 に後で調べることにした (計画 RMW-01 §A の CI、https://github.com/hidehisaakiyama/rcssmonitor-web/issues/10)。
+  - Firefox の `test/e2e/view3d.spec.ts` の「layers the ground by the drawing order, not by depth」が、CI の仮想の画面 (`xvfb-run`) の上で、WebGL の文脈を作れずに落ちる (`Error creating WebGL context`)。動かし直すと通る。
+  - 起きたのは、2026-11-25 の develop (https://github.com/hidehisaakiyama/rcssmonitor-web/actions/runs/45563931875) と、2026-12-02 の `feature/3d-small-fixes` (https://github.com/hidehisaakiyama/rcssmonitor-web/actions/runs/46717720989)。
+  - 2 回とも、Firefox で最初に動く 3D のテストだった。起動したばかりの Firefox が、最初の WebGL を作るときに失敗するように見える (推測で、確かめていない)。
+  - 2026-11-25 の実行では、Chromium の「shows a live game one cycle behind, to move smoothly」も 1 件落ちた。別のフレークかもしれない。
+  - 抑える案: CI のときだけ、失敗したテストを 1 回やり直す (Playwright の `retries`)。ただし本当の失敗も隠れやすくなるので、先に原因を調べる。
+  - Claude Code のサンドボックスの中で、Firefox の WebGL が毎回作れないこと (Unix ドメインソケットが止められている) とは別の問題。
+
+## 7. 対象外としたもの
+
+今のところ対応しない。方針が変わったら「将来の拡張」に移す。
+
+- インターネット越しの接続と TLS (`wss://`)。運用は localhost か LAN 内のサーバへの接続を想定する (開発計画 §1)。
+- Qt 固有の機能 (Window Style、About Qt、終了、auto quit) (開発計画 §5 Phase 5)。
+- rcssmonitor 20.0.0 の機能のうち、次の 2 つ。2026-11-25 にユーザが決めた (rcssmonitor の総合の計画 U21。§4 を参照)。同じときに入れないと決めた W5 (審判の笛) は、将来また検討するので §3 に書いた。
+  - W4 デスクトップから起動する (デスクトップエントリ)。Web 版にはない (総合の計画 F3)。
+  - W6 画像と動画の出力 (総合の計画 F6)。

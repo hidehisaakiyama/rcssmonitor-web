@@ -69,6 +69,19 @@ export function playerSize(options: ViewOptions, sp: ServerParam, type: PlayerTy
   };
 }
 
+/**
+ * How tall a player of the type is, against the default type: its reach
+ * (player_size + kickable_margin) over the default's, 0.9 to 1.1 with the
+ * default parameters, or 1 without a reach (rcssmonitor
+ * src/view3d/scene_builder.cpp heightRatio;
+ * docs/plan/2026-12-02-00_desktop-port.md §A, W25).
+ */
+export function heightRatio(type: PlayerType, sp: ServerParam): number {
+  const base = sp.player_size + sp.kickable_margin;
+  const reach = type.player_size + type.kickable_margin;
+  return base <= 0 || reach <= 0 ? 1 : reach / base;
+}
+
 /** The player's color, as the 2D view fills the body (PlayerPainter::drawBody). */
 export function playerColor(colors: Palette, p: PlayerState): string {
   if (!isAlive(p)) {

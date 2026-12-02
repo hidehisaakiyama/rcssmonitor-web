@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PITCH, PlayerStateBit, PlayMode } from '../../src/core/constants';
+import { PITCH, PlayerStateBit, PlayMode, Side } from '../../src/core/constants';
 import { disabledPlayer, type Frame, type PlayerState } from '../../src/core/frame';
 import { DEG2RAD, RAD2DEG } from '../../src/core/geometry';
 import { DEFAULT_PLAYER_TYPE, DEFAULT_SERVER_PARAM } from '../../src/core/params';
@@ -10,7 +10,7 @@ import {
   resetView3d,
   settingsFromUrl,
 } from '../../src/options/settings';
-import { DEFAULT_PALETTE } from '../../src/view/palette';
+import { DEFAULT_PALETTE, mix } from '../../src/view/palette';
 import { playerStyle } from '../../src/view/player-style';
 import {
   broadcastPose,
@@ -238,5 +238,41 @@ describe('player style', () => {
     expect(tired.body).not.toBe(DEFAULT_PALETTE.leftTeam);
     expect(tired.decay).toBe(DEFAULT_PALETTE.effortDecayed);
     expect(style(alive(0, { recovery: 0.9 })).decay).toBe(DEFAULT_PALETTE.recoveryDecayed);
+  });
+
+  it('colors a goalie as surely as it is known to be one (the number)', () => {
+    const goalieStyle = (p: PlayerState, goalie: number) =>
+      playerStyle(
+        DEFAULT_PALETTE,
+        DEFAULT_VIEW_OPTIONS,
+        DEFAULT_SERVER_PARAM,
+        DEFAULT_PLAYER_TYPE,
+        p,
+        false,
+        goalie,
+      ).brush;
+    const left = alive(0, { state: PlayerStateBit.Stand | PlayerStateBit.Goalie });
+    const right = alive(11, {
+      side: Side.Right,
+      state: PlayerStateBit.Stand | PlayerStateBit.Goalie,
+    });
+    expect(goalieStyle(left, 1)).toBe(DEFAULT_PALETTE.leftGoalie);
+    expect(goalieStyle(left, 0)).toBe(DEFAULT_PALETTE.leftTeam);
+    expect(goalieStyle(right, 0)).toBe(DEFAULT_PALETTE.rightTeam);
+    expect(goalieStyle(left, 0.5)).toBe(
+      mix(DEFAULT_PALETTE.leftTeam, DEFAULT_PALETTE.leftGoalie, 0.5),
+    );
+    // A field player and the states' colors do not change.
+    expect(goalieStyle(alive(0), 0)).toBe(DEFAULT_PALETTE.leftTeam);
+    const catching = alive(0, {
+      state: PlayerStateBit.Stand | PlayerStateBit.Goalie | PlayerStateBit.Catch,
+    });
+    expect(goalieStyle(catching, 0)).toBe(DEFAULT_PALETTE.catch);
+  });
+
+  it('mixes the colors channel by channel', () => {
+    expect(mix('#000000', '#ff8040', 0)).toBe('#000000');
+    expect(mix('#000000', '#ff8040', 1)).toBe('#ff8040');
+    expect(mix('#102030', '#305070', 0.5)).toBe('#203850');
   });
 });

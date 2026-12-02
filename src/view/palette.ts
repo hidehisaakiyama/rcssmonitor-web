@@ -121,3 +121,12 @@ export function darker(color: string, factor: number): string {
   const [r, g, b] = parseHex(color);
   return rgb(...([r, g, b].map((c) => Math.round((c * 100) / factor)) as [number, number, number]));
 }
+
+/** The color `k` (0-1) of the way from `from` to `to`, channel by channel. */
+export function mix(from: string, to: string, k: number): string {
+  const a = parseHex(from);
+  const b = parseHex(to);
+  return rgb(
+    ...(a.map((c, i) => Math.round(c + ((b[i] ?? c) - c) * k)) as [number, number, number]),
+  );
+}

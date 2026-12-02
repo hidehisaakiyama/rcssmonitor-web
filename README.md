@@ -14,7 +14,7 @@ It is meant for servers on the same machine or the local network; connections ov
 
 ## Getting it
 
-> **Beta.** The current release is the pre-release 20.0.0-beta.4. The major version follows rcssserver: version 20 is the asio-based rcssserver, the first with WebSocket connections. The stable 20.0.0 will come when the repository moves to the [rcsoccersim](https://github.com/rcsoccersim) organization, and the GitHub Pages address will change then.
+> **Beta.** The current release is the pre-release 20.0.0-beta.5. The major version follows rcssserver: version 20 is the asio-based rcssserver, the first with WebSocket connections. The stable 20.0.0 will come when the repository moves to the [rcsoccersim](https://github.com/rcsoccersim) organization, and the GitHub Pages address will change then.
 
 - **Single HTML file**: download `rcssmonitor-web-vX.Y.Z.html` from the [releases](https://github.com/hidehisaakiyama/rcssmonitor-web/releases) and open it from disk (`file://`). It replays logs and connects to servers anywhere on your LAN.
 - **GitHub Pages**: https://hidehisaakiyama.github.io/rcssmonitor-web/ for replaying logs and for servers on `localhost`. A page served over HTTPS cannot open plain `ws://` connections to other machines.
@@ -69,12 +69,13 @@ npm run typecheck     # TypeScript
 npm test              # unit tests (Vitest)
 npx playwright install chromium firefox  # once, for the end-to-end tests
 npm run test:e2e      # end-to-end tests on the single-file build (run build:single first)
+npm run test:e2e:firefox  # the same in Firefox only (it needs a display for WebGL; CI uses xvfb-run)
 npm run replay-server -- test/fixtures/json-sample.rcg.gz  # a stand-in server on port 6080
 ```
 
 The replay server plays a game log to monitors as rcssserver does with `server::ws_port`, and prints the commands it receives. See [tools/replay-server/README.md](tools/replay-server/README.md).
 
-See [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md) (Japanese) for the plan, [docs/protocol.md](docs/protocol.md) for the protocol notes, [docs/parity.md](docs/parity.md) for the feature comparison with rcssmonitor, and [docs/release.md](docs/release.md) for making a release.
+See [docs/plan/](docs/plan/) (Japanese) for the plans, starting with [docs/plan/2026-11-07-00_development.md](docs/plan/2026-11-07-00_development.md), [docs/todo.md](docs/todo.md) (Japanese) for the work left for later, [docs/protocol.md](docs/protocol.md) for the protocol notes, [docs/parity.md](docs/parity.md) for the feature comparison with rcssmonitor, and [docs/release.md](docs/release.md) for making a release.
 
 ## License
 

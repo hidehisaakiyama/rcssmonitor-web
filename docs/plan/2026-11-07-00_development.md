@@ -3,9 +3,37 @@
 | 項目 | 内容 |
 |---|---|
 | 作成日 | 2026-11-07 |
+| 最終更新日 | 2026-11-25 |
 | 対象 | 新規プロジェクト rcssmonitor-web (`/home/akiyama/work/src/rcsoccersim/rcssmonitor-web`, GitHub では `rcsoccersim/rcssmonitor-web` を想定) |
+| ブランチ | Phase 0〜5 とプレリリース 20.0.0-beta.1 は `main` で行った。その後は `develop` に開発を集め、機能は `develop` から切った `feature/*`、リリース済みの版の急ぎの修正は `main` から切った `hotfix/*` で行う (§2) |
+| 状態 | Phase 0〜6、URL を指定してログを開く機能、プレリリース 20.0.0-beta.1〜beta.4 は完了した。正式リリース 20.0.0 は未着手 (「進み具合」の表) |
+| 関連 | `docs/todo.md` (見送った作業と将来の拡張)、`docs/protocol.md`、`docs/parity.md`、`docs/release.md` |
 | 参照したソース | rcssmonitor (feature/support-tcp-ws), `rcssserver-19.x-asio/` (asio 版 rcssserver 19.x の作業ツリー) |
 | ライセンス | GPL-3.0-or-later (rcssmonitor の描画・rcg 解析ロジックを移植するため) |
+
+## 進み具合
+
+| 段階 | 内容 | 状態 | ユーザの確認 | CI | コミット | プッシュ |
+|---|---|---|---|---|---|---|
+| Phase 0 | 基盤と制約の検証 (§5 Phase 0) | 完了 | 済み | 通過 | `3aeabcf` | 済み |
+| Phase 1 | データモデルとログ読み込み (§5 Phase 1、§9 Phase 1) | 完了 | 済み | 通過 | `b76a90d` | 済み |
+| Phase 2 | 2D 描画 (§5 Phase 2、§9 Phase 2) | 完了 | 済み | 通過 | `4088df7` | 済み |
+| Phase 3 | ログプレイヤー (§5 Phase 3、§9 Phase 3) | 完了 | 済み | 通過 | `351af0a` | 済み |
+| Phase 4 | ライブ接続と審判操作 (§5 Phase 4、§9 Phase 4) | 完了 | 済み | 通過 | `efda749` | 済み |
+| Phase 5 | 設定・ダイアログ・リリースの準備 (§5 Phase 5、§9 Phase 5) | 完了 | 済み | 通過 | `403d976` | 済み |
+| beta.1 | プレリリース 20.0.0-beta.1 (§5、§9) | 完了 | 済み | 通過 | `0cd6410` | 済み |
+| — | ブランチの方針 (`develop` と `feature/*`) (§2、§9 beta.1) | 完了 | 済み | 通過 | `0016585` | 済み |
+| — | keepaway の領域の直し (hotfix、PR #1) (§9 Phase 6 区切り 1) | 完了 | 済み | 通過 | `3101d39` | 済み |
+| Phase 6 | 3D 表示 (§5 Phase 6、§9 Phase 6 区切り 1〜16) | 完了 | 済み | 通過 | `3265446`〜`8d3dd45` | 済み |
+| beta.2 | プレリリース 20.0.0-beta.2 (PR #2、#3) (§5、§9) | 完了 | 済み | 通過 | `c01009a`、`861a2c1` | 済み |
+| URL | URL を指定してログを開く (PR #4) (§5、§9) | 完了 | 済み | 通過 | `048be76`、`819f569`、`bddd58d` | 済み |
+| beta.3 | プレリリース 20.0.0-beta.3 (PR #5) (§5、§9) | 完了 | 済み | 通過 | `9b066be` | 済み |
+| — | 3D の地面のちらつき (hotfix、PR #6) (§9) | 完了 | 済み | 通過 | `719e6f5` | 済み |
+| beta.4 | プレリリース 20.0.0-beta.4 (PR #6) (§5、§9) | 完了 | 済み | 通過 | `6f4517e` | 済み |
+| — | 再生中に再生ボタンが効かない (§9。次の版で出す) | 完了 | 済み | 通過 | `a5d1605` | 済み |
+| — | 計画書を `docs/plan/` へ移し、TODO を `docs/todo.md` に分ける (§9) | 完了 | 済み | 通過 | PR #7 (Squash Merge) | 済み |
+| 20.0.0 | 正式リリース 20.0.0 (§5) | 未着手 | 未 | — | — | — |
+| 取り込み | develop への取り込み: `feature/3d-view` は手元でマージ (`a7c21c6`)、`feature/open-url` は PR #4 (マージコミット)、hotfix は main から取り込み (`0fa7f27`、`2717f42`)。`docs/plan-reorg` は PR #7 (Squash Merge) | 作業中 | — | — | — | — |
 
 ## 1. 背景と目的
 
@@ -110,7 +138,7 @@ rcssmonitor-web/
     options/              設定項目の定義、localStorage への保存、URL パラメータ
   tools/replay-server/    開発・CI 用の擬似サーバ (Node + ws)。rcg をライブの JSON プロトコルで流す
   test/unit, test/e2e, test/fixtures
-  docs/DEVELOPMENT_PLAN.md (本書), docs/protocol.md, docs/parity.md
+  docs/plan/ (計画書。本書を含む), docs/todo.md, docs/protocol.md, docs/parity.md
 ```
 
 **依存の規則**: `core/` と `io/` は DOM や Canvas を参照しない。ESLint の import 制限で強制する。こうしておくと、パーサを Worker、擬似サーバ、単体テストで共有できる。
@@ -459,6 +487,16 @@ URL を指定してログを開く機能を、正式版の前にベータとし�
 - develop を main に取り込み、main でタグ `v20.0.0-beta.3` を付けて push する (`docs/release.md`)。
 
 **完了条件**: タグ `v20.0.0-beta.3` の Pre-release に単一 HTML と dist の zip が添付され、Pages が公開される。添付の単一 HTML と Pages で、URL からログを開けることを確かめる。Pages 版では、URL の機能で残した確認 (https のページから GitHub のログを開けること、http:// の URL を入力したときにダイアログが警告すること) も行う。
+
+### プレリリース 20.0.0-beta.4 (3D の地面の直し)
+
+beta.3 の公開の後、内蔵 GPU の Windows 機で 3D 表示の地面がちらつき、消える不具合が見つかった (§9)。リリース済みの版の急ぎの修正として hotfix で直し、ベータとして公開する (2026-11-12 にユーザが決めた)。
+
+**作業**
+- main から切った `hotfix/ground-flicker` で直し、版を `20.0.0-beta.4` に上げ、リリースノート (`docs/release-notes/v20.0.0-beta.4.md`) を書き、README を直す。
+- hotfix を main に取り込み (PR)、main でタグ `v20.0.0-beta.4` を付けて push する。main を develop に取り込む (`docs/release.md`)。
+
+**完了条件**: タグ `v20.0.0-beta.4` の Pre-release に単一 HTML と dist の zip が添付され、Pages が公開される。About の版が新しく、内蔵 GPU の Windows 機で 3D 表示の地面が正しく描かれる。
 
 ### 将来の拡張 (rcssmonitor にない機能。初回の正式リリース 20.0.0 の対象外)
 
@@ -937,3 +975,46 @@ asio 版サーバで見つかった問題 (サーバ側で対応を検討する)
 - 単体テスト 280 件と E2E テスト 138 件 (Chromium と Firefox) が通った。
 - PR #4 (feature/open-url → develop) の CI で、単体テスト「reads a log the server compresses on the way」が 5 秒の制限を超えて落ちた (同じコミットの push の CI では通っていた)。止まっていたのではなく遅かった。取得したバイト列を `toEqual` で比べていて、展開後の 2.3 MB を 1 要素ずつ比べるのに手元でも約 3 秒かかり、テストファイルを並べて流す CI の負荷で制限を超えた。`Buffer.equals` で一度に比べる形に改め、3.2 秒から 0.04 秒になった (ほかの取得のテストも 0.3 秒から数ミリ秒に)。
 - PR #4 の CI が通り、ユーザが develop に取り込んだ (取り込みのコミット `bc21a11`)。プレリリース 20.0.0-beta.3 に入れる。
+
+### プレリリース 20.0.0-beta.3 (2026-11-11〜11-12)
+
+- develop の CI (`9b066be`、版を上げたコミット) が、Playwright のブラウザに要る Ubuntu のパッケージを取るところで 2 回止まった (PR #4 の取り込みの `bc21a11` も同じ)。ランナーが `*.ubuntu.com` の名前を引けず (`Temporary failure resolving`)、20 分ほど再試行してから終わっていた。同じジョブの `npm ci` は通り、手元からはミラーの名前を引けて、GitHub のステータスも平常だったので、ランナーの側の一時的な障害とみた。時間をおいた再実行で通った。コードとワークフローは変えていない。
+
+**完了条件の確認**
+- develop を main に取り込み (PR #5、取り込みのコミット `07e9c0b`)、ユーザがタグ `v20.0.0-beta.3` を付けて push した。Release ワークフローが成功した。
+- リリースは Pre-release の印付きで公開され、単一 HTML (`rcssmonitor-web-v20.0.0-beta.3.html`、1.39 MB) と dist の zip (386 kB) が添付された。本文は `docs/release-notes/v20.0.0-beta.3.md` から入った。
+- ユーザが確かめた: リリースのページ、About の版、Pages 版 (https) で URL からログを開けること (URL の機能で残していた確認)、http:// の URL を入力したときのダイアログの警告。
+
+### 3D の地面のちらつき (2026-11-12)
+
+- ユーザの報告: グラフィックボードのない Windows 機 (Ryzen 7 7700 の内蔵 GPU) で 3D 表示にすると、画面がちらつき、カメラの角度によっては地面の絵 (ライン、芝の縞など) がまったく出なくなる。
+- 見立て: 地面は、ピッチの絵の面 (高さ 0)、その外の無地の緑の面 (6 km 四方を 2 枚の三角形で。高さ -0.02 m)、影だけを描く面 (高さ 0.01 m) を、深度の数 cm の差で重ねていた。深度の精度が低い GPU や、巨大な三角形の深度の補間の誤差が大きい GPU では、外の緑がピッチの絵を突き抜ける (z-fighting)。まだらに、または全体に無地の緑が見え、カメラが動くと変わるのでちらつく。報告の症状と合う。手元のヘッドレスの Chromium (SwiftShader) は深度の精度が高く、near を極端に小さくしても再現しなかった。
+- 直し: 空 (`renderOrder` -3)、外の緑 (-2)、ピッチの絵 (-1) の順に、深度を書かずに描く。ほかのものはすべて 0 以上なので、その後に描かれる。地面の下に隠すものはない (人型の足先がわずかに地面の下に入っても、足の位置に見えるだけ)。影の面、足元の円、重ね描きは、地面の深度と比べなくなるので、同じ問題は起きない。
+- 試験: E2E テスト (空、外の緑、ピッチの絵の順と、深度を書かないこと、ほかのものがその後であること。直す前の作りでは落ちることを確かめた)。単体テスト 280 件と E2E テスト 140 件が通った。描画の結果は、手元では直す前と変わらない。
+- ユーザが、報告のあった Windows 機で、ちらつきとラインの消失が直ったことを確かめた。
+- main から切った `hotfix/ground-flicker` で直し (`719e6f5`)、そこで版を 20.0.0-beta.4 に上げた (`6f4517e`)。PR #6 で main に取り込み (`226ec42`)、main を develop に取り込んだ。計画書は develop だけで書いた (hotfix にも書くと、develop の beta.3 の節と同じ末尾への追記になり、develop への取り込みで衝突するため。keepaway の hotfix と同じ形)。
+
+### プレリリース 20.0.0-beta.4 (2026-11-12)
+
+**完了条件の確認**
+- hotfix/ground-flicker を main に取り込み (PR #6、取り込みのコミット `226ec42`)、ユーザがタグ `v20.0.0-beta.4` を付けて push した。Release ワークフローが成功した。main は develop にも取り込んだ (`2717f42`)。
+- リリースは Pre-release の印付きで公開され、単一 HTML (`rcssmonitor-web-v20.0.0-beta.4.html`、1.39 MB) と dist の zip (386 kB) が添付された。本文は `docs/release-notes/v20.0.0-beta.4.md` から入った。
+- ユーザが確かめた: リリースのページ、About の版、内蔵 GPU の Windows 機での 3D 表示の地面。
+
+### 再生中に再生ボタンが効かない (2026-11-12)
+
+- ユーザの報告: 再生中に再生 / 停止のボタンをクリックしても止まらない。Space キーでは止まる。止めた後のボタンで再生は始まり、再生中はまた効かなくなる。
+- 原因: 再生中はフレームが進むたびにツールバーを更新し、そのたびに再生ボタンのアイコン (SVG) を `innerHTML` で作り直していた。人がクリックすると、ボタンを押してから離すまでに何フレームも進むので、押した SVG は離す前に別の要素に替わり、ブラウザは `click` を起こさない。止まっているときは更新されないので効く。Phase 3 からある不具合で、これまでの E2E テストは押してすぐ離すので見逃していた。
+- 直し: アイコンは、再生と停止が切り替わったときだけ書き換える。`aria-pressed` は子要素を作り直さないので、今までどおり毎回設定する。ほかに、毎フレーム要素を作り直す所はなかった。
+- 試験: E2E テスト (ボタンを 0.15 秒押してから離して、再生と停止ができること。直す前の作りでは Chromium と Firefox の両方で落ちることを確かめた)。単体テスト 280 件と E2E テスト 142 件が通った。
+- beta.4 はタグを付けた後だったので、develop に入れて次の版で出す (ユーザが決めた)。
+
+### 計画書の置き場所と TODO (2026-11-25)
+
+- CLAUDE.md の計画書の規則を整理したのに合わせて、本書を `docs/DEVELOPMENT_PLAN.md` から `docs/plan/2026-11-07-00_development.md` へ移した (ブランチ `docs/plan-reorg`)。この作業はファイルの移動とリンクの修正だけなので、別の計画書は作らなかった (ユーザが決めた)。
+- 本書は未完了の計画書なので、規則に従い、冒頭の表に最終更新日、ブランチ、状態、関連を足し、「進み具合」の表を加えた。章の構成と節の番号は変えていない。
+- 見送った作業、後回しにした確認、将来の拡張を `docs/todo.md` にまとめた。§5 の「将来の拡張」はそのまま残す。今後新しく見送る作業は `docs/todo.md` に書く。
+- 本書を指していた README、`playwright.config.ts`、ソースのコメント 5 か所 (`src/view/render3d/` の sight.ts、figures/figures.ts、player-camera.ts、stadium.ts と `src/view/hud/guides.ts`)、§4.1 のディレクトリ構成を、新しいパスに直した。§8 の「本書を `docs/DEVELOPMENT_PLAN.md` として置く」は、行ったことの記録なのでそのままにした。
+- 確かめたこと: 手元で lint、型検査、変更したファイルの整形が通った。`docs/*` のブランチは push の CI の対象外 (`.github/workflows/ci.yml` は main、develop、`feature/**`、`hotfix/**` だけ) なので、PR #7 の CI で確かめた。単体テスト 278 件と E2E テスト 138 件が通った (全長ログの単体テスト 2 件と E2E テスト 4 件は飛ばされた)。
+- PR #7 を Squash Merge で develop に取り込む。
+- この後: 次の版で、再生ボタンの直し (`a5d1605`) を出す。

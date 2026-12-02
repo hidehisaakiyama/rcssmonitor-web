@@ -98,6 +98,24 @@ export class QtPainter {
     ctx.stroke();
   }
 
+  /** Draws lines through the points in order, as one path (QPainter::drawPolyline). */
+  drawPolyline(points: readonly { readonly x: number; readonly y: number }[]): void {
+    if (points.length < 2 || !this.stroke()) {
+      return;
+    }
+    const o = this.offset();
+    const ctx = this.ctx;
+    ctx.beginPath();
+    points.forEach((q, i) => {
+      if (i === 0) {
+        ctx.moveTo(q.x + o, q.y + o);
+      } else {
+        ctx.lineTo(q.x + o, q.y + o);
+      }
+    });
+    ctx.stroke();
+  }
+
   drawRect(x: number, y: number, w: number, h: number): void {
     const ctx = this.ctx;
     if (this.brush) {

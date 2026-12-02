@@ -1178,9 +1178,10 @@ const POSITIONS: Choice<AppSettings['playerCameraPosition']>[] = [
   [
     'eye',
     'Eyes',
-    'At the eyes, 1.65 m high; the player itself is not drawn.',
-    'At the eyes, 1.65 m high, looking at the point 10 m ahead and 1 m high. ' +
-      'The player itself is not drawn.',
+    'At the eyes, 1.65 m high for the default type drawn life size; the player itself is not drawn.',
+    'At the eyes, 1.65 m high for a player of the default type drawn life size, looking at the ' +
+      'point 10 m ahead and 1 m high; both as much higher as the player is drawn taller (its ' +
+      'type, and the figures, 1.2 times larger than life). The player itself is not drawn.',
   ],
   [
     'shoulder',

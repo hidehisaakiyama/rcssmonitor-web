@@ -20,7 +20,7 @@ import {
 } from '../core/frame';
 import { rint } from '../core/geometry';
 import type { PlayerType, ServerParam } from '../core/params';
-import { darker, type Palette } from './palette';
+import { darker, mix, type Palette } from './palette';
 import type { Pen } from './render2d/qt-painter';
 import type { ViewOptions } from './view-state';
 
@@ -35,6 +35,14 @@ export interface PlayerStyle {
   readonly decay: string | null;
 }
 
+/**
+ * `goalie` is how likely a goalie is known to be one (0-1): its color is that
+ * of its team's field players at 0, of its goalies at 1, and between them in
+ * between. The player camera's sight gives the number's opacity, as
+ * rcssserver tells that a player is the goalie only with its number
+ * (rcssmonitor src/player_style.cpp; docs/plan/2026-12-02-00_desktop-port.md
+ * §A, W19).
+ */
 export function playerStyle(
   colors: Palette,
   options: ViewOptions,
@@ -42,6 +50,7 @@ export function playerStyle(
   type: PlayerType,
   player: PlayerState,
   selected: boolean,
+  goalie = 1,
 ): PlayerStyle {
   let pen: Pen = selected
     ? { color: colors.playerPen, width: 2 }
@@ -53,6 +62,11 @@ export function playerStyle(
     brush = isGoalie(player) ? colors.rightGoalie : colors.rightTeam;
   } else {
     brush = '#000000';
+  }
+  // A goalie not surely known as one: toward its team's field players.
+  if (isGoalie(player) && player.side !== Side.Neutral && goalie < 1) {
+    const field = player.side === Side.Left ? colors.leftTeam : colors.rightTeam;
+    brush = mix(field, brush, Math.max(0, goalie));
   }
 
   if (!isAlive(player)) {

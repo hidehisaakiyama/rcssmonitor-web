@@ -8,3 +8,22 @@ playwright-report/
 .DS_Store
 # Full-length game logs for local performance tests; never committed.
 test/fixtures/full/
+
+.claude/
+CLAUDE.md
+
+# Claude Code のサンドボックスが実行中に作業ツリーへ置く保護用プレースホルダー
+/.bashrc
+/.bash_profile
+/.zshrc
+/.zprofile
+/.profile
+/.gitconfig
+/.ripgreprc
+
+/.gitmodules
+/.idea
+/.mcp.json
+/.vscode
+
+/.tmp/
