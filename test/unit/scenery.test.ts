@@ -67,10 +67,12 @@ describe('the stands', () => {
 });
 
 describe('the ball', () => {
-  const frames = (xs: number[]): GameStore =>
+  /** The ball at `xs[i]` in frame i, in the play mode `modes[i]` (all the same by default). */
+  const frames = (xs: number[], modes: number[] = []): GameStore =>
     ({
       frameCount: xs.length,
-      frame: (i: number) => ({ ball: { x: xs[i] ?? 0, y: 0, vx: 0, vy: 0 } }) as unknown as Frame,
+      frame: (i: number) =>
+        ({ mode: modes[i] ?? 0, ball: { x: xs[i] ?? 0, y: 0, vx: 0, vy: 0 } }) as unknown as Frame,
     }) as unknown as GameStore;
   const angle = (q: Quaternion) => 2 * Math.acos(Math.min(1, Math.abs(q.w)));
 
@@ -102,6 +104,17 @@ describe('the ball', () => {
     expect(ballSpinAt(store, 3, 0, r).equals(ballSpinAt(store, 3, 0, r))).toBe(true);
     // A fast ball: at most MAX_ROLL a cycle.
     expect(angle(ballSpinAt(frames([0, 2]), 1, 0, r))).toBeCloseTo(MAX_ROLL);
+  });
+
+  it('does not roll where it was placed, by the rules of the interpolation', () => {
+    const r = 0.1;
+    // More than 4 m in a cycle (faster than the ball can go).
+    expect(angle(ballSpinAt(frames([0, 4.5]), 1, 0, r))).toBeCloseTo(0);
+    expect(angle(ballSpinAt(frames([0, 4.5]), 0, 0.5, r))).toBeCloseTo(0);
+    // A change of the play mode, however near (a free kick placed).
+    expect(angle(ballSpinAt(frames([0, 0.05], [2, 3]), 1, 0, r))).toBeCloseTo(0);
+    expect(angle(ballSpinAt(frames([0, 0.05], [2, 3]), 0, 0.5, r))).toBeCloseTo(0);
+    expect(angle(ballSpinAt(frames([0, 0.05], [2, 2]), 1, 0, r))).toBeCloseTo(0.5);
   });
 });
 

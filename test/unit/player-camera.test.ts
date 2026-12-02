@@ -14,6 +14,7 @@ import type { CameraPose } from '../../src/view/render3d/cameras';
 import {
   DEFAULT_PLAYER_CAMERA,
   EYE_HEIGHT,
+  EYE_TARGET_HEIGHT,
   PlayerCamera,
   playerCameraPose,
   referenceDirection,
@@ -21,6 +22,7 @@ import {
   turnToward,
   type PlayerCameraOptions,
 } from '../../src/view/render3d/player-camera';
+import { heightRatio } from '../../src/view/render3d/scene-math';
 import { omitProbability, perceiveBall, perceivePlayer } from '../../src/view/render3d/sight';
 
 const alive = (i: number, extra: Partial<PlayerState> = {}): PlayerState => ({
@@ -158,6 +160,38 @@ describe('the player camera', () => {
     expect(pose.position.z).toBeCloseTo(-5 - SHOULDER.behind);
     expect(pose.target.z).toBeCloseTo(-5 + SHOULDER.ahead);
     expect(pose.target.y).toBe(SHOULDER.targetHeight);
+  });
+
+  it('has its eyes as high as the player is drawn, looking down as steeply', () => {
+    // A type 1.1 times as tall, drawn as a figure 1.2 times larger than life.
+    const scale = 1.1 * 1.2;
+    const pose = playerCameraPose({ x: 0, y: 0 }, 'eye', 0, 90, 1, scale);
+    expect(pose.position.y).toBeCloseTo(EYE_HEIGHT * scale);
+    expect(pose.target.y).toBeCloseTo(EYE_TARGET_HEIGHT * scale);
+    const plain = playerCameraPose({ x: 0, y: 0 }, 'eye', 0, 90, 1);
+    const pitch = (p: CameraPose) =>
+      (p.position.y - p.target.y) /
+      Math.hypot(p.target.x - p.position.x, p.target.z - p.position.z);
+    expect(pitch(pose) / pitch(plain)).toBeCloseTo(scale);
+    // Over the shoulder does not change.
+    expect(playerCameraPose({ x: 0, y: 0 }, 'shoulder', 0, 90, 1, scale)).toEqual(
+      playerCameraPose({ x: 0, y: 0 }, 'shoulder', 0, 90, 1),
+    );
+    // Through the camera that follows the player.
+    const camera = new PlayerCamera();
+    const { pose: followed } = camera.update(alive(0), 1, PLAIN, 0, scale);
+    expect(followed.position.y).toBeCloseTo(EYE_HEIGHT * scale);
+  });
+
+  it("is as tall as the type's reach against the default type's", () => {
+    const sp = DEFAULT_SERVER_PARAM;
+    const type = DEFAULT_PLAYER_TYPE;
+    expect(heightRatio(type, sp)).toBeCloseTo(1);
+    const reach = sp.player_size + sp.kickable_margin;
+    expect(heightRatio({ ...type, kickable_margin: type.kickable_margin + 0.1 }, sp)).toBeCloseTo(
+      (reach + 0.1) / reach,
+    );
+    expect(heightRatio(type, { ...sp, player_size: 0, kickable_margin: 0 })).toBe(1);
   });
 
   it('turns no faster than the limit when smooth', () => {

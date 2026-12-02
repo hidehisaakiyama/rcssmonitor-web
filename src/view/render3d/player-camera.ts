@@ -60,8 +60,15 @@ export const DEFAULT_PLAYER_CAMERA: Readonly<PlayerCameraOptions> = Object.freez
   fixedFov: 120,
 });
 
-/** The eye height of the player camera. */
+/**
+ * The eye height of the player camera, and the height of the point 10 m
+ * ahead that it looks at, for a player of the default height drawn life
+ * size. Both are multiplied by how tall the player is drawn (the scale of
+ * playerCameraPose), as rcssmonitor (src/view3d/player_camera_3d.cpp;
+ * docs/plan/2026-12-02-00_desktop-port.md §A, W25).
+ */
 export const EYE_HEIGHT = 1.65;
+export const EYE_TARGET_HEIGHT = 1.0;
 
 /** Over the shoulder: this far behind the player and this high, looking at a point ahead. */
 export const SHOULDER = Object.freeze({ behind: 6, height: 3, ahead: 15, targetHeight: 1 });
@@ -116,7 +123,10 @@ export function easeToward(from: number, to: number, dt: number, timeConstant: n
 
 /**
  * The pose of the player camera at the player's place, looking in
- * `direction` degrees, `fov` degrees wide.
+ * `direction` degrees, `fov` degrees wide. `scale` is how tall the player is
+ * drawn against life size of the default type (its height ratio times the
+ * figures' scale): the eyes are that much higher, looking down as steeply.
+ * Over the shoulder does not change with it.
  */
 export function playerCameraPose(
   at: { readonly x: number; readonly y: number },
@@ -124,6 +134,7 @@ export function playerCameraPose(
   direction: number,
   fov: number,
   aspect: number,
+  scale = 1,
 ): CameraPose {
   const c = Math.cos(direction * DEG2RAD);
   const s = Math.sin(direction * DEG2RAD);
@@ -138,8 +149,8 @@ export function playerCameraPose(
     };
   }
   return {
-    position: { x: at.x, y: EYE_HEIGHT, z: at.y },
-    target: { x: at.x + 10 * c, y: 1.0, z: at.y + 10 * s },
+    position: { x: at.x, y: EYE_HEIGHT * scale, z: at.y },
+    target: { x: at.x + 10 * c, y: EYE_TARGET_HEIGHT * scale, z: at.y + 10 * s },
     fov: vertical,
   };
 }
@@ -161,12 +172,16 @@ export class PlayerCamera {
     this.direction = null;
   }
 
-  /** The pose for this frame; `settled` when it no longer moves by itself. */
+  /**
+   * The pose for this frame; `settled` when it no longer moves by itself.
+   * `scale`: how tall the player is drawn (playerCameraPose).
+   */
   update(
     p: PlayerState,
     aspect: number,
     o: PlayerCameraOptions,
     dt: number,
+    scale = 1,
   ): { pose: CameraPose; settled: boolean } {
     const goal = referenceDirection(p, o.direction);
     const goalFov = o.fov === 'fixed' ? o.fixedFov : viewFov(p.viewWidth);
@@ -193,7 +208,7 @@ export class PlayerCamera {
       this.fov = goalFov;
     }
     return {
-      pose: playerCameraPose(p, o.position, this.direction, this.fov, aspect),
+      pose: playerCameraPose(p, o.position, this.direction, this.fov, aspect, scale),
       settled,
     };
   }

@@ -7,8 +7,11 @@ import type { BallState, Frame, PlayerState } from '../core/frame';
 import { formatG } from '../core/number-format';
 import {
   circleIntersections,
+  DEG2RAD,
   isLeftOf,
   normalizeAngle,
+  polar,
+  RAD2DEG,
   rotate,
   vectorAngle,
   type Vec2,
@@ -26,23 +29,142 @@ export function focusPointOf(player: PlayerState): Vec2 | null {
 }
 
 /**
- * The goalie's catchable area: the radius reaching the far corners of the
- * catch box, and with a catchable_area_l_stretch over 1, the largest and the
- * smallest by the stretch.
+ * The goalie's catchable area (rcssmonitor src/overlay_math.cpp catchArea):
+ * the radius reaching the far corners of the catch box and the box's length,
+ * and with a catchable_area_l_stretch over 1, the largest and the smallest by
+ * the stretch.
  */
-export function catchAreaRadii(
-  sp: ServerParam,
-  type: PlayerType,
-): { readonly catchable: number; readonly stretched: readonly [number, number] | null } {
+export interface CatchArea {
+  readonly catchable: number;
+  readonly catchableLength: number;
+  /** Only when the stretch makes the area larger. */
+  readonly stretched: {
+    readonly max: number;
+    readonly maxLength: number;
+    readonly min: number;
+    readonly minLength: number;
+  } | null;
+}
+
+export function catchArea(sp: ServerParam, type: PlayerType): CatchArea {
   const halfWidth = sp.catchable_area_w * 0.5;
-  const catchable = Math.hypot(halfWidth, sp.catchable_area_l);
+  const catchableLength = sp.catchable_area_l;
+  const catchable = Math.hypot(halfWidth, catchableLength);
   const stretch = type.catchable_area_l_stretch;
-  const max = Math.hypot(halfWidth, sp.catchable_area_l * stretch);
-  if (max <= catchable) {
-    return { catchable, stretched: null };
+  const maxLength = catchableLength * stretch;
+  const minLength = catchableLength * (1.0 - (stretch - 1.0));
+  const max = Math.hypot(halfWidth, maxLength);
+  return {
+    catchable,
+    catchableLength,
+    stretched:
+      max > catchable ? { max, maxLength, min: Math.hypot(halfWidth, minLength), minLength } : null,
+  };
+}
+
+/**
+ * The outline of where a goalie can catch the ball with a catch box of a
+ * length (rcssmonitor src/overlay_math.cpp catchOutline;
+ * docs/plan/2026-12-02-00_desktop-port.md §A, W13).
+ *
+ * The goalie turns the catch box (the length ahead, catchable_area_w wide)
+ * to its body direction plus the catch direction, which the server keeps
+ * within min_catch_angle and max_catch_angle (from rcssserver 17.0.0, -90
+ * and +90 by default: not behind the goalie). The far corners of the boxes
+ * draw the arc; the sides of the boxes at the two ends of the directions
+ * close the outline behind the goalie.
+ *
+ * The outline goes round: arcs[0], `between` (only with two arcs), arcs[1],
+ * then `edges` back to the start of arcs[0].
+ */
+export interface CatchOutline {
+  /** The goalie can catch all around: `arcs` is one full circle, and the others are empty. */
+  readonly circle: boolean;
+  /**
+   * The far edge, from the far corner at the smallest direction. When the
+   * directions are so close that the far corners leave a gap in the middle
+   * (less than twice the angle of a far corner apart), two arcs, which the
+   * far sides of the two boxes at the ends join.
+   */
+  readonly arcs: readonly Arc[];
+  /** From the end of arcs[0] to the start of arcs[1], if two. */
+  readonly between: readonly Vec2[];
+  /**
+   * The rest, from the end of the last arc (the far corner at the largest
+   * direction) round behind the goalie to the start of arcs[0].
+   */
+  readonly edges: readonly Vec2[];
+}
+
+export function catchOutline(
+  sp: ServerParam,
+  player: { readonly x: number; readonly y: number; readonly body: number },
+  length: number,
+): CatchOutline {
+  const center = { x: player.x, y: player.y };
+  const at = (r: number, deg: number): Vec2 => {
+    const v = polar(r, deg);
+    return { x: center.x + v.x, y: center.y + v.y };
+  };
+  const halfWidth = sp.catchable_area_w * 0.5;
+  const radius = Math.hypot(halfWidth, length);
+  // The far corners are this much off the direction of the box.
+  const diagonal = Math.atan2(halfWidth, length) * RAD2DEG;
+
+  // The server keeps the catch direction within [min, max] (bound()).
+  const minDir = sp.min_catch_angle;
+  const span = Math.max(0, sp.max_catch_angle - minDir);
+  const body = player.body;
+  if (span + diagonal * 2 >= 360) {
+    return {
+      circle: true,
+      arcs: [{ center, radius, start: 0, span: 360 }],
+      between: [],
+      edges: [],
+    };
   }
-  const min = Math.hypot(halfWidth, sp.catchable_area_l * (1.0 - (stretch - 1.0)));
-  return { catchable, stretched: [max, min] };
+
+  const maxAngle = body + minDir + span;
+  const minAngle = body + minDir;
+  const farMax = at(radius, maxAngle + diagonal);
+  const farMin = at(radius, minAngle - diagonal);
+
+  const arcs: Arc[] = [];
+  const between: Vec2[] = [];
+  if (span >= diagonal * 2) {
+    arcs.push({ center, radius, start: minAngle - diagonal, span: span + diagonal * 2 });
+  } else {
+    // The corners on one side of the boxes, and those on the other; the far
+    // sides of the boxes at the two ends cross between them, on the middle
+    // direction.
+    arcs.push({ center, radius, start: minAngle - diagonal, span });
+    arcs.push({ center, radius, start: minAngle + diagonal, span });
+    between.push(
+      at(radius, maxAngle - diagonal),
+      at(length / Math.cos(span * 0.5 * DEG2RAD), minAngle + span * 0.5),
+      at(radius, minAngle + diagonal),
+    );
+  }
+
+  const edges: Vec2[] = [farMax];
+  if (span < 180 - 1.0e-6) {
+    // The boxes leave a gap behind the goalie: the sides of the two boxes at
+    // the ends go back to their near corners, which meet at the goalie.
+    edges.push(at(halfWidth, maxAngle + 90), center, at(halfWidth, minAngle - 90));
+  } else {
+    // The sides of the two boxes at the ends cross behind the goalie (on one
+    // line when the directions are 180 degrees apart).
+    const uMax = polar(1, maxAngle);
+    const uMin = polar(1, minAngle);
+    const cross = uMax.x * uMin.y - uMax.y * uMin.x;
+    if (Math.abs(cross) > 1.0e-6) {
+      // farMax + t uMax == farMin + s uMin
+      const t = ((farMin.x - farMax.x) * uMin.y - (farMin.y - farMax.y) * uMin.x) / cross;
+      edges.push({ x: farMax.x + uMax.x * t, y: farMax.y + uMax.y * t });
+    }
+  }
+  edges.push(farMin);
+  return { circle: false, arcs, between, edges };
 }
 
 /**

@@ -69,6 +69,7 @@ npm run typecheck     # TypeScript
 npm test              # unit tests (Vitest)
 npx playwright install chromium firefox  # once, for the end-to-end tests
 npm run test:e2e      # end-to-end tests on the single-file build (run build:single first)
+npm run test:e2e:firefox  # the same in Firefox only (it needs a display for WebGL; CI uses xvfb-run)
 npm run replay-server -- test/fixtures/json-sample.rcg.gz  # a stand-in server on port 6080
 ```
 

@@ -3,14 +3,18 @@ import { describe, expect, it } from 'vitest';
 import { PlayerStateBit, Side } from '../../src/core/constants';
 import { disabledPlayer, type Frame, type PlayerState } from '../../src/core/frame';
 import { DEFAULT_PLAYER_TYPE, DEFAULT_SERVER_PARAM } from '../../src/core/params';
+import { polar, rotate, type Vec2 } from '../../src/core/geometry';
+import type { ServerParam } from '../../src/core/params';
 import {
   arcThrough,
   ballPath,
-  catchAreaRadii,
+  catchArea,
+  catchOutline,
   focusPointOf,
   kickAccel,
   tackleChances,
   tackleText,
+  type CatchOutline,
 } from '../../src/view/overlay-math';
 import { Overlays } from '../../src/view/render3d/overlays';
 import { capacityRate, staminaHue, staminaRate } from '../../src/view/render3d/scene-math';
@@ -40,13 +44,19 @@ describe('the overlays of the players and the ball', () => {
   });
 
   it('give the catch area, and the stretched ones only with a stretch', () => {
-    const r = catchAreaRadii(sp, type);
-    expect(r.catchable).toBeCloseTo(Math.hypot(sp.catchable_area_w / 2, sp.catchable_area_l));
-    expect(r.stretched).toBeNull();
-    const stretched = catchAreaRadii(sp, { ...type, catchable_area_l_stretch: 1.2 });
-    const [max, min] = stretched.stretched ?? [0, 0];
-    expect(max).toBeCloseTo(Math.hypot(sp.catchable_area_w / 2, sp.catchable_area_l * 1.2));
-    expect(min).toBeCloseTo(Math.hypot(sp.catchable_area_w / 2, sp.catchable_area_l * 0.8));
+    const a = catchArea(sp, type);
+    expect(a.catchable).toBeCloseTo(Math.hypot(sp.catchable_area_w / 2, sp.catchable_area_l));
+    expect(a.catchableLength).toBe(sp.catchable_area_l);
+    expect(a.stretched).toBeNull();
+    const stretched = catchArea(sp, { ...type, catchable_area_l_stretch: 1.2 }).stretched;
+    expect(stretched?.max).toBeCloseTo(
+      Math.hypot(sp.catchable_area_w / 2, sp.catchable_area_l * 1.2),
+    );
+    expect(stretched?.min).toBeCloseTo(
+      Math.hypot(sp.catchable_area_w / 2, sp.catchable_area_l * 0.8),
+    );
+    expect(stretched?.maxLength).toBeCloseTo(sp.catchable_area_l * 1.2);
+    expect(stretched?.minLength).toBeCloseTo(sp.catchable_area_l * 0.8);
   });
 
   it('give the tackle and foul chances in the tackle box, turned with the body', () => {
@@ -99,6 +109,188 @@ describe('the overlays of the players and the ball', () => {
     ]);
     expect(ballPath(sp, ball(0, 0, 0.005, 0), 10, 0.01)).toEqual([]);
     expect(ballPath(sp, ball(0, 0, 3, 0), 500, 0.01).length).toBeLessThanOrEqual(100);
+  });
+});
+
+// As rcssmonitor test/test_overlay_math.cpp (catchOutline*;
+// docs/plan/2026-12-02-00_desktop-port.md §A, W13).
+describe('the outline of a catch area', () => {
+  const withAngles = (min: number, max: number): ServerParam => ({
+    ...sp,
+    min_catch_angle: min,
+    max_catch_angle: max,
+  });
+  const goalie = (x: number, y: number, body: number) => ({ x, y, body });
+  const plus = (a: Vec2, b: Vec2): Vec2 => ({ x: a.x + b.x, y: a.y + b.y });
+  const expectNear = (a: Vec2 | undefined, b: Vec2) => {
+    expect(a).toBeDefined();
+    expect(Math.hypot((a?.x ?? NaN) - b.x, (a?.y ?? NaN) - b.y)).toBeLessThan(1e-6);
+  };
+  const halfWidth = sp.catchable_area_w / 2;
+
+  it('is a circle before rcssserver 17.0.0 (and by default, when a log has no catch angles)', () => {
+    expect([sp.min_catch_angle, sp.max_catch_angle]).toEqual([-180, 180]);
+    const o = catchOutline(sp, goalie(1, 2, 30), sp.catchable_area_l);
+    expect(o.circle).toBe(true);
+    expect(o.arcs).toHaveLength(1);
+    expect([o.between, o.edges]).toEqual([[], []]);
+    expect(o.arcs[0]?.center).toEqual({ x: 1, y: 2 });
+    expect(o.arcs[0]?.radius).toBeCloseTo(Math.hypot(halfWidth, sp.catchable_area_l), 9);
+    expect(o.arcs[0]?.span).toBe(360);
+  });
+
+  it('is the arc in front and a straight side behind from rcssserver 17.0.0 (-90 to +90)', () => {
+    const l = 1.4;
+    const o = catchOutline(withAngles(-90, 90), goalie(1, 2, 30), l);
+    const diagonal = (Math.atan2(halfWidth, l) * 180) / Math.PI;
+    expect(o.circle).toBe(false);
+    expect(o.arcs).toHaveLength(1);
+    expect(o.between).toEqual([]);
+    const arc = o.arcs[0];
+    expect(arc?.radius).toBeCloseTo(Math.hypot(halfWidth, l), 9);
+    expect(arc?.start).toBeCloseTo(30 - 90 - diagonal, 9);
+    expect(arc?.span).toBeCloseTo(180 + diagonal * 2, 9);
+    // From the arc's end to its start: the far corners of the boxes at +90
+    // and -90, both half the width behind.
+    const c = { x: 1, y: 2 };
+    expect(o.edges).toHaveLength(2);
+    expectNear(o.edges[0], plus(plus(c, polar(l, 120)), polar(halfWidth, 210)));
+    expectNear(o.edges[1], plus(plus(c, polar(l, -60)), polar(halfWidth, -150)));
+    if (arc) {
+      expectNear(o.edges[0], plus(c, polar(arc.radius, arc.start + arc.span)));
+      expectNear(o.edges[1], plus(c, polar(arc.radius, arc.start)));
+    }
+  });
+
+  it('meets at the goalie for directions less than 180 degrees apart, in two arcs when close', () => {
+    const o = catchOutline(withAngles(-45, 45), goalie(0, 0, 0), 1.2);
+    expect(o.edges).toHaveLength(5);
+    expectNear(o.edges[1], polar(halfWidth, 135));
+    expectNear(o.edges[2], { x: 0, y: 0 });
+    expectNear(o.edges[3], polar(halfWidth, -135));
+
+    // Closer than twice the angle of a far corner (22.6 degrees): two arcs of
+    // the corners on each side, joined by the far sides of the boxes at the
+    // ends, which cross on the body direction.
+    const two = catchOutline(withAngles(-10, 10), goalie(0, 0, 0), 1.2);
+    expect(two.arcs).toHaveLength(2);
+    expect(two.arcs[0]?.span).toBeCloseTo(20, 9);
+    expect(two.between).toHaveLength(3);
+    expectNear(two.between[1], { x: 1.2 / Math.cos((10 * Math.PI) / 180), y: 0 });
+  });
+
+  it('crosses behind the goalie for directions more than 180 degrees apart', () => {
+    const o = catchOutline(withAngles(-135, 135), goalie(0, 0, 0), 1.2);
+    expect(o.edges).toHaveLength(3);
+    const [first, x] = o.edges;
+    expect(Math.abs(x?.y ?? NaN)).toBeLessThan(1e-6); // on the line of the body, behind
+    expect(x?.x).toBeLessThan(0);
+    // On the side of the box at +135.
+    const u = polar(1, 135);
+    const d = { x: (x?.x ?? NaN) - (first?.x ?? NaN), y: (x?.y ?? NaN) - (first?.y ?? NaN) };
+    expect(Math.abs(d.x * u.y - d.y * u.x)).toBeLessThan(1e-6);
+    // The arc closes: a circle.
+    expect(catchOutline(withAngles(-170, 170), goalie(0, 0, 0), 1.2).circle).toBe(true);
+  });
+
+  /** The server's catch: a direction within [min, max] of the body puts the point in the box. */
+  const serverCanCatch = (
+    param: ServerParam,
+    p: { x: number; y: number; body: number },
+    length: number,
+    q: Vec2,
+  ) => {
+    const rel = { x: q.x - p.x, y: q.y - p.y };
+    // 0.1 degree: under 5 mm at 2.6 m, within the 2 cm left out along the outline.
+    for (let dir = param.min_catch_angle; dir <= param.max_catch_angle + 1e-9; dir += 0.1) {
+      const v = rotate(rel, -(p.body + dir));
+      if (v.x >= 0 && v.x <= length && Math.abs(v.y) <= param.catchable_area_w * 0.5) {
+        return true;
+      }
+    }
+    return false;
+  };
+  /** The outline as a closed polygon: the arcs in fine steps, then the lines. */
+  const polygon = (o: CatchOutline): Vec2[] => {
+    const poly: Vec2[] = [];
+    o.arcs.forEach((arc, a) => {
+      for (let i = 0; i <= 720; ++i) {
+        poly.push(plus(arc.center, polar(arc.radius, arc.start + (arc.span * i) / 720)));
+      }
+      if (a === 0) {
+        poly.push(...o.between);
+      }
+    });
+    poly.push(...o.edges);
+    return poly;
+  };
+  const inPolygon = (poly: readonly Vec2[], q: Vec2) => {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const a = poly[i];
+      const b = poly[j];
+      if (
+        a &&
+        b &&
+        a.y > q.y !== b.y > q.y &&
+        q.x < ((b.x - a.x) * (q.y - a.y)) / (b.y - a.y) + a.x
+      ) {
+        inside = !inside;
+      }
+    }
+    return inside;
+  };
+  const distToPolygon = (poly: readonly Vec2[], q: Vec2) => {
+    let d = Infinity;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const a = poly[j];
+      const b = poly[i];
+      if (!a || !b) {
+        continue;
+      }
+      const ab = { x: b.x - a.x, y: b.y - a.y };
+      const len2 = ab.x * ab.x + ab.y * ab.y;
+      const t =
+        len2 > 0 ? Math.min(1, Math.max(0, ((q.x - a.x) * ab.x + (q.y - a.y) * ab.y) / len2)) : 0;
+      d = Math.min(d, Math.hypot(q.x - (a.x + ab.x * t), q.y - (a.y + ab.y * t)));
+    }
+    return d;
+  };
+
+  it('holds exactly where the server can catch', () => {
+    const cases = [
+      { min: -90, max: 90, body: 30, length: 1.2 },
+      { min: -45, max: 45, body: -100, length: 1.2 },
+      { min: -135, max: 135, body: 170, length: 1.5 },
+      { min: -30, max: 100, body: 60, length: 1.0 },
+      { min: -120, max: 100, body: -20, length: 1.2 },
+      { min: -150, max: 150, body: 0, length: 2.0 },
+      { min: 0, max: 0, body: 45, length: 1.2 },
+      { min: -5, max: 25, body: -60, length: 1.2 },
+    ];
+    for (const k of cases) {
+      const param = withAngles(k.min, k.max);
+      const p = goalie(3, -2, k.body);
+      const o = catchOutline(param, p, k.length);
+      expect(o.circle).toBe(false);
+      const poly = polygon(o);
+      let checked = 0;
+      const wrong: string[] = [];
+      for (let i = -26; i <= 26; ++i) {
+        for (let j = -26; j <= 26; ++j) {
+          const q = { x: 3 + i / 10, y: -2 + j / 10 };
+          if (distToPolygon(poly, q) < 0.02) {
+            continue;
+          }
+          ++checked;
+          if (inPolygon(poly, q) !== serverCanCatch(param, p, k.length, q)) {
+            wrong.push(`(${i / 10}, ${j / 10})`);
+          }
+        }
+      }
+      expect(wrong, `min ${k.min} max ${k.max} body ${k.body}`).toEqual([]);
+      expect(checked).toBeGreaterThan(2000);
+    }
   });
 });
 
@@ -219,6 +411,34 @@ describe('the 3D overlays', () => {
       ballPath: 0,
       labels: [],
     });
+    o.dispose();
+  });
+
+  it("draw a goalie's catch areas as clear as it is known to be one (the number)", () => {
+    const goalie = alive(0, { body: 0, state: PlayerStateBit.Stand | PlayerStateBit.Goalie });
+    const o = new Overlays();
+    const v = new ViewState();
+    v.options.showCatchArea = true;
+    const opacities = (known: number) => {
+      o.update(
+        frame([goalie]),
+        v,
+        sp,
+        () => type,
+        () => true,
+        true,
+        () => known,
+      );
+      const color = (o.group.children[0] as LineSegments).geometry.getAttribute('color');
+      const count = (o.group.children[0] as LineSegments).geometry.drawRange.count;
+      return new Set(Array.from({ length: count }, (_, i) => color.getW(i)));
+    };
+    // The direction lines are opaque, the catch area as clear as the number.
+    expect(opacities(1)).toEqual(new Set([1]));
+    expect(opacities(0.5)).toEqual(new Set([1, 0.5]));
+    expect(o.inspect().catchAreas).toBe(1);
+    opacities(0);
+    expect(o.inspect().catchAreas).toBe(0);
     o.dispose();
   });
 

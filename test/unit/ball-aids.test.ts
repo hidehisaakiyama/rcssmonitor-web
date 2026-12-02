@@ -5,11 +5,12 @@ import type { GameStore } from '../../src/core/game-store';
 import { applySettings, defaultTargets, resetView3d } from '../../src/options/settings';
 import { BALL_AIDS, ballTrailPoints, trailRibbon } from '../../src/view/render3d/ball-aids';
 
-/** A store whose ball is at `xs[i]` (field x) in frame i. */
-const store = (xs: number[]): GameStore =>
+/** A store whose ball is at `xs[i]` (field x) in frame i, in the play mode `modes[i]`. */
+const store = (xs: number[], modes: number[] = []): GameStore =>
   ({
     frameCount: xs.length,
-    frame: (i: number) => ({ ball: { x: xs[i] ?? 0, y: 2, vx: 0, vy: 0 } }) as unknown as Frame,
+    frame: (i: number) =>
+      ({ mode: modes[i] ?? 0, ball: { x: xs[i] ?? 0, y: 2, vx: 0, vy: 0 } }) as unknown as Frame,
   }) as unknown as GameStore;
 
 describe('the trail behind the ball', () => {
@@ -34,6 +35,16 @@ describe('the trail behind the ball', () => {
     const placed = store([0, 1, 2, 40, 41, 42]);
     expect(ballTrailPoints(placed, 5, 0, 10, 0.1).map((q) => q.x)).toEqual([42, 41, 40]);
     expect(ballTrailPoints(placed, 2, 0.5, 10, 0.1)[0]?.x).toBe(2); // no head toward 40
+  });
+
+  it('breaks by the rules of the interpolation: over 4 m a cycle, or a new play mode', () => {
+    // 4.5 m: farther than the ball can go in a cycle.
+    const far = store([0, 1, 5.5, 6.5]);
+    expect(ballTrailPoints(far, 3, 0, 10, 0.1).map((q) => q.x)).toEqual([6.5, 5.5]);
+    // Near, but in a new play mode (a free kick placed where the foul was).
+    const mode = store([0, 1, 2, 3], [2, 2, 5, 5]);
+    expect(ballTrailPoints(mode, 3, 0, 10, 0.1).map((q) => q.x)).toEqual([3, 2]);
+    expect(ballTrailPoints(mode, 1, 0.5, 10, 0.1).map((q) => q.x)).toEqual([1, 0]); // no head
   });
 
   it('is a ribbon facing the camera, dense along its middle, narrower and fainter the older', () => {

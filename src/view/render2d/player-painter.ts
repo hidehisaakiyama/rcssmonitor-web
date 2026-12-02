@@ -12,7 +12,8 @@ import {
 import { DEG2RAD, rint } from '../../core/geometry';
 import type { PlayerType, ServerParam } from '../../core/params';
 import {
-  catchAreaRadii,
+  catchArea,
+  catchOutline,
   focusPointOf,
   kickAccel,
   offsideLines,
@@ -227,23 +228,39 @@ function drawFocusPoint(c: PlayerPaintContext, param: Param): void {
   p.drawEllipse(ix - r, iy - r, r * 2, r * 2);
 }
 
+/**
+ * The goalie's catchable area: the outline of where the catch box reaches.
+ * Since rcssserver 17.0.0, the goalie cannot catch behind it
+ * (min_catch_angle and max_catch_angle).
+ */
 function drawCatchArea(c: PlayerPaintContext, param: Param): void {
   const { p, vp, view, sp } = c;
   const left = param.player.side === Side.Left;
   const color = left ? view.colors.leftGoalie : view.colors.rightGoalie;
-  const radii = catchAreaRadii(sp, param.type);
+  const area = catchArea(sp, param.type);
+  const screen = (q: { x: number; y: number }) => ({ x: vp.screenX(q.x), y: vp.screenY(q.y) });
+  const drawOutline = (length: number) => {
+    const outline = catchOutline(sp, param.player, length);
+    for (const arc of outline.arcs) {
+      const r = vp.scale(arc.radius);
+      if (outline.circle) {
+        p.drawEllipse(param.x - r, param.y - r, r * 2, r * 2);
+        return;
+      }
+      p.drawArc(param.x - r, param.y - r, r * 2, r * 2, ...qtArc(arc));
+    }
+    p.drawPolyline(outline.between.map(screen));
+    p.drawPolyline(outline.edges.map(screen));
+  };
 
-  const catchable = vp.scale(radii.catchable);
   p.setPen(color);
   p.setBrush(null);
-  p.drawEllipse(param.x - catchable, param.y - catchable, catchable * 2, catchable * 2);
+  drawOutline(area.catchableLength);
 
-  if (radii.stretched) {
+  if (area.stretched) {
     p.setPen({ color: darker(color, 200), width: 0, dot: true });
-    for (const radius of radii.stretched) {
-      const r = vp.scale(radius);
-      p.drawEllipse(param.x - r, param.y - r, r * 2, r * 2);
-    }
+    drawOutline(area.stretched.maxLength);
+    drawOutline(area.stretched.minLength);
   }
 }
 
