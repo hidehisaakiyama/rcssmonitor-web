@@ -5,7 +5,7 @@
 import type { Frame } from '../core/frame';
 import type { LiveState } from '../io/live/client';
 import { CAMERA_LABELS, CAMERA_MODES, type CameraMode } from '../view/render3d/cameras';
-import { ICONS, type IconName } from './icons';
+import { iconSvg, type IconName, type Scheme } from './icons';
 import { CTRL_LABEL } from './shortcuts';
 
 export interface ToolbarActions {
@@ -54,8 +54,12 @@ export function cycleLabel(frame: Frame): string {
 export class Toolbar {
   readonly element: HTMLElement;
   private readonly buttons = new Map<string, HTMLButtonElement>();
+  /** Each button's icon (the play button's when not playing). */
+  private readonly icons = new Map<string, IconName>();
   /** Whether the play button shows the stop icon. */
   private showsStop = false;
+  /** The color scheme the icons are drawn for (color-scheme.ts). */
+  private scheme: Scheme = 'light';
   private readonly slider: HTMLInputElement;
   private readonly frameLabel: HTMLSpanElement;
   private readonly cycleInput: HTMLInputElement;
@@ -203,7 +207,7 @@ export class Toolbar {
       // playing, and a new icon between the press and the release of the
       // mouse button takes the click away (the press was on the old one).
       this.showsStop = s.playing;
-      play.innerHTML = s.playing ? ICONS.stop : ICONS.play;
+      play.innerHTML = iconSvg(s.playing ? 'stop' : 'play', this.scheme);
     }
     this.buttons.get('loop')?.setAttribute('aria-pressed', String(s.loop));
     this.buttons.get('live')?.setAttribute('aria-pressed', String(s.live));
@@ -220,6 +224,20 @@ export class Toolbar {
     this.speedLabel.textContent = has ? `${s.interval} ms` : '';
   }
 
+  /** Draws the icons for a color scheme, only when it changes (as the play button's icon). */
+  setScheme(scheme: Scheme): void {
+    if (scheme === this.scheme) {
+      return;
+    }
+    this.scheme = scheme;
+    for (const [id, b] of this.buttons) {
+      const icon = id === 'play' && this.showsStop ? 'stop' : this.icons.get(id);
+      if (icon) {
+        b.innerHTML = iconSvg(icon, scheme);
+      }
+    }
+  }
+
   private button(
     id: string,
     icon: IconName,
@@ -232,7 +250,8 @@ export class Toolbar {
     b.className = 'tool-button';
     b.title = title;
     b.setAttribute('aria-label', title);
-    b.innerHTML = ICONS[icon];
+    b.innerHTML = iconSvg(icon, this.scheme);
+    this.icons.set(id, icon);
     // Keep the keyboard focus where it was, so that Space and the arrow
     // keys keep controlling the player after a click.
     b.addEventListener('mousedown', (e) => e.preventDefault());

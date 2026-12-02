@@ -4,37 +4,35 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>rcssmonitor-web</title>
+    <link rel="icon" type="image/svg+xml" href="./src/ui/favicon.svg?inline" />
     <style>
+      /*
+       * The colors of the light and the dark color schemes, light-dark(light, dark):
+       * the system's ("light dark"), or the one chosen in View > UI Color Scheme
+       * (data-theme, src/ui/color-scheme.ts). color-scheme also gives the
+       * browser's own parts (inputs, scroll bars) the same scheme.
+       */
       :root {
-        --bg: #ffffff;
-        --fg: #1d1d1f;
-        --muted: #6e6e73;
-        --bar: #f2f2f4;
-        --border: #d2d2d7;
-        --button: #ffffff;
-        --button-hover: #e4e4e8;
-        --pressed: #cfe3ff;
-        --accent: #0a66d8;
-        --error: #c62828;
-        --error-bg: #fde3e3;
-        --ok: #2e7d32;
+        color-scheme: light dark;
+        --bg: light-dark(#ffffff, #161618);
+        --fg: light-dark(#1d1d1f, #e6e6e6);
+        --muted: light-dark(#6e6e73, #9a9aa0);
+        --bar: light-dark(#f2f2f4, #222225);
+        --border: light-dark(#d2d2d7, #3a3a3e);
+        --button: light-dark(#ffffff, #2c2c30);
+        --button-hover: light-dark(#e4e4e8, #3a3a3f);
+        --pressed: light-dark(#cfe3ff, #23406b);
+        --accent: light-dark(#0a66d8, #5ea2ff);
+        --error: light-dark(#c62828, #ff6b6b);
+        --error-bg: light-dark(#fde3e3, #5a2224);
+        --ok: light-dark(#2e7d32, #66bb6a);
         --field: #1fa01f;
       }
-      @media (prefers-color-scheme: dark) {
-        :root {
-          --bg: #161618;
-          --fg: #e6e6e6;
-          --muted: #9a9aa0;
-          --bar: #222225;
-          --border: #3a3a3e;
-          --button: #2c2c30;
-          --button-hover: #3a3a3f;
-          --pressed: #23406b;
-          --accent: #5ea2ff;
-          --error: #ff6b6b;
-          --error-bg: #5a2224;
-          --ok: #66bb6a;
-        }
+      :root[data-theme='light'] {
+        color-scheme: light;
+      }
+      :root[data-theme='dark'] {
+        color-scheme: dark;
       }
       html,
       body {

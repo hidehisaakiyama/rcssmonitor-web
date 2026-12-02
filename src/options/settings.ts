@@ -7,6 +7,7 @@
 // rcssmonitor's command line. Values given in the URL apply to the session;
 // they are saved only if changed afterwards, so a shared link does not change
 // the settings of whoever opens it.
+import { UI_COLOR_SCHEMES, type UiColorScheme } from '../ui/color-scheme';
 import {
   DEFAULT_FONTS,
   DEFAULT_PALETTE,
@@ -60,6 +61,8 @@ export interface AppSettings {
   /** Fixed size of the field in CSS pixels; 0 fits the window. */
   canvasWidth: number;
   canvasHeight: number;
+  /** The color scheme of the menus, the tool bar and the dialogs (color-scheme.ts). */
+  uiColorScheme: UiColorScheme;
   /** The 3D view instead of the 2D one (not in rcssmonitor). */
   view3d: boolean;
   /** The camera of the 3D view. */
@@ -112,6 +115,7 @@ export const DEFAULT_APP_SETTINGS: Readonly<AppSettings> = Object.freeze({
   autoLoop: false,
   canvasWidth: 0,
   canvasHeight: 0,
+  uiColorScheme: 'system',
   view3d: false,
   camera3d: 'broadcast',
   closeupDistance3d: DEFAULT_CLOSEUP.distance,
@@ -347,6 +351,7 @@ export const SETTINGS: readonly Entry[] = [
   appBool('auto_loop_mode', 'autoLoop'),
   appNumber('canvas_width', 'canvasWidth', { min: 0, max: 3000, integer: true }),
   appNumber('canvas_height', 'canvasHeight', { min: 0, max: 3000, integer: true }),
+  appChoice('ui_color_scheme', 'uiColorScheme', UI_COLOR_SCHEMES),
   // Not in rcssmonitor.
   appBool('view_3d', 'view3d'),
   appChoice('camera_3d', 'camera3d', CAMERA_MODES),

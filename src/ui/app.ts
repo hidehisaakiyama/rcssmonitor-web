@@ -33,6 +33,13 @@ import {
 } from '../view/render3d/cameras';
 import type { Render3D } from '../view/render3d/render3d';
 import { ViewState, ZOOM_RATIO } from '../view/view-state';
+import {
+  ColorScheme,
+  UI_COLOR_SCHEME_LABELS,
+  UI_COLOR_SCHEME_TIPS,
+  UI_COLOR_SCHEMES,
+  type UiColorScheme,
+} from './color-scheme';
 import { ContextMenu, type MenuItem } from './context-menu';
 import { ConfigDialog } from './dialogs/config-dialog';
 import { showConnectDialog } from './dialogs/connect-dialog';
@@ -73,6 +80,8 @@ export class App {
   private readonly toolbar: Toolbar;
   private readonly fileInput: HTMLInputElement;
   private readonly menu = new ContextMenu();
+  /** The color scheme of the page (View > UI Color Scheme). */
+  private readonly colorScheme = new ColorScheme();
   private connection: ConnectionSettings = loadConnection();
   private dialogOpen = false;
   /** A log is being read or parsed. */
@@ -132,6 +141,9 @@ export class App {
       seek: (i) => p.goToIndex(i),
       goToCycle: (c) => p.goToCycle(c),
     });
+    // The tool bar's icons have the colors of the scheme shown.
+    this.toolbar.setScheme(this.colorScheme.scheme);
+    this.colorScheme.onChange = (scheme) => this.toolbar.setScheme(scheme);
 
     this.fileInput = document.createElement('input');
     Object.assign(this.fileInput, {
@@ -246,6 +258,7 @@ export class App {
   /** Shows the bars, sizes the field and sets up the player from `settings`. */
   private applyAppSettings(): void {
     const s = this.settings;
+    this.colorScheme.set(s.uiColorScheme);
     this.menubar.element.hidden = !s.showMenuBar;
     this.toolbar.element.hidden = !s.showToolBar;
     this.status.element.hidden = !s.showStatusBar;
@@ -389,6 +402,13 @@ export class App {
         );
       });
     }
+  }
+
+  /** Chooses the color scheme of the page (View > UI Color Scheme), saved at once as rcssmonitor does. */
+  setColorScheme(scheme: UiColorScheme): void {
+    this.settings.uiColorScheme = scheme;
+    this.colorScheme.set(scheme);
+    this.saveSettings();
   }
 
   /** Saves the settings shortly after the last change. */
@@ -620,6 +640,18 @@ export class App {
         shortcut: 'F11',
         checked: document.fullscreenElement !== null,
         action: () => this.toggleFullScreen(),
+      },
+      {
+        kind: 'submenu',
+        id: 'view-color-scheme',
+        label: 'UI Color Scheme',
+        items: UI_COLOR_SCHEMES.map((scheme) => ({
+          id: `view-color-scheme-${scheme}`,
+          label: UI_COLOR_SCHEME_LABELS[scheme],
+          title: UI_COLOR_SCHEME_TIPS[scheme],
+          checked: s.uiColorScheme === scheme,
+          action: () => this.setColorScheme(scheme),
+        })),
       },
       {
         id: 'view-preference',
