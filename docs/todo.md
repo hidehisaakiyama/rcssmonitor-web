@@ -65,7 +65,7 @@ rcssmonitor (Qt 版) が 20.0.0 に向けて足した機能と、3D 表示を We
 rcssmonitor の総合の計画の F1〜F6 のうち、Web 版に入れるかどうか。2026-11-25 にユーザが決めた (総合の計画 U21)。
 
 - [x] W1 アイコン: rcssmonitor の新しいアイコン (SVG の統一したデザイン、明るい配色用と暗い配色用) に合わせる。アプリのアイコン (RoboCup のロゴ) をページのアイコン (favicon) にも使う。規模は中。rcssmonitor では未着手 (入れる)。Web 版は自前の 16×16 の SVG (`currentColor`) を持つ (`src/ui/icons.ts`)。favicon はない (総合の計画 F2、[アイコンの計画](https://github.com/rcsoccersim/rcssmonitor/blob/develop/docs/plan/2026-11-22-01_icon-redesign.md))。→ 計画書 U3、§E で行う。2026-12-02 に片付けた (計画書 E.7)。favicon は、RoboCup のロゴを使わず、モニタの枠にピッチを描いた絵にした (計画書 U33)。
-- [ ] W2 ログの一覧 (File > Browse Game Logs): GitHub のリポジトリ (Git Trees API)、archive.robocup.info (h5ai)、ページのリンク (Apache、nginx)。ソースの追加と削除、絞り込み (チーム、相手、結果、日付)、一覧のキャッシュ。規模は大。rcssmonitor では未着手 (入れる)。Web 版は URL からの読み込み (GitHub のページ、Git LFS) をすでに持つ。ブラウザでは CORS が要る: GitHub の API と raw は読める。archive.robocup.info は、h5ai の応答もログのファイルも `Access-Control-Allow-Origin: *` を返すことを 2026-12-02 に確かめた。Apache や nginx は、サーバが CORS を許さなければ読めない (だめなら中継か、案内だけ)。キャッシュは localStorage か IndexedDB (総合の計画 F5、[リモートのログの計画](https://github.com/rcsoccersim/rcssmonitor/blob/develop/docs/plan/2026-11-22-02_remote-logs.md))。→ 計画書 U3、§6.1 (単独の計画書) で行う。
+- [ ] W2 ログの一覧 (File > Browse Game Logs): GitHub のリポジトリ (Git Trees API)、archive.robocup.info (h5ai)、ページのリンク (Apache、nginx)。ソースの追加と削除、絞り込み (チーム、相手、結果、日付)、一覧のキャッシュ。規模は大。rcssmonitor では未着手 (入れる)。Web 版は URL からの読み込み (GitHub のページ、Git LFS) をすでに持つ。ブラウザでは CORS が要る: GitHub の API と raw は読める。archive.robocup.info は、h5ai の応答もログのファイルも `Access-Control-Allow-Origin: *` を返すことを 2026-12-02 に確かめた。Apache や nginx は、サーバが CORS を許さなければ読めない (だめなら中継か、案内だけ)。キャッシュは localStorage か IndexedDB (総合の計画 F5、[リモートのログの計画](https://github.com/rcsoccersim/rcssmonitor/blob/develop/docs/plan/2026-11-22-02_remote-logs.md))。→ 計画書 U3、§6.1 (単独の計画書) で行う。2026-12-03 に、単独の計画書 [`2026-12-03-00_log-browser.md`](plan/2026-12-03-00_log-browser.md) を作った。出どころは 3 種類すべて、キャッシュは localStorage にした (D2、D3)。
 - [x] W3 配色を選ぶ (システム、ライト、ダーク)。規模は小。rcssmonitor では未決: Web 版は OS の配色に従う (`prefers-color-scheme`)。手で選べるようにするか (総合の計画 F1)。→ 2026-12-02 に入れると決めた (計画書 U4、§E)。2026-12-02 に片付けた (計画書 E.7)。
 
 ### 4.2 rcssmonitor だけにある機能
@@ -75,6 +75,7 @@ Web 版に入れるかは未決。
 - [ ] W7 宙を飛ぶボール (`--ball-flight-3d`): ログのキックの初速、次に触るまでの時間と距離、パスの線の上の相手などから、ボールを仮想的に宙に飛ばし、バウンドさせる (既定はオフ)。規模は中。rcssmonitor では未決 (検討中) (3D の計画 §0.2、rcssmonitor の [`docs/3d-view.md`](https://github.com/rcsoccersim/rcssmonitor/blob/develop/docs/3d-view.md))。→ 2026-12-02 に入れると決めた (計画書 U5、§6.2)。
 - [ ] W8 遅れたライブ表示 (Live Delay): ライブを数秒遅らせて描く。遅らせれば、ライブでもボールを宙に飛ばせる。規模は中。rcssmonitor では未決 (W7 とあわせて検討中) (3D の計画 §0.2、§5.10、rcssmonitor の README)。→ 2026-12-02 に入れると決めた (計画書 U5、§6.2)。
 - [ ] W9 人型パック (glTF、VRM、FBX、BVH。human のパック)。規模は大。rcssmonitor では未決: ブラウザでのファイルの読み込みと置き場所を決める (3D の計画 §0.2、§5.9、rcssmonitor の [`docs/FIGURE_PACKS.md`](https://github.com/rcsoccersim/rcssmonitor/blob/develop/docs/FIGURE_PACKS.md))。→ 2026-12-02 に、W29 の後で決めることにした (計画書 U6)。決めること: パックの置き場所 (開くたびに渡す、File System Access API、OPFS や IndexedDB に写す、URL から読む) と、ローダ (FBX、BVH、VRM)。
+- [ ] URL から開く機能のうち、rcssmonitor 20 だけにあるもの: コピーの保存 (File > Save a Copy of Game Log)、最近の URL の一覧 (最大 10)、URL のドロップ、ダウンロードしたログのキャッシュ (消すボタンつき)、Open Game Log from URL のショートカット (Ctrl+Shift+O)。rcssmonitor がリモートのログの計画の段階 1 (D3〜D5) で入れたもの。Web 版は最後に開いた URL だけを覚える (保存しない)。W の番号はない。2026-12-03 に、ログの一覧 (W2) の計画には入れないと決めた (計画書 [`2026-12-03-00_log-browser.md`](plan/2026-12-03-00_log-browser.md) D5)。
 
 ### 4.3 3D 表示の改善
 
@@ -127,3 +128,7 @@ rcssmonitor の 3D の計画で決めたこと。詳しくは 3D の計画 §0.2
 - rcssmonitor 20.0.0 の機能のうち、次の 2 つ。2026-11-25 にユーザが決めた (rcssmonitor の総合の計画 U21。§4 を参照)。同じときに入れないと決めた W5 (審判の笛) は、将来また検討するので §3 に書いた。
   - W4 デスクトップから起動する (デスクトップエントリ)。Web 版にはない (総合の計画 F3)。
   - W6 画像と動画の出力 (総合の計画 F6)。
+- ログの一覧 (W2) のうち、次のもの。2026-12-03 に決めた (計画書 [`2026-12-03-00_log-browser.md`](plan/2026-12-03-00_log-browser.md) §8)。
+  - GitHub のトークンによる認証 (1 時間の上限を 60 回から 5000 回に上げられるが、トークンの保存が要る) と、非公開のリポジトリ。rcssmonitor も対象外。
+  - ダウンロードしながらの再生、rcl (コマンドのログ) のダウンロード、出どころをまたいだ検索。rcssmonitor も対象外。
+  - CORS を許さないサーバを読むための中継。読めない理由を出すだけにする (D2)。

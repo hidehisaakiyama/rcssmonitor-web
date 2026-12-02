@@ -22,7 +22,7 @@
 | §D | 3D の操作とフォーカス点 (§D。W14、W15。U8、U29〜U31) | D.7 (2026-12-02) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/13 |
 | §E | アイコンと配色 (§E。W1、W3。U3、U4、U32、U33) | E.7 (2026-12-02) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/14 |
 | §F | ライブの時計 (§F。W24。U14) | F.7 (2026-12-02) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/15 |
-| — | 単独の計画: ログの一覧 (§6.1。W2。U3) | — | (計画書を作るときに作る) |
+| — | 単独の計画: ログの一覧 (§6.1。W2。U3。RMW-02、[`2026-12-03-00_log-browser.md`](2026-12-03-00_log-browser.md)) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/25 |
 | — | 単独の計画: 宙を飛ぶボールと遅延ライブ (§6.2。W7、W8。U5) | — | (計画書を作るときに作る) |
 | — | 単独の計画: 人型の動き (§6.3。W29。U17) | — | (計画書を作るときに作る) |
 | — | プレリリース 20.0.0-beta.5 (§5.3。U1、U18) | 5.3.1 (2026-12-02) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/16 |
@@ -1103,6 +1103,7 @@ W24。
 
 ### 6.1 ログの一覧 (W2)
 
+- **単独の計画書:** [`2026-12-03-00_log-browser.md`](2026-12-03-00_log-browser.md) (計画 ID RMW-02、計画 Issue https://github.com/hidehisaakiyama/rcssmonitor-web/issues/25)。2026-12-03 に作った。下の範囲と課題は、計画の作成の前に書いたもの。決めたことは、その計画書にある。
 - **範囲:** rcssmonitor の File > Browse Game Logs と同じもの。
   - 出どころ: GitHub のリポジトリ (Git Trees API)、archive.robocup.info (h5ai)、Apache / nginx のページのリンク。
   - 出どころの追加と削除。
@@ -1310,3 +1311,10 @@ W24。
 - ユーザが Firefox の E2E テストを動かした (すべて通った)。
 - ユーザが、ほかの負荷の高い処理を止めて (VS Code のコンパイルなどは動いていた)、Chrome (GPU) で擬似サーバのライブの 3D を見直した。デスクトップは落ちず、動きに違和感はなかった。`docs/todo.md` §2 の GPU の項目に書き足した。
 - この後: コミットして push し、CI を確かめる。§F で総合の計画の章 (§A〜§F) は終わる。
+
+### 2026-12-03: §6.1 の計画書
+
+- §6.1 ログの一覧 (W2) の単独の計画書 [`2026-12-03-00_log-browser.md`](2026-12-03-00_log-browser.md) を作り、確定した。
+- 計画 ID は RMW-02。計画 Issue https://github.com/hidehisaakiyama/rcssmonitor-web/issues/25 を、この計画の計画 Issue https://github.com/hidehisaakiyama/rcssmonitor-web/issues/9 のサブ Issue にした。「Phase と Issue」の §6.1 の行に書いた。
+- ユーザが決めたこと (その計画書の D2〜D5): 出どころは 3 種類すべて、一覧のキャッシュは localStorage、Phase は 3 つ。rcssmonitor が URL から開く機能に足したもの (コピーの保存、最近の URL、URL のドロップ、ログのキャッシュ、Ctrl+Shift+O) は入れない。
+- この後: その計画書のブランチ (`docs/log-browser-plan`) を PR で develop に取り込む。その後、ユーザの確認を受けて、その計画の Phase 1 に着手する。
