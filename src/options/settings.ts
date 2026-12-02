@@ -391,6 +391,7 @@ export const SETTINGS: readonly Entry[] = [
   viewBool('show_player_type', 'showPlayerType'),
   viewBool('show_view_area', 'showViewArea'),
   viewBool('show_focus_point', 'showFocusPoint'),
+  viewBool('show_all_focus_points', 'showAllFocusPoints'),
   viewBool('show_illegal_defense', 'showIllegalDefense'),
   viewBool('show_catch_area', 'showCatchArea'),
   viewBool('show_tackle_area', 'showTackleArea'),

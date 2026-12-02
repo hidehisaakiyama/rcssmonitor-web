@@ -27,6 +27,7 @@ import {
   type Material,
   type Mesh,
   type Object3D,
+  type SkinnedMesh,
 } from 'three';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
@@ -34,6 +35,7 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { MAX_PLAYER } from '../../../core/constants';
 import { DEG2RAD } from '../../../core/geometry';
 import type { FigureInput, Figures, FigureState, FigureTime } from './figures';
+import { boneBox } from './head-center';
 import { gaitAt, poseOf, speedOf, type LimbPose } from './pose';
 import mannequinUrl from './models/Mannequin.glb?url';
 
@@ -123,6 +125,8 @@ function playAt(action: AnimationAction | undefined, seconds: number): void {
 export class GltfFigures implements Figures {
   readonly group = new Group();
   private figures: Figure[] = [];
+  /** The center of the head in the head bone's space (head-center.ts), or null. */
+  private headCenterInBone: Vector3 | null = null;
   private scale = 1;
   private ready = false;
   private failed = '';
@@ -266,6 +270,62 @@ export class GltfFigures implements Figures {
     return this.failed;
   }
 
+  /**
+   * Where the center of a drawn figure's head is (world X, Y, Z), as its
+   * head bone is turned now; null where the player is not drawn as a figure.
+   */
+  headCenter(index: number): { x: number; y: number; z: number } | null {
+    const f = this.figures[index];
+    const head = f?.bones.head;
+    if (!f?.root.visible || !head || !this.headCenterInBone) {
+      return null;
+    }
+    // The head is turned over the clips after the matrices were updated.
+    head.updateWorldMatrix(true, false);
+    const at = this.headCenterInBone.clone().applyMatrix4(head.matrixWorld);
+    return { x: at.x, y: at.y, z: at.z };
+  }
+
+  /**
+   * The center of the head in the head bone's space, from the skinned
+   * meshes in their bind pose: of the box around the vertices the head bone
+   * moves in all of them (the model's body and its joints are two).
+   */
+  private findHeadCenter(scene: Object3D): Vector3 | null {
+    const box = new Box3();
+    scene.traverse((o) => {
+      const mesh = o as SkinnedMesh;
+      if (!mesh.isSkinnedMesh) {
+        return;
+      }
+      const bone = mesh.skeleton.bones.findIndex((b) => b.name === this.rig.bones.head);
+      const inverse = mesh.skeleton.boneInverses[bone];
+      const g = mesh.geometry;
+      const position = g.getAttribute('position');
+      const index = g.getAttribute('skinIndex');
+      const weight = g.getAttribute('skinWeight');
+      if (bone < 0 || !inverse || !position || !index || !weight) {
+        return;
+      }
+      // Through the accessors: the model's attributes may be quantized.
+      const n = position.count;
+      const p = new Float32Array(n * 3);
+      const si = new Float32Array(n * 4);
+      const sw = new Float32Array(n * 4);
+      for (let i = 0; i < n; ++i) {
+        for (let k = 0; k < 3; ++k) {
+          p[i * 3 + k] = position.getComponent(i, k);
+        }
+        for (let k = 0; k < 4; ++k) {
+          si[i * 4 + k] = index.getComponent(i, k);
+          sw[i * 4 + k] = weight.getComponent(i, k);
+        }
+      }
+      boneBox(p, si, sw, bone, inverse.clone().multiply(mesh.bindMatrix), box);
+    });
+    return box.isEmpty() ? null : box.getCenter(new Vector3());
+  }
+
   dispose(): void {
     for (const f of this.figures) {
       f.mixer.stopAllAction();
@@ -288,6 +348,8 @@ export class GltfFigures implements Figures {
       this.failed = 'the model lacks the idle, walk or run animation';
       return;
     }
+    gltf.scene.updateMatrixWorld(true);
+    this.headCenterInBone = this.findHeadCenter(gltf.scene);
     for (let i = 0; i < 2 * MAX_PLAYER; ++i) {
       const root = clone(gltf.scene);
       root.scale.setScalar(this.scale);

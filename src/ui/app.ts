@@ -32,7 +32,7 @@ import {
   type Viewpoint,
 } from '../view/render3d/cameras';
 import type { Render3D } from '../view/render3d/render3d';
-import { ViewState } from '../view/view-state';
+import { ViewState, ZOOM_RATIO } from '../view/view-state';
 import { ContextMenu, type MenuItem } from './context-menu';
 import { ConfigDialog } from './dialogs/config-dialog';
 import { showConnectDialog } from './dialogs/connect-dialog';
@@ -336,7 +336,7 @@ export class App {
         this.settingsChanged();
         this.updateToolbar();
       };
-      // The wheel over a close-up camera: kept as the setting of the 3D tab.
+      // Z or X with a close-up camera: kept as the setting of the Camera tab.
       r.onCloseupDistanceChange = (distance) => {
         this.settings.closeupDistance3d = distance;
         this.settingsChanged();
@@ -450,6 +450,19 @@ export class App {
     }
     // Ctrl+I in 2D only says it is for 3D, rather than leave it to the browser (Firefox's page info).
     this.viewFrom(next ? nextViewpoint(this.viewpointShown) : 'side');
+    return true;
+  }
+
+  /**
+   * Z, X and Ctrl+Z in 3D: the camera nearer or farther by ZOOM_RATIO, as
+   * rcssmonitor 20 (docs/plan/2026-12-02-00_desktop-port.md §D, W14); in 2D
+   * they zoom the field (handleViewKey).
+   */
+  private keyZoom(out: boolean): boolean {
+    if (!this.is3d) {
+      return false;
+    }
+    void this.render3d?.then((r) => r.zoom(out ? ZOOM_RATIO : 1 / ZOOM_RATIO));
     return true;
   }
 
@@ -906,6 +919,7 @@ export class App {
       toggle3d: () => void this.toggle3d(),
       nextCamera: () => this.nextCamera(),
       viewpoint: (next: boolean) => this.keyViewpoint(next),
+      zoom: (out: boolean) => this.keyZoom(out),
       toggleMenuBar: () => this.toggleBar('showMenuBar'),
       playerTypes: () => this.playerTypes.panel.toggle(),
       preference: () => this.config.panel.toggle(),
@@ -932,10 +946,12 @@ export class App {
     }
   }
 
-  /** The wheel steps frames: down is forward (MainWindow::wheelEvent). */
+  /**
+   * The wheel steps frames: down is forward (MainWindow::wheelEvent); in 3D
+   * too, as rcssmonitor 20 (Z, X and the middle button zoom the camera).
+   */
   private wheel(e: WheelEvent): void {
-    // In 3D, the wheel zooms the camera.
-    if (!this.store || this.is3d) {
+    if (!this.store) {
       return;
     }
     e.preventDefault();

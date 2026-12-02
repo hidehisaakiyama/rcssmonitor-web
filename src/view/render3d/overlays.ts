@@ -1,9 +1,12 @@
 // The overlays of the players and the ball in the 3D view, on the ground,
 // as the 2D view draws them: the players' body and face directions within
 // the kickable area (always, as PlayerPainter drawDir), and those of the
-// Show tab's options (overlay-math.ts): the focus point and the kick acceleration area of the selected player,
-// the goalies' catch areas, the tackle areas, the pointto lines, the
-// offside lines and the ball's path. The stamina bars are in render3d.ts.
+// Show tab's options (overlay-math.ts): the focus point (with its spot, the
+// lines of the same noise and the line from the head) and the kick
+// acceleration area of the selected player, the other players' focus points
+// (show_all_focus_points), the goalies' catch areas, the tackle areas, the
+// pointto lines, the offside lines and the ball's path. The stamina bars are
+// in render3d.ts.
 //
 // All the lines are one LineSegments (one draw call), the dotted ones
 // another, and the ball's path points a Points, written every frame into
@@ -17,12 +20,16 @@
 import {
   BufferAttribute,
   BufferGeometry,
+  CircleGeometry,
   Color,
   DynamicDrawUsage,
   Group,
+  InstancedMesh,
   LineBasicMaterial,
   LineDashedMaterial,
   LineSegments,
+  MeshBasicMaterial,
+  Object3D,
   Points,
   PointsMaterial,
 } from 'three';
@@ -34,7 +41,10 @@ import {
   ballPath,
   catchArea,
   catchOutline,
+  FOCUS_LOOK,
+  focusNoiseLines,
   focusPointOf,
+  focusTicks,
   kickAccel,
   offsideLines,
   tackleChances,
@@ -51,6 +61,17 @@ const CIRCLE = 48;
 const MIN_STEP = 0.01;
 /** Half the size of the pointto cross (m). */
 const CROSS = 0.4;
+/** The focus point's spot: above the ground and the players' circles, under the lines. */
+const SPOT_HEIGHT = 0.03;
+/** The center of a player's head as render3d.ts draws a cylinder's (HEAD_HEIGHT there). */
+const DEFAULT_HEAD_HEIGHT = 1.65;
+
+/** A point in the world: X and Z as the field's x and y, Y up. */
+export interface Eye {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
 
 /** A text at a field point, for the HUD. */
 export interface OverlayLabel {
@@ -65,13 +86,18 @@ export interface OverlayState {
   /** The players with their body's direction drawn, and with their face's. */
   readonly bodyLines: number;
   readonly neckLines: number;
+  /** The focus points' reticles; of the selected player's, the lines of the same noise and the discs of the spot. */
   readonly focusPoints: number;
+  readonly focusNoiseLines: number;
+  readonly focusSpots: number;
   readonly catchAreas: number;
   readonly tackleAreas: number;
   readonly kickAccelAreas: number;
   readonly pointtos: number;
   readonly offsideLines: number;
   readonly ballPath: number;
+  /** Where the selected player's line to its focus point starts (null: not drawn). */
+  readonly focusEye: Eye | null;
   readonly labels: readonly string[];
 }
 
@@ -161,6 +187,12 @@ class Segments {
     this.colors.push(c.r, c.g, c.b, opacity, c.r, c.g, c.b, opacity);
   }
 
+  /** A line from a point in the world (X, Y up, Z) down to one on the ground. */
+  lineDown(a: Eye, b: Vec2, c: Color, opacity = 1): void {
+    this.positions.push(a.x, a.y, a.z, b.x, HEIGHT, b.y);
+    this.colors.push(c.r, c.g, c.b, opacity, c.r, c.g, c.b, opacity);
+  }
+
   /** An arc around `center` from `start` degrees clockwise on the 2D screen by `span`. */
   arc(center: Vec2, radius: number, c: Color, start = 0, span = 360, opacity = 1): void {
     const n = Math.max(4, Math.ceil((CIRCLE * span) / 360));
@@ -236,25 +268,44 @@ export class Overlays {
     ['color', 3],
   ]);
   private readonly dots = new Points(this.dotVertices.geometry, this.materials.points);
+  /** The focus point's soft spot: discs of the focus color, each as faint. */
+  private readonly spotMaterial = new MeshBasicMaterial({
+    transparent: true,
+    opacity: FOCUS_LOOK.spotOpacity,
+    depthWrite: false,
+  });
+  private readonly spots = new InstancedMesh(
+    new CircleGeometry(1, 40).rotateX(-Math.PI / 2),
+    this.spotMaterial,
+    FOCUS_LOOK.spotRadii.length,
+  );
+  private readonly spotObject = new Object3D();
+  private eye: Eye | null = null;
   private readonly color = new Color();
   private labelList: OverlayLabel[] = [];
   private state: OverlayState = {
     bodyLines: 0,
     neckLines: 0,
     focusPoints: 0,
+    focusNoiseLines: 0,
+    focusSpots: 0,
     catchAreas: 0,
     tackleAreas: 0,
     kickAccelAreas: 0,
     pointtos: 0,
     offsideLines: 0,
     ballPath: 0,
+    focusEye: null,
     labels: [],
   };
 
   constructor() {
     this.dots.frustumCulled = false;
     this.dots.renderOrder = 2;
-    this.group.add(this.solid.object, this.dotted.object, this.dots);
+    this.spots.frustumCulled = false;
+    this.spots.renderOrder = 1;
+    this.spots.count = 0;
+    this.group.add(this.solid.object, this.dotted.object, this.dots, this.spots);
   }
 
   /** The texts to write, at field points. */
@@ -272,7 +323,9 @@ export class Overlays {
    * directions; `ballSeen` whether it sees the ball; `knownGoalie` how
    * likely it knows that a player is a goalie (0-1; rcssserver tells it only
    * with the number), which draws the catch areas that clear, as rcssmonitor
-   * (docs/plan/2026-12-02-00_desktop-port.md §A, W19).
+   * (docs/plan/2026-12-02-00_desktop-port.md §A, W19). `eye` is where the
+   * center of a player's head is drawn, where the line to its focus point
+   * starts (§D, U30, U31): over the player, or a figure's turned head.
    */
   update(
     frame: Frame | null,
@@ -282,14 +335,18 @@ export class Overlays {
     facing: (p: PlayerState) => boolean,
     ballSeen: boolean,
     knownGoalie: (p: PlayerState) => number = () => 1,
+    eye: (p: PlayerState) => Eye = (p) => ({ x: p.x, y: DEFAULT_HEAD_HEIGHT, z: p.y }),
   ): void {
     this.solid.clear();
+    this.eye = null;
     this.dotted.clear();
     this.labelList = [];
     const counts = {
       bodyLines: 0,
       neckLines: 0,
       focusPoints: 0,
+      focusNoiseLines: 0,
+      focusSpots: 0,
       catchAreas: 0,
       tackleAreas: 0,
       kickAccelAreas: 0,
@@ -319,12 +376,13 @@ export class Overlays {
           this.solid.line(p, point(p, reach, p.body + p.neck), c);
           ++counts.neckLines;
         }
-        const fp = o.showFocusPoint && selected ? focusPointOf(p) : null;
+        // The selected player's focus point, or with the option all players'.
+        const fp =
+          o.showFocusPoint && (selected || o.showAllFocusPoints) && p.viewWidth > 0
+            ? focusPointOf(p)
+            : null;
         if (fp) {
-          c.set(colors.focusPoint);
-          this.solid.line(p, fp, c);
-          this.solid.arc(fp, o.focusPointSize, c);
-          ++counts.focusPoints;
+          this.focusPoint(p, fp, type, selected, view, eye(p), counts);
         }
         const goalie = isGoalie(p) ? knownGoalie(p) : 0;
         if (o.showCatchArea && goalie > 0) {
@@ -387,16 +445,78 @@ export class Overlays {
       dots.length / 3,
     );
     this.dots.visible = dots.length > 0;
-    this.state = { ...counts, labels: this.labelList.map((l) => l.text) };
+    this.spots.count = counts.focusSpots;
+    this.spots.instanceMatrix.needsUpdate = true;
+    this.state = { ...counts, focusEye: this.eye, labels: this.labelList.map((l) => l.text) };
   }
 
   dispose(): void {
     this.solid.dispose();
     this.dotted.dispose();
     this.dotVertices.dispose();
+    this.spots.geometry.dispose();
     for (const m of Object.values(this.materials)) {
       m.dispose();
     }
+  }
+
+  /**
+   * A focus point (FOCUS_LOOK of overlay-math.ts, as rcssmonitor's
+   * overlay_builder.cpp): the selected player's with the soft spot, the
+   * lines of the same noise, the line from the eyes (the center of the head
+   * drawn: docs/plan/2026-12-02-00_desktop-port.md U30, U31) and the reticle;
+   * another player's a smaller reticle in its team color.
+   */
+  private focusPoint(
+    p: PlayerState,
+    fp: Vec2,
+    type: PlayerType,
+    selected: boolean,
+    view: ViewState,
+    eye: Eye,
+    counts: { focusPoints: number; focusNoiseLines: number; focusSpots: number },
+  ): void {
+    const c = this.color;
+    const size = view.options.focusPointSize;
+    const direction = Math.atan2(fp.y - p.y, fp.x - p.x) / DEG2RAD;
+    const reticle = (radius: number) => {
+      this.solid.arc(fp, radius, c);
+      const ends = focusTicks(fp, radius, direction);
+      for (let i = 0; i + 1 < ends.length; i += 2) {
+        const a = ends[i];
+        const b = ends[i + 1];
+        if (a && b) {
+          this.solid.line(a, b, c);
+        }
+      }
+    };
+    ++counts.focusPoints;
+    if (!selected) {
+      c.set(p.side === Side.Left ? view.colors.leftTeam : view.colors.rightTeam);
+      reticle(size * FOCUS_LOOK.otherScale);
+      return;
+    }
+    c.set(view.colors.focusPoint);
+    // The soft spot: discs on the ground, darker to the center where they overlap.
+    this.spotMaterial.color.copy(c);
+    for (const k of FOCUS_LOOK.spotRadii) {
+      this.spotObject.position.set(fp.x, SPOT_HEIGHT, fp.y);
+      this.spotObject.scale.set(size * k, 1, size * k);
+      this.spotObject.updateMatrix();
+      this.spots.setMatrixAt(counts.focusSpots++, this.spotObject.matrix);
+    }
+    // The lines of the same noise, fainter outward.
+    focusNoiseLines(type, p).forEach((lines, i) => {
+      const opacity = FOCUS_LOOK.noiseOpacity[Math.min(i, FOCUS_LOOK.noiseOpacity.length - 1)] ?? 0;
+      for (const line of lines) {
+        this.solid.polyline(line, c, opacity);
+        ++counts.focusNoiseLines;
+      }
+    });
+    // The line of sight, from the eyes down to the focus point, and the reticle.
+    this.solid.lineDown(eye, fp, c);
+    this.eye = eye;
+    reticle(size);
   }
 
   /**

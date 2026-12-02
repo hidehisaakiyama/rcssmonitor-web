@@ -13,11 +13,12 @@
 // - Between two frames, positions and directions are interpolated
 //   (interpolate.ts).
 // - Cameras (cameras.ts): free (orbit with the mouse: left drag turns,
-//   Shift / Ctrl + left drag pans, the wheel zooms), broadcast, top, behind
+//   Shift / Ctrl + left drag pans, middle drag zooms), broadcast, top, behind
 //   either goal, and the selected player's (player-camera.ts: at the eyes or
 //   over the shoulder, in the styles to compare). Dragging in the broadcast
 //   or goal camera turns it into the free camera. The right button is left
-//   for the referee menu.
+//   for the referee menu, and the wheel steps the frames, as in 2D; Z, X and
+//   Ctrl+Z zoom each camera (zoom(); rcssmonitor 20).
 // - The player camera may draw only what the player perceives (sight.ts):
 //   the others fade to gray when their team is not known, lose their number
 //   and direction marks, or are not drawn.
@@ -103,16 +104,18 @@ import {
   broadcastPose,
   CAMERA_FOV,
   CLOSEUP_PLAYER_HEIGHT,
-  CLOSEUP_RANGE,
   closeupPose,
   closeupTimeConstant,
   DEFAULT_CLOSEUP,
   distance,
+  dollyPose,
   goalPose,
   isCloseup,
   smoothToward,
   topHalfSize,
+  topView,
   viewpointPose,
+  zoomCamera,
   type CameraMode,
   type CameraPose,
   type CloseupOptions,
@@ -277,6 +280,10 @@ export interface Render3DState {
     readonly target: World;
     /** Vertical, in degrees. */
     readonly fov: number;
+    /** The zoom of the following and the top cameras (zoom()). */
+    readonly zoom: number;
+    /** The top camera's view: its center (world X, Z) and half its height (m). */
+    readonly top: { readonly x: number; readonly z: number; readonly halfHeight: number };
   };
   /** The overlays drawn: how many of each, and their texts. */
   readonly overlays: OverlayState;
@@ -369,7 +376,7 @@ export class Render3D implements FieldRenderer {
   onInvalidate: (() => void) | null = null;
   /** Called when the camera mode changes by itself (a drag makes it free). */
   onCameraModeChange: ((mode: CameraMode) => void) | null = null;
-  /** Called when the wheel changes the close-up cameras' distance. */
+  /** Called when Z, X or Ctrl+Z (zoom()) change the close-up cameras' distance. */
   onCloseupDistanceChange: ((distance: number) => void) | null = null;
 
   /** Made again when the smooth edges change (setAntialias). */
@@ -384,9 +391,9 @@ export class Render3D implements FieldRenderer {
   private readonly perspective = new PerspectiveCamera(CAMERA_FOV, 1, 0.1, 2000);
   private readonly ortho = new OrthographicCamera(-1, 1, 1, -1, 1, 1000);
   private controls: OrbitControls | null = null;
-  /** The element the mouse is listened to on, for the close-up cameras' wheel. */
+  /** The element the mouse is listened to on, whose wheel is kept from the controls. */
   private controlled: HTMLElement | null = null;
-  private readonly wheelListener = (e: WheelEvent) => this.closeupWheel(e);
+  private readonly wheelListener = (e: WheelEvent) => this.blockWheel(e);
   private readonly disposables: { dispose(): void }[] = [];
   private width = 1;
   private height = 1;
@@ -396,6 +403,8 @@ export class Render3D implements FieldRenderer {
   private closeup: CloseupOptions = DEFAULT_CLOSEUP;
   private cameraPosition: World = { x: 0, y: 60, z: 100 };
   private cameraTarget: World = { x: 0, y: 0, z: 0 };
+  /** The zoom of the following and the top cameras (zoom()): 1 with each new camera. */
+  private zoomFactor = 1;
   private settled = true;
   private snap = true;
   /** The free camera starts where the whole pitch fits, once the size is known. */
@@ -482,6 +491,8 @@ export class Render3D implements FieldRenderer {
   private readonly blobs: InstancedMesh;
   /** The players drawn, by instance of the bodies and heads, for playerAt(). */
   private drawnPlayers: PlayerState[] = [];
+  /** How high the center of each player's head is drawn (m), by player index. */
+  private readonly headHeights: number[] = [];
   private counts = {
     players: 0,
     cylinders: 0,
@@ -758,7 +769,7 @@ export class Render3D implements FieldRenderer {
   /** Listens to the mouse on the element that holds the canvas (the HUD covers it). */
   attach(element: HTMLElement): void {
     this.detach();
-    // Before the controls': with a close-up camera, the wheel is its distance.
+    // Before the controls': the wheel steps the frames, not zooms (blockWheel).
     element.addEventListener('wheel', this.wheelListener, { passive: false });
     this.controlled = element;
     const c = new OrbitControls(this.perspective, element);
@@ -836,6 +847,14 @@ export class Render3D implements FieldRenderer {
       this.ballPerceived,
       // rcssserver tells that a player is a goalie only with its number.
       (p) => (this.perceptions ? (this.perceptions[index(p)]?.unum ?? 0) : 1),
+      // The line to the focus point from the center of the head drawn (§D,
+      // U30, U31): a figure's turned head, or the sphere over the cylinder.
+      (p) =>
+        this.figures?.headCenter(index(p)) ?? {
+          x: p.x,
+          y: this.headHeights[index(p)] ?? HEAD_HEIGHT,
+          z: p.y,
+        },
     );
     this.updateCamera(frame, view, dt, store, sp);
     // Where the camera is: the realistic grass's stripes look by it, and a
@@ -966,6 +985,8 @@ export class Render3D implements FieldRenderer {
       this.cameraTarget = fit.target;
     }
     this.mode = mode;
+    // Another camera: its own distance again (zoom()).
+    this.zoomFactor = 1;
     this.applyShadows();
     this.snap = true;
     this.settled = mode === 'free' || mode === 'top';
@@ -1166,25 +1187,44 @@ export class Render3D implements FieldRenderer {
   }
 
   /**
-   * The wheel over a close-up camera: about 1.1 times as far (or near) a
-   * notch, within the distance's range. Other cameras leave the wheel to the
-   * controls, which make them free.
+   * The wheel steps the frames over the 3D view too (app.ts), as rcssmonitor
+   * 20: it is kept from the controls, which would zoom with it. The middle
+   * button still zooms them (docs/plan/2026-12-02-00_desktop-port.md §D, U29).
    */
-  private closeupWheel(e: WheelEvent): void {
-    if (!isCloseup(this.mode)) {
-      return;
-    }
+  private blockWheel(e: WheelEvent): void {
     e.preventDefault();
-    const lines = e.deltaMode === WheelEvent.DOM_DELTA_LINE;
-    const pixels =
-      e.deltaMode === WheelEvent.DOM_DELTA_PAGE ? e.deltaY * 400 : e.deltaY * (lines ? 33 : 1);
-    if (pixels === 0) {
-      return;
+    e.stopImmediatePropagation();
+  }
+
+  /**
+   * Z, X and Ctrl+Z over the 3D view (rcssmonitor CameraController::zoom):
+   * `factor` times as far (below 1 nearer). The free camera toward what it
+   * looks at; the close-up cameras their distance (the setting); the others
+   * (the broadcast, the goal and the top cameras, and the player camera
+   * without a player) by a zoom that goes back to 1 with another camera.
+   */
+  zoom(factor: number): void {
+    if (this.mode === 'free') {
+      this.cameraPosition = dollyPose(
+        { position: this.cameraPosition, target: this.cameraTarget },
+        factor,
+      ).position;
+      this.applyPerspective();
+      this.updateControls();
+    } else {
+      const z = zoomCamera(
+        this.mode,
+        { zoom: this.zoomFactor, closeupDistance: this.closeup.distance },
+        factor,
+      );
+      this.zoomFactor = z.zoom;
+      if (z.closeupDistance !== this.closeup.distance) {
+        this.setCloseup({ ...this.closeup, distance: z.closeupDistance });
+        this.onCloseupDistanceChange?.(z.closeupDistance);
+      }
     }
-    const { min, max } = CLOSEUP_RANGE.distance;
-    const d = Math.min(max, Math.max(min, this.closeup.distance * Math.exp(pixels * 0.001)));
-    this.setCloseup({ ...this.closeup, distance: d });
-    this.onCloseupDistanceChange?.(d);
+    this.settled = false;
+    this.onInvalidate?.();
   }
 
   /** The styles of the selected player's camera and what it draws; it starts again at once. */
@@ -1305,6 +1345,8 @@ export class Render3D implements FieldRenderer {
         position: this.cameraPosition,
         target: this.cameraTarget,
         fov: this.mode === 'top' ? 0 : this.perspective.fov,
+        zoom: this.zoomFactor,
+        top: { x: this.ortho.position.x, z: this.ortho.position.z, halfHeight: this.ortho.top },
       },
       rendering: {
         antialias: this.antialias,
@@ -1342,8 +1384,6 @@ export class Render3D implements FieldRenderer {
       return;
     }
     c.enabled = this.mode !== 'top' && this.mode !== 'player';
-    // The close-up cameras take the wheel for their distance (closeupWheel).
-    c.enableZoom = !isCloseup(this.mode);
     if (this.mode === 'free') {
       c.target.set(this.cameraTarget.x, this.cameraTarget.y, this.cameraTarget.z);
       c.update();
@@ -1370,6 +1410,9 @@ export class Render3D implements FieldRenderer {
     store: GameStore | null,
     sp: ServerParam,
   ): void {
+    if (this.mode === 'top') {
+      this.applyTop(frame);
+    }
     if (this.mode === 'free' || this.mode === 'top') {
       // The free camera starts from where the last camera was.
       if (this.mode === 'free' && this.snap) {
@@ -1436,7 +1479,30 @@ export class Render3D implements FieldRenderer {
     }
   }
 
+  /**
+   * The top camera's view: the whole pitch, or zoomed (zoom()) around the
+   * ball within the drawn ground.
+   */
+  private applyTop(frame: Frame | null): void {
+    const v = topView(this.width / this.height, this.zoomFactor, frame?.ball ?? { x: 0, y: 0 });
+    Object.assign(this.ortho, {
+      left: -v.halfWidth,
+      right: v.halfWidth,
+      top: v.halfHeight,
+      bottom: -v.halfHeight,
+    });
+    this.ortho.position.set(v.x, 300, v.z);
+    this.ortho.lookAt(v.x, 0, v.z);
+    this.ortho.updateProjectionMatrix();
+  }
+
+  /** Where a following camera goes, at the distance of the zoom (zoom(); the close-ups their own). */
   private pose(frame: Frame | null, view: ViewState, aspect: number): CameraPose {
+    const pose = this.followPose(frame, view, aspect);
+    return this.zoomFactor !== 1 && !isCloseup(this.mode) ? dollyPose(pose, this.zoomFactor) : pose;
+  }
+
+  private followPose(frame: Frame | null, view: ViewState, aspect: number): CameraPose {
     const ball = frame?.ball ?? { x: 0, y: 0 };
     switch (this.mode) {
       case 'goal-left':
@@ -1762,6 +1828,7 @@ export class Render3D implements FieldRenderer {
       o.scale.setScalar(s);
       o.updateMatrix();
       this.pickHeads.setMatrixAt(n, o.matrix);
+      this.headHeights[i] = HEAD_HEIGHT * s;
       if (!asFigure) {
         this.heads.setMatrixAt(cylinders, o.matrix);
         this.heads.setColorAt(cylinders, color);

@@ -167,6 +167,11 @@ export interface WindowKeyActions {
    * false for I in 2D, where it fits the field instead (handleViewKey).
    */
   viewpoint(next: boolean): boolean;
+  /**
+   * Z (in), X and Ctrl+Z (out) over the 3D view: its camera; false in 2D,
+   * where they zoom the field instead (handleViewKey).
+   */
+  zoom(out: boolean): boolean;
   toggleMenuBar(): void;
   playerTypes(): void;
   preference(): void;
@@ -186,6 +191,11 @@ export function handleWindowKey(actions: WindowKeyActions, e: KeyboardEvent): bo
   }
   if (e.shiftKey) {
     return false;
+  }
+  // Z, X, Ctrl+Z: the 3D camera, as rcssmonitor 20 (MainWindow::zoomIn, zoomOut).
+  const k = e.key.toLowerCase();
+  if (!e.altKey && ((k === 'z' && !ctrl) || (k === 'x' && !ctrl) || (k === 'z' && ctrl))) {
+    return actions.zoom(k === 'x' || ctrl);
   }
   if (e.key === 'F11' && !ctrl && !e.altKey) {
     actions.fullScreen();
@@ -296,8 +306,8 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { group: 'Window', keys: [key('F11'), { key: 'Enter', alt: true }], action: 'Full screen' },
   { group: 'Window', keys: [key('d')], action: 'Switch between the 2D and 3D views' },
   { group: 'Window', keys: [key('e')], action: 'The next camera of the 3D view' },
-  { group: 'View', keys: [key('z')], action: 'Zoom in' },
-  { group: 'View', keys: [key('x'), ctrl('z')], action: 'Zoom out' },
+  { group: 'View', keys: [key('z')], action: 'Zoom in (in 3D, the camera nearer)' },
+  { group: 'View', keys: [key('x'), ctrl('z')], action: 'Zoom out (in 3D, the camera farther)' },
   {
     group: 'View',
     keys: [key('i')],
