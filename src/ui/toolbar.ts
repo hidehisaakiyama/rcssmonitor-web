@@ -4,6 +4,7 @@
 // and Kick Off from the Monitor and Referee menus.
 import type { Frame } from '../core/frame';
 import type { LiveState } from '../io/live/client';
+import { LIVE_DELAY_SECONDS } from '../playback/live-delay';
 import { CAMERA_LABELS, CAMERA_MODES, type CameraMode } from '../view/render3d/cameras';
 import { iconSvg, type IconName, type Scheme } from './icons';
 import { CTRL_LABEL } from './shortcuts';
@@ -14,6 +15,8 @@ export interface ToolbarActions {
   disconnect(): void;
   kickOff(): void;
   live(): void;
+  /** Live Delay on or off (the seconds in the settings). */
+  toggleLiveDelay(): void;
   togglePlay(): void;
   stepBackward(): void;
   stepForward(): void;
@@ -39,12 +42,23 @@ export interface ToolbarState {
   readonly interval: number;
   readonly loop: boolean;
   readonly live: boolean;
+  /** The setting Live Delay, and its seconds. */
+  readonly liveDelay: boolean;
+  readonly liveDelaySeconds: number;
+  /** Live, drawn the seconds behind the newest frame. */
+  readonly delayedLive: boolean;
   readonly connection: LiveState;
   readonly view3d: boolean;
   readonly camera: CameraMode;
 }
 
 const CTRL = CTRL_LABEL;
+
+/** The Live Delay button's tooltip (rcssmonitor's), e.g. "Live delay (3.0 s)". */
+export const liveDelayTitle = (seconds: number) => `Live delay (${seconds.toFixed(1)} s)`;
+
+/** The speed field while live and delayed, e.g. "LIVE -3.0 s". */
+export const liveDelayLabel = (seconds: number) => `LIVE -${seconds.toFixed(1)} s`;
 
 /** "1746" or "1746.3" when stopped time advances. */
 export function cycleLabel(frame: Frame): string {
@@ -97,6 +111,10 @@ export class Toolbar {
     g = group();
     g.append(
       this.button('live', 'live', `Live mode (${CTRL}L)`, () => actions.live()),
+      // Set at any time, used when live (docs/plan/2026-12-03-01_ball-flight-live-delay.md 4.2).
+      this.button('live-delay', 'liveDelay', liveDelayTitle(LIVE_DELAY_SECONDS.default), () =>
+        actions.toggleLiveDelay(),
+      ),
       this.button('play', 'play', 'Play / stop (Space)', () => actions.togglePlay()),
       this.button('step-backward', 'stepBackward', 'One step backward (←)', () =>
         actions.stepBackward(),
@@ -164,7 +182,8 @@ export class Toolbar {
 
     this.speedLabel = el('span', 'speed-label') as HTMLSpanElement;
     this.speedLabel.id = 'speed-label';
-    this.speedLabel.title = 'Time per frame while playing';
+    this.speedLabel.title =
+      'Time per frame while playing; live, how far behind the newest frame when delayed';
 
     const sliderGroup = el('div', 'toolbar-group toolbar-slider');
     sliderGroup.append(this.slider, this.frameLabel);
@@ -180,6 +199,7 @@ export class Toolbar {
       switch (name) {
         case 'open':
         case 'view-3d':
+        case 'live-delay':
           break;
         case 'connect':
           b.disabled = s.connection !== 'idle';
@@ -211,6 +231,15 @@ export class Toolbar {
     }
     this.buttons.get('loop')?.setAttribute('aria-pressed', String(s.loop));
     this.buttons.get('live')?.setAttribute('aria-pressed', String(s.live));
+    const delay = this.buttons.get('live-delay');
+    if (delay) {
+      delay.setAttribute('aria-pressed', String(s.liveDelay));
+      const title = liveDelayTitle(s.liveDelaySeconds);
+      if (delay.title !== title) {
+        delay.title = title;
+        delay.setAttribute('aria-label', title);
+      }
+    }
     this.buttons.get('view-3d')?.setAttribute('aria-pressed', String(s.view3d));
     this.cameraSelect.hidden = !s.view3d;
     const viewpoints = this.buttons.get('viewpoints');
@@ -221,7 +250,12 @@ export class Toolbar {
 
     this.frameLabel.textContent =
       has && s.frame ? `${cycleLabel(s.frame)} (${s.index + 1} / ${s.frameCount})` : '';
-    this.speedLabel.textContent = has ? `${s.interval} ms` : '';
+    // Delayed live: how far behind the newest frame (rcssmonitor's interval label).
+    this.speedLabel.textContent = !has
+      ? ''
+      : s.delayedLive
+        ? liveDelayLabel(s.liveDelaySeconds)
+        : `${s.interval} ms`;
   }
 
   /** Draws the icons for a color scheme, only when it changes (as the play button's icon). */

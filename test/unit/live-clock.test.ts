@@ -3,7 +3,8 @@
 // test_interpolate (positionOfLive, liveClock), with the Web version's one
 // cycle behind the newest frame.
 import { describe, expect, it } from 'vitest';
-import { LIVE_DELAY, LiveClock, liveTime, positionAt } from '../../src/view/render3d/interpolate';
+import { LIVE_DELAY, liveTime } from '../../src/playback/live-delay';
+import { LiveClock, positionAt } from '../../src/view/render3d/interpolate';
 
 describe('the live time', () => {
   it('is one cycle behind the newest frame, toward it', () => {

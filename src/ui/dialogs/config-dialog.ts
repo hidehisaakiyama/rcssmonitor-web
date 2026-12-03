@@ -25,6 +25,7 @@ import {
   resetView3d,
   type AppSettings,
 } from '../../options/settings';
+import { LIVE_DELAY_SECONDS, liveDelaySeconds } from '../../playback/live-delay';
 import { DEFAULT_FONTS, DEFAULT_PALETTE, type Fonts, type Palette } from '../../view/palette';
 import { BALL_AIDS } from '../../view/render3d/ball-aids';
 import { CLOSEUP_RANGE } from '../../view/render3d/cameras';
@@ -48,6 +49,8 @@ export interface ConfigHost {
   applyCanvasSize(): void;
   /** Applies the settings of the 3D, Players & Ball and Camera tabs (compass3d, playerCamera..., ...). */
   applyView3d(): void;
+  /** Applies app.liveDelay and app.liveDelaySeconds (the Show tab's Live group). */
+  applyLiveDelay(): void;
 }
 
 const SHOW: [BooleanOption, string][] = [
@@ -531,8 +534,48 @@ export class ConfigDialog {
           ),
         ),
       ),
+      this.liveGroup(),
     );
     return page;
+  }
+
+  /**
+   * The delayed live view (Live Delay), after Ball Info as in rcssmonitor's
+   * Show tab: on or off, and the seconds behind the newest frame
+   * (docs/plan/2026-12-03-01_ball-flight-live-delay.md 4.2, W8).
+   */
+  private liveGroup(): HTMLElement {
+    const app = this.host.app;
+    const delay = this.checkbox(
+      'config-live-delay',
+      'Delay',
+      () => app.liveDelay,
+      (on) => {
+        app.liveDelay = on;
+        this.host.applyLiveDelay();
+      },
+    );
+    delay.title = LIVE_DELAY_TOOLTIP;
+    const { min, max, step } = LIVE_DELAY_SECONDS;
+    const seconds = this.number(
+      'config-live-delay-seconds',
+      () => app.liveDelaySeconds,
+      (s) => {
+        app.liveDelaySeconds = liveDelaySeconds(s, app.liveDelaySeconds);
+        // To the step: 3.3 is 3.5.
+        seconds.value = String(app.liveDelaySeconds);
+        this.host.applyLiveDelay();
+      },
+      { min, max, step },
+      true,
+    );
+    const details =
+      `${LIVE_DELAY_SECONDS_TOOLTIP} Range: ${min}–${max} s, in steps of ${step} s; ` +
+      'a value outside it is brought to the nearest end.';
+    seconds.title = details;
+    const label = this.label('Seconds (s):', details);
+    label.htmlFor = seconds.id;
+    return this.titledGroup('Live', '', this.row(delay, label, seconds));
   }
 
   // ---- Canvas
@@ -1019,6 +1062,15 @@ export class ConfigDialog {
             },
           ),
           this.check3d(
+            'config-ball-flight-3d',
+            'Flight',
+            BALL_FLIGHT_TOOLTIP,
+            () => app.ballFlight3d,
+            (on) => {
+              app.ballFlight3d = on;
+            },
+          ),
+          this.check3d(
             'config-ball-ring-3d',
             'Ring',
             BALL_RING_TOOLTIP,
@@ -1489,6 +1541,23 @@ const BALL_SIZE_2D_TOOLTIP =
 const BALL_PATTERN_TOOLTIP =
   'The ball with the twelve dark pentagons of a football, rolling along its path ' +
   '(at most a little under half a turn a cycle, so that a fast ball does not seem to turn back).';
+// rcssmonitor's (config_dialog.cpp, the Show tab's Live group).
+const LIVE_DELAY_TOOLTIP =
+  'Draw a live game some seconds behind its newest frame, in 2D and 3D, so that the 3D view ' +
+  "knows the touches ahead, as in log replay. The referee's operations reach the server at " +
+  'once, while the view shows the game some seconds ago. Also in the tool bar and the ' +
+  'Monitor menu (Live Delay).';
+const LIVE_DELAY_SECONDS_TOOLTIP =
+  'How far behind the newest frame. Up to the time the ball takes from the top speed to an ' +
+  "almost stop, so that a kick's end is known before it is drawn.";
+// rcssmonitor's (docs/plan/2026-12-03-01_ball-flight-live-delay.md 4.3).
+const BALL_FLIGHT_TOOLTIP =
+  "In log replay, the ball flies in the air, virtually: today's server has no height. A kick " +
+  'is lofted when the log gives a reason (a long ball, a corner or a goal kick, a cross, ' +
+  'opponents near its way that did not touch it), low enough for the next player to touch it ' +
+  'and under the crossbar into a goal, then it bounces. A guess from the log. In a live game ' +
+  'only with the live delay (the Show tab): a kick whose next touch has not come when it is ' +
+  'drawn stays on the ground.';
 const STANDS_TOOLTIP =
   'Stands of one tier along both touch lines and behind both goals, the corners open. The fans ' +
   "in the team colors toward their team's end, behind a goal mostly the team that keeps it. A " +
@@ -1532,6 +1601,7 @@ function defaultPlayersBall3d(): string {
   return [
     `Model ${choiceLabel(PLAYER_MODELS_3D, d.playerModel3d)}`,
     `Ball Pattern ${onOff(d.ballPattern3d)}`,
+    `Flight ${onOff(d.ballFlight3d)}`,
     `Size ${size}`,
     `Ring ${onOff(d.ballRing3d)} (${d.ballRingRadius3d} m)`,
     `Trail ${onOff(d.ballTrail3d)} (${d.ballTrailCycles3d} cycles)`,

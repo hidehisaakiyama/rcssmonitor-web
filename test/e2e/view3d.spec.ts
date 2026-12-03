@@ -72,6 +72,9 @@ interface Renderer {
     ballTurn: number[];
     ballRing: { visible: boolean; radius: number; width: number };
     ballTrail: number;
+    ballTrailTop: number;
+    ballFlight: { on: boolean; active: boolean; lofted: number; grounded: number };
+    shadowOpacity: number;
     cylinders: number;
     figures: {
       model: string;
@@ -552,7 +555,7 @@ test('shows a live game one cycle behind, to move smoothly', async ({ page }) =>
   });
   try {
     const port = await server.listen();
-    await openApp(page, `?connect=1&host=127.0.0.1&port=${port}`);
+    await openApp(page, `?connect=1&host=127.0.0.1&port=${port}&ball_flight_3d=on`);
     await expect(page.locator('#connection-status')).toContainText('Connected');
     await page.keyboard.press('d');
     await wait3d(page);
@@ -569,6 +572,9 @@ test('shows a live game one cycle behind, to move smoothly', async ({ page }) =>
         { intervals: [50] },
       )
       .toBe(true);
+    // The ball does not fly in a live game as it comes, the next touches not
+    // known yet (docs/plan/2026-12-03-01_ball-flight-live-delay.md 4.1, S14).
+    expect((await scene(page))?.ballFlight).toMatchObject({ on: true, active: false });
     // The time drawn goes on by a clock (docs/plan/2026-12-02-00_desktop-port.md
     // §F): never back, between the frame before the newest and the newest
     // (two before, just after a frame came).
@@ -597,6 +603,227 @@ test('shows a live game one cycle behind, to move smoothly', async ({ page }) =>
       expect(time).toBeGreaterThanOrEqual(count - 3);
       expect(time).toBeLessThanOrEqual(count - 1);
     });
+  } finally {
+    await server.close();
+  }
+});
+
+test('shows a delayed live game in 3D the seconds behind, with the 2D view', async ({ page }) => {
+  // docs/plan/2026-12-03-01_ball-flight-live-delay.md 4.2, S8, S9: the
+  // clock's target the delay behind the newest frame. 1 s: 10 frames, a
+  // frame every 100 ms (the server's step).
+  const server = await ReplayServer.fromFile(fixture('json-sample.rcg.gz'), {
+    host: '127.0.0.1',
+    interval: 100,
+    loop: true,
+  });
+  try {
+    const port = await server.listen();
+    await openApp(page, `?connect=1&host=127.0.0.1&port=${port}&live_delay=1&view_3d=on`);
+    await wait3d(page);
+    type Live = { index: number; count: number; drawn: number; time: number };
+    // Read at a screen frame, after the app has drawn it: the frames counted
+    // are those the drawing saw (none come in between), however long the
+    // screen takes to the next.
+    const live = () =>
+      page.evaluate(
+        () =>
+          new Promise<Live>((resolve) => {
+            requestAnimationFrame(() => {
+              const hook = window.rcssmonitorWeb as {
+                app: { liveClock: { time: number } };
+                playback: { index: number; frameCount: number };
+                field: { renderer: { inspect?(): { frameIndex: number } | null } };
+              };
+              resolve({
+                index: hook.playback.index,
+                count: hook.playback.frameCount,
+                drawn: hook.field.renderer.inspect?.()?.frameIndex ?? -1,
+                time: hook.app.liveClock.time,
+              });
+            });
+          }),
+      );
+    // On the first frame while waiting for the frames of the delay, also
+    // when they stop coming for a while (the clock does not run on).
+    await expect.poll(async () => (await live()).count, { intervals: [20] }).toBeGreaterThan(2);
+    server.pause();
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 400)));
+    const waiting = await live();
+    expect(waiting.count).toBeLessThanOrEqual(10);
+    expect([waiting.index, waiting.drawn]).toEqual([0, 0]);
+    server.resume();
+
+    // The 3D view the delay behind the newest, with the 2D one (within a frame).
+    await expect
+      .poll(
+        async () => {
+          const l = await live();
+          return l.count > 20 && l.drawn >= l.count - 13 && l.drawn <= l.count - 10;
+        },
+        { intervals: [50] },
+      )
+      .toBe(true);
+    const times: Live[] = [];
+    for (let k = 0; k < 20; ++k) {
+      times.push(await live());
+    }
+    // Behind the newest by the delay (10 frames) less the time since the
+    // newest came, and at most 2 frames more (LiveClock.SNAP). The frames
+    // come every step, but late now and then on a busy machine: the clock
+    // then goes on toward the newest (8.4-9.9 frames behind on a quiet
+    // machine, 7.5-10.3 with 16 tests at once).
+    times.forEach((l, k) => {
+      expect(l.time).toBeGreaterThanOrEqual(times[k - 1]?.time ?? 0); // never back
+      expect(l.time).toBeGreaterThanOrEqual(l.count - 1 - 12);
+      expect(l.time).toBeLessThanOrEqual(l.count - 1 - 6);
+      expect(Math.abs(l.drawn - l.index)).toBeLessThanOrEqual(2);
+    });
+
+    // The frames stop for 1.5 s and come again: the view goes on to the
+    // newest and stands there; then the 3D view does not jump back by the
+    // delay to draw the same frames again, but stands with the 2D one
+    // until the delay is behind the newest again (D8; rcssmonitor jumps back).
+    const recording = page.evaluate(
+      () =>
+        new Promise<[number, number, number][]>((resolve) => {
+          const hook = window.rcssmonitorWeb as {
+            app: { liveClock: { time: number } };
+            playback: { index: number; frameCount: number };
+          };
+          const out: [number, number, number][] = [];
+          const start = performance.now();
+          const frame = (now: number) => {
+            out.push([hook.app.liveClock.time, hook.playback.index, hook.playback.frameCount]);
+            if (now - start < 4500) {
+              requestAnimationFrame(frame);
+            } else {
+              resolve(out);
+            }
+          };
+          requestAnimationFrame(frame);
+        }),
+    );
+    server.pause();
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 1500)));
+    server.resume();
+    const rows = await recording;
+    let reached = false;
+    rows.forEach(([time, index, count], k) => {
+      expect(time, `${k}`).toBeGreaterThanOrEqual(rows[k - 1]?.[0] ?? 0); // never back
+      expect(Math.abs(time - index), `${k}`).toBeLessThan(2.5); // with the 2D view
+      reached ||= index === count - 1;
+    });
+    expect(reached).toBe(true); // on to the newest while the frames stopped
+    const [, index = 0, count = 0] = rows.at(-1) ?? [];
+    // The delay behind again (less a late frame's time, as above).
+    expect(count - 1 - index).toBeGreaterThanOrEqual(6);
+  } finally {
+    await server.close();
+  }
+});
+
+test('flies the ball in the delayed live view where the next touch came before it is drawn', async ({
+  page,
+}) => {
+  // docs/plan/2026-12-03-01_ball-flight-live-delay.md 4.3, S3, S14. The
+  // sample's long balls: from 98 to 111, and on from 111 to 130 (1.78 m up
+  // at 116 in log replay).
+  test.slow();
+  const r = 0.085;
+  type Row = { index: number; y: number; active: boolean; grounded: number };
+  const watch = async (seconds: number, interval: number) => {
+    const server = await ReplayServer.fromFile(fixture('json-sample.rcg.gz'), {
+      host: '127.0.0.1',
+      interval,
+    });
+    const port = await server.listen();
+    // The 3D view opens first, then connects: it draws the frames from the
+    // first, however long it takes to open.
+    await openApp(
+      page,
+      `?host=127.0.0.1&port=${port}&live_delay=${seconds}&ball_flight_3d=on&view_3d=on`,
+    );
+    await wait3d(page);
+    // The 3D view at every screen frame, until it has drawn the long balls.
+    const recording = page.evaluate(
+      () =>
+        new Promise<Row[]>((resolve) => {
+          const hook = window.rcssmonitorWeb as {
+            field: {
+              renderer: {
+                inspect?(): {
+                  frameIndex: number;
+                  ball: { y: number };
+                  ballFlight: { active: boolean; grounded: number };
+                } | null;
+              };
+            };
+          };
+          const out: Row[] = [];
+          const start = performance.now();
+          const frame = (now: number) => {
+            const s = hook.field.renderer.inspect?.();
+            if (s) {
+              out.push({
+                index: s.frameIndex,
+                y: s.ball.y,
+                active: s.ballFlight.active,
+                grounded: s.ballFlight.grounded,
+              });
+            }
+            if ((s?.frameIndex ?? 0) < 135 && now - start < 15_000) {
+              requestAnimationFrame(frame);
+            } else {
+              resolve(out);
+            }
+          };
+          requestAnimationFrame(frame);
+        }),
+    );
+    await page.locator('#connect-button').click();
+    await page.locator('#connect-dialog-ok').click();
+    const rows = await recording;
+    return { server, rows };
+  };
+  // Out of live mode, the frame of the peak as the flight has it now: what
+  // the live view drew there, or would have drawn, whichever frames it drew.
+  const peak = async () => {
+    await page.keyboard.press('ArrowLeft');
+    await page.evaluate('window.rcssmonitorWeb.showFrame(116)');
+    await expect.poll(async () => (await scene(page))?.frameIndex).toBe(116);
+    const s = await scene(page);
+    expect(s?.ballFlight.active).toBe(true);
+    return s;
+  };
+
+  // 3 s (30 frames): the long balls have ended before they are drawn: in
+  // the air, whichever frames the screen draws.
+  let { server, rows } = await watch(3, 20);
+  try {
+    expect(rows.some((q) => q.active)).toBe(true);
+    expect((await peak())?.ball.y).toBeGreaterThan(1 + r);
+  } finally {
+    await server.close();
+  }
+
+  // 1 s (10 frames): drawn before their ends are known: on the ground for
+  // good, also looked at again after the live view. Which frames are drawn
+  // depends on the screen's frames: a kick whose few frames before its end
+  // is known are passed over flies (as in rcssmonitor). The long ball from
+  // 111 has 10 of them (its end, at 130, is known when 121 is drawn); the
+  // frames come here every 50 ms (half the server's step), so the screen
+  // draws into them unless it stops for 0.5 s. At most the volley's drop
+  // from 0.38 m and its bounces, not 1.78 m up.
+  ({ server, rows } = await watch(1, 50));
+  try {
+    const drawn = rows.filter((q) => q.index >= 111 && q.index <= 120);
+    expect(drawn.length).toBeGreaterThan(0);
+    expect(Math.max(...drawn.map((q) => q.y))).toBeLessThan(0.5 + r);
+    expect(rows.at(-1)?.grounded ?? 0).toBeGreaterThan(0);
+    const s = await peak();
+    expect(s?.ballFlight.grounded).toBeGreaterThan(0);
+    expect(s?.ball.y).toBeLessThan(0.5 + r);
   } finally {
     await server.close();
   }
@@ -2221,4 +2448,82 @@ test('rings the ball on the ground and draws its trail, as set in the Players & 
   await expect(radius).toHaveValue('0.7');
   await expect(cycles).toHaveValue('5');
   await expect.poll(async () => (await scene(page))?.ballTrail).toBe(6);
+});
+
+test('flies the ball in the air in log replay, as set in the Players & Ball tab', async ({
+  page,
+}) => {
+  // docs/plan/2026-12-03-01_ball-flight-live-delay.md 4.1, W7.
+  await openApp(page, '?view_3d=on&camera_3d=broadcast&ball_flight_3d=on');
+  await wait3d(page);
+  await loadLog(page, 'json-sample.rcg.gz');
+  // A long ball from the ground at frame 98 to a foot at 111, kicked on
+  // from there (a volley, 0.38 m up) to 130, near its top at 116 (1.78 m
+  // with the real ball; the sample has 12 kicks lofted).
+  const r = 0.085;
+  const at = async (index: number) => {
+    await page.evaluate(`window.rcssmonitorWeb.showFrame(${index})`);
+    await expect.poll(async () => (await scene(page))?.frameIndex).toBe(index);
+    return scene(page);
+  };
+  let s = await at(116);
+  expect(s?.ballFlight).toEqual({ on: true, active: true, lofted: 12, grounded: 0 });
+  expect(s?.ball.y).toBeCloseTo(1.78 + r, 1);
+  const top = s?.ball.y ?? 0;
+  // The shadow on the ground under it, fainter the higher; the trail through
+  // the ball's centers in the air.
+  expect([s?.shadow.x, s?.shadow.y, s?.shadow.z]).toEqual([s?.ball.x, 0.03, s?.ball.z]);
+  expect(s?.shadowOpacity).toBeCloseTo(0.45 / (1 + (top - r) / 4), 3);
+  expect(s?.ballTrailTop).toBeGreaterThan(r + 1.5);
+  // On the ground where the first is kicked, in the air at the volley.
+  s = await at(98);
+  expect(s?.ball.y).toBeCloseTo(r, 5);
+  expect(s?.shadowOpacity).toBeCloseTo(0.45, 5);
+  s = await at(111);
+  expect(s?.ball.y).toBeCloseTo(0.38 + r, 1);
+  // The same height however the frame is reached: stepped, or from afar.
+  await at(115);
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(async () => (await scene(page))?.frameIndex).toBe(116);
+  expect((await scene(page))?.ball.y).toBe(top);
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(async () => (await scene(page))?.frameIndex).toBe(116);
+  expect((await scene(page))?.ball.y).toBe(top);
+  await at(10);
+  s = await at(116);
+  expect(s?.ball.y).toBe(top);
+
+  // The Flight check in the Players & Ball tab, after Pattern as in
+  // rcssmonitor: off, the ball on the ground.
+  await page.keyboard.press('Control+v');
+  await page.locator('#config-tab-players-ball').click();
+  const flight = page.locator('#config-ball-flight-3d');
+  await expect(page.locator('label:has(#config-ball-flight-3d)')).toHaveAttribute(
+    'title',
+    /In log replay, the ball flies in the air/,
+  );
+  await expect(flight).toBeChecked();
+  await flight.uncheck();
+  // The setting at once, the ball drawn on the ground at the next drawing
+  // (later in software rendering): wait for what is drawn.
+  await expect
+    .poll(async () => {
+      const q = await scene(page);
+      return q && { on: q.ballFlight.on, active: q.ballFlight.active };
+    })
+    .toEqual({ on: false, active: false });
+  s = await scene(page);
+  expect(s?.ball.y).toBeCloseTo(r, 5);
+  expect(s?.ballTrailTop).toBeCloseTo(r, 5);
+  // On again, and off by the tab's Default.
+  await flight.check();
+  await expect.poll(async () => (await scene(page))?.ball.y).toBe(top);
+  await expect(page.locator('#config-players-ball-default')).toHaveAttribute(
+    'title',
+    /Ball Pattern On, Flight Off, Size/,
+  );
+  await page.locator('#config-players-ball-default').click();
+  await expect(flight).not.toBeChecked();
+  await expect.poll(async () => (await scene(page))?.ball.y).toBeCloseTo(r, 5);
 });
