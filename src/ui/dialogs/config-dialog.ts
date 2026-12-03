@@ -1,10 +1,16 @@
 // The view configuration (rcssmonitor src/config_dialog.cpp) with the same
-// tabs: Show, Canvas, Color and Font, and two tabs for the 3D view (not in
-// rcssmonitor): 3D (the close-up cameras, the compass, the minimap, the boards and
-// the banners, the players) and
-// Player Camera (the selected player's camera and what it draws). Changes
-// apply at once. The controls follow the view while open, e.g. when a key
-// toggles an option.
+// tabs: Show, Canvas, Color and Font, and the three tabs of the 3D view as
+// rcssmonitor 20 has them: 3D (the guides, the rendering, the stadium),
+// Players & Ball (the players' model, the ball's look and the aids to find
+// it) and Camera (the close-up cameras, the selected player's camera and
+// what it draws). Changes apply at once. The controls follow the view while
+// open, e.g. when a key toggles an option.
+//
+// The items of the 3D tabs have their details in tooltips, and a dotted line
+// under the text of every item that has one (rcssmonitor
+// src/tooltip_marker.cpp). Descriptions shows those texts under the items,
+// for touch screens, which cannot point at an item: there it is on from the
+// start (not in rcssmonitor; docs/plan/2026-12-02-00_desktop-port.md U24).
 //
 // Left out: Anti Aliasing (the canvas always smooths) and Draw Info (only in
 // binary v1 logs). The Color tab lists all 35 colors of the settings file;
@@ -14,7 +20,8 @@ import {
   DEFAULT_APP_SETTINGS,
   pixelsToPoints,
   pointsToPixels,
-  resetPlayerCamera,
+  resetCamera3d,
+  resetPlayersAndBall3d,
   resetView3d,
   type AppSettings,
 } from '../../options/settings';
@@ -22,6 +29,7 @@ import { DEFAULT_FONTS, DEFAULT_PALETTE, type Fonts, type Palette } from '../../
 import { BALL_AIDS } from '../../view/render3d/ball-aids';
 import { CLOSEUP_RANGE } from '../../view/render3d/cameras';
 import { DEFAULT_PLAYER_CAMERA } from '../../view/render3d/player-camera';
+import { BALL_SIZE_3D } from '../../view/render3d/scene-math';
 import {
   MAX_FIELD_SCALE,
   MIN_FIELD_SCALE,
@@ -38,7 +46,7 @@ export interface ConfigHost {
   readonly app: AppSettings;
   /** Applies app.canvasWidth / canvasHeight. */
   applyCanvasSize(): void;
-  /** Applies the settings of the 3D and Player Camera tabs (app.playerCamera..., compass3d, ...). */
+  /** Applies the settings of the 3D, Players & Ball and Camera tabs (compass3d, playerCamera..., ...). */
   applyView3d(): void;
 }
 
@@ -52,7 +60,8 @@ const SHOW: [BooleanOption, string][] = [
   ['showOffsideLine', 'Offside Line'],
 ];
 
-const PLAYER_INFO: [BooleanOption, string][] = [
+/** [option, label, tooltip]. */
+const PLAYER_INFO: [BooleanOption, string, string?][] = [
   ['showPlayerNumber', 'Unum'],
   ['showPlayerType', 'Type'],
   ['showCard', 'Card'],
@@ -61,6 +70,12 @@ const PLAYER_INFO: [BooleanOption, string][] = [
   ['showStaminaCapacity', 'Stamina Capacity'],
   ['showViewArea', 'View Area'],
   ['showFocusPoint', 'Focus Point'],
+  [
+    'showAllFocusPoints',
+    'All Focus Points',
+    'With Focus Point, show the focus points of all players, smaller and in their team ' +
+      "colors. The selected player's focus point has the line and the lines of the same noise.",
+  ],
   ['showCatchArea', 'Catch Area'],
   ['showTackleArea', 'Tackle Area'],
   ['showKickAccelArea', 'Kick Accel Area'],
@@ -124,7 +139,12 @@ const FAMILIES = [
 ];
 
 type Refresh = () => void;
-/** A radio choice: [setting value, label, summary, tooltip (by default the summary)]. */
+/**
+ * A radio choice: [setting value, label, summary, tooltip (by default the
+ * summary)], as rcssmonitor's ChoiceText. The summary is no longer shown
+ * below the row (W17); it stays the tooltip of the choices that have no
+ * longer one.
+ */
 type Choice<T extends string> = readonly [T, string, string?, string?];
 
 export class ConfigDialog {
@@ -165,28 +185,30 @@ export class ConfigDialog {
   // ---- layout
 
   private buildTabs(): void {
-    const tabs: [string, HTMLElement][] = [
-      ['Show', this.showTab()],
-      ['Canvas', this.canvasTab()],
-      ['Color', this.colorTab()],
-      ['Font', this.fontTab()],
-      ['3D', this.view3dTab()],
-      ['Player Camera', this.playerCameraTab()],
+    // [the id's end, the name, the page]
+    const tabs: [string, string, HTMLElement][] = [
+      ['show', 'Show', this.showTab()],
+      ['canvas', 'Canvas', this.canvasTab()],
+      ['color', 'Color', this.colorTab()],
+      ['font', 'Font', this.fontTab()],
+      ['3d', '3D', this.view3dTab()],
+      ['players-ball', 'Players & Ball', this.playersBallTab()],
+      ['camera', 'Camera', this.cameraTab()],
     ];
     const bar = el('div', 'tab-bar');
     bar.setAttribute('role', 'tablist');
     const select = (i: number) => {
-      tabs.forEach(([, page], k) => {
+      tabs.forEach(([, , page], k) => {
         page.hidden = k !== i;
         const b = bar.children[k] as HTMLButtonElement;
         b.setAttribute('aria-selected', String(k === i));
         b.tabIndex = k === i ? 0 : -1;
       });
     };
-    tabs.forEach(([name, page], i) => {
+    tabs.forEach(([key, name, page], i) => {
       const b = el('button', 'tab', name);
       b.type = 'button';
-      b.id = `config-tab-${name.toLowerCase().replace(/ /g, '-')}`;
+      b.id = `config-tab-${key}`;
       b.setAttribute('role', 'tab');
       b.setAttribute('aria-controls', `${b.id}-page`);
       b.addEventListener('click', () => select(i));
@@ -204,15 +226,75 @@ export class ConfigDialog {
       page.setAttribute('role', 'tabpanel');
       page.setAttribute('aria-labelledby', b.id);
       bar.append(b);
+      this.addDescriptions(page);
     });
-    this.panel.body.append(bar, ...tabs.map(([, page]) => page));
+    this.panel.body.append(bar, ...tabs.map(([, , page]) => page), this.descriptionsToggle());
     select(0);
   }
 
+  /** A group of items; with a tooltip, on its heading (rcssmonitor: on the group box). */
   private group(title: string, ...content: HTMLElement[]): HTMLElement {
+    return this.titledGroup(title, '', ...content);
+  }
+
+  private titledGroup(title: string, tooltip: string, ...content: HTMLElement[]): HTMLElement {
     const f = el('fieldset', 'config-group');
-    f.append(el('legend', '', title), ...content);
+    const legend = el('legend', '', title);
+    if (tooltip) {
+      legend.title = tooltip;
+    }
+    f.append(legend, ...content);
     return f;
+  }
+
+  // ---- the descriptions
+
+  /**
+   * The tooltips' texts under the items, shown with Descriptions: under a
+   * group's heading, the group's; under a row, those of its labels, check
+   * boxes and radio buttons. Not the number fields' (their labels have the
+   * same) nor the buttons'.
+   */
+  private addDescriptions(page: HTMLElement): void {
+    for (const legend of page.querySelectorAll<HTMLElement>('.config-group > legend[title]')) {
+      legend.after(description([['', legend.title]]));
+    }
+    for (const row of page.querySelectorAll<HTMLElement>('.config-row, .config-checks')) {
+      const items: [string, string][] = [];
+      for (const e of row.querySelectorAll<HTMLElement>(
+        '.config-label[title], .config-check[title]',
+      )) {
+        items.push([(e.textContent ?? '').trim().replace(/:$/, ''), e.title]);
+      }
+      if (items.length > 0) {
+        row.after(description(items));
+      }
+    }
+  }
+
+  /**
+   * Descriptions, below the tabs: on, the tooltips' texts are shown under the
+   * items. On from the start where nothing can point at an item (a touch
+   * screen: CSS hover none). Not saved.
+   */
+  private descriptionsToggle(): HTMLElement {
+    const input = el('input');
+    input.type = 'checkbox';
+    input.id = 'config-descriptions';
+    input.checked = window.matchMedia?.('(hover: none)').matches ?? false;
+    const apply = () => {
+      this.panel.dialog.classList.toggle('show-descriptions', input.checked);
+    };
+    input.addEventListener('change', apply);
+    apply();
+    const wrap = el('label', 'config-check');
+    wrap.title =
+      'Show under the items what their tooltips tell (the text with a dotted line has one). ' +
+      'On from the start on a touch screen, where nothing can point at an item.';
+    wrap.append(input, 'Descriptions');
+    const footer = el('div', 'config-footer');
+    footer.append(wrap);
+    return footer;
   }
 
   private row(...content: (HTMLElement | string)[]): HTMLElement {
@@ -361,17 +443,19 @@ export class ConfigDialog {
   private showTab(): HTMLElement {
     const page = el('div');
     const v = this.view;
-    const checks = (items: [BooleanOption, string][]) => {
+    const checks = (items: [BooleanOption, string, string?][]) => {
       const grid = el('div', 'config-checks');
-      for (const [name, label] of items) {
-        grid.append(
-          this.checkbox(
-            `config-${name}`,
-            label,
-            () => v.options[name],
-            (on) => v.set(name, on),
-          ),
+      for (const [name, label, tooltip] of items) {
+        const check = this.checkbox(
+          `config-${name}`,
+          label,
+          () => v.options[name],
+          (on) => v.set(name, on),
         );
+        if (tooltip) {
+          check.title = tooltip;
+        }
+        grid.append(check);
       }
       return grid;
     };
@@ -401,9 +485,17 @@ export class ConfigDialog {
       ['fix', 'Fix'],
       ['unselect', 'Unselect'],
     ];
+    const playerInfo = checks(PLAYER_INFO);
+    // All Focus Points works with Focus Point only (rcssmonitor).
+    const allFocus = playerInfo.querySelector<HTMLInputElement>('#config-showAllFocusPoints');
+    this.refreshers.push(() => {
+      if (allFocus) {
+        allFocus.disabled = !v.options.showFocusPoint;
+      }
+    });
     page.append(
       this.group('Show', checks(SHOW)),
-      this.group('Player Info', checks(PLAYER_INFO)),
+      this.group('Player Info', playerInfo),
       this.group(
         'Player Selection',
         this.radio(
@@ -482,6 +574,20 @@ export class ConfigDialog {
       this.refresh();
     };
 
+    const ballSize = this.number(
+      'config-ball-size',
+      () => v.options.ballSize,
+      (n) => v.set('ballSize', n),
+      {
+        min: 0,
+        max: 100,
+        step: 0.01,
+      },
+    );
+    ballSize.title = BALL_SIZE_2D_TOOLTIP;
+    const ballLabel = this.label('Ball:', BALL_SIZE_2D_TOOLTIP);
+    ballLabel.htmlFor = ballSize.id;
+
     page.append(
       this.group(
         'Zoom',
@@ -526,17 +632,8 @@ export class ConfigDialog {
       this.group(
         'Object Size',
         this.row(
-          'Ball:',
-          this.number(
-            'config-ball-size',
-            () => v.options.ballSize,
-            (n) => v.set('ballSize', n),
-            {
-              min: 0,
-              max: 100,
-              step: 0.01,
-            },
-          ),
+          ballLabel,
+          ballSize,
           'Player:',
           this.number(
             'config-player-size',
@@ -662,14 +759,11 @@ export class ConfigDialog {
     return page;
   }
 
-  // ---- 3D and Player Camera
+  // ---- 3D, Players & Ball and Camera
   //
-  // Every item has a tooltip with the details; below a row of choices, a line
-  // sums up the chosen one. The numbers the chosen styles do not use are dim.
-
-  private note(text: string): HTMLElement {
-    return el('p', 'panel-note config-hint', text);
-  }
+  // Every item, every group and the tabs have tooltips with the details
+  // (W17: no lines below the rows; Descriptions shows them there). The
+  // numbers the chosen styles do not use are dim.
 
   private label(text: string, tooltip: string): HTMLLabelElement {
     const l = el('label', 'config-label', text);
@@ -677,10 +771,7 @@ export class ConfigDialog {
     return l;
   }
 
-  /**
-   * A row of choices (radio buttons `${id}-${value}`) after `label`, and
-   * unless `summary` is false, the chosen one's summary below it.
-   */
+  /** A row of choices (radio buttons `${id}-${value}`) after `label`. */
   private choice<T extends string>(
     id: string,
     label: string,
@@ -688,8 +779,7 @@ export class ConfigDialog {
     choices: readonly Choice<T>[],
     get: () => T,
     set: (v: T) => void,
-    summary = true,
-  ): HTMLElement[] {
+  ): HTMLElement {
     const row = this.radio(id, choices, get, (v) => {
       set(v);
       this.host.applyView3d();
@@ -699,16 +789,23 @@ export class ConfigDialog {
     if (label) {
       row.prepend(this.label(label, tooltip));
     }
-    if (!summary) {
-      return [row];
-    }
-    const hint = this.note('');
-    hint.id = `${id}-hint`;
-    hint.classList.toggle('indented', label !== '');
-    this.refreshers.push(() => {
-      hint.textContent = choices.find(([v]) => v === get())?.[2] ?? '';
-    });
-    return [row, hint];
+    return row;
+  }
+
+  /** A tab's Default: its settings back to the defaults, listed in the tooltip. */
+  private default3d(id: string, reset: (app: AppSettings) => void, defaults: string) {
+    return this.row(
+      this.button(
+        'Default',
+        id,
+        () => {
+          reset(this.host.app);
+          this.host.applyView3d();
+          this.refresh();
+        },
+        `Set the defaults: ${defaults}`,
+      ),
+    );
   }
 
   private check3d(
@@ -763,47 +860,16 @@ export class ConfigDialog {
     return [l, input];
   }
 
-  /**
-   * The close-up cameras, and for every camera of the 3D view, the compass
-   * and the minimap, the players, the boards and the banners.
-   */
+  /** For every camera of the 3D view: the guides, how the scene is drawn, and the stadium. */
   private view3dTab(): HTMLElement {
     const page = el('div');
     const app = this.host.app;
     page.append(
-      this.group(
-        'Close-up Camera',
-        this.row(
-          ...this.number3d(
-            'config-closeup-distance-3d',
-            'Distance (m):',
-            'How far the close-up cameras are from the ball or the player they follow, in ' +
-              'meters. The wheel over the view changes it too.',
-            () => app.closeupDistance3d,
-            (v) => {
-              app.closeupDistance3d = v;
-            },
-            { ...CLOSEUP_RANGE.distance, step: 0.5, unit: ' m' },
-            () => true,
-          ),
-          ...this.number3d(
-            'config-closeup-elevation-3d',
-            'Elevation (°):',
-            'How high the close-up cameras look down from, in degrees above the ground (the ' +
-              'broadcast camera: 32°).',
-            () => app.closeupElevation3d,
-            (v) => {
-              app.closeupElevation3d = v;
-            },
-            { ...CLOSEUP_RANGE.elevation, step: 1, unit: '°' },
-            () => true,
-          ),
-        ),
-        this.note(CLOSEUP_NOTE),
-      ),
-      this.group(
+      this.titledGroup(
         'Guides',
-        ...this.choice(
+        'Which way the camera looks, and where it is on the pitch; they show everything, ' +
+          'whatever the Player Sight.',
+        this.choice(
           'config-compass-3d',
           'Compass:',
           COMPASS_TOOLTIP,
@@ -812,9 +878,8 @@ export class ConfigDialog {
           (v) => {
             app.compass3d = v;
           },
-          false,
         ),
-        ...this.choice(
+        this.choice(
           'config-minimap-3d',
           'Minimap:',
           MINIMAP_TOOLTIP,
@@ -823,36 +888,126 @@ export class ConfigDialog {
           (v) => {
             app.minimap3d = v;
           },
-          false,
         ),
-        this.note(GUIDES_NOTE),
+        this.row(
+          this.check3d(
+            'config-fps-3d',
+            'FPS',
+            FPS_TOOLTIP,
+            () => app.fps3d,
+            (on) => {
+              app.fps3d = on;
+            },
+          ),
+        ),
       ),
-      this.group(
+      this.titledGroup(
+        'Rendering',
+        "How the scene is drawn: the edges of the shapes and the sun's shadows. Off or simpler, " +
+          'the GPU has less to do.',
+        this.row(
+          this.check3d(
+            'config-antialias-3d',
+            'Smooth Edges',
+            ANTIALIAS_TOOLTIP,
+            () => app.antialias3d,
+            (on) => {
+              app.antialias3d = on;
+            },
+          ),
+        ),
+        this.choice(
+          'config-shadows-3d',
+          'Shadows:',
+          SHADOWS_TOOLTIP,
+          SHADOWS,
+          () => app.shadows3d,
+          (v) => {
+            app.shadows3d = v;
+          },
+        ),
+      ),
+      this.titledGroup(
+        'Stadium',
+        'The boards, the banners and the crowd are in the team colors, to tell the ends apart; ' +
+          'the goal nets always are.',
+        this.row(
+          this.check3d(
+            'config-boards-3d',
+            'Boards',
+            BOARDS_TOOLTIP,
+            () => app.boards3d,
+            (on) => {
+              app.boards3d = on;
+            },
+          ),
+          this.check3d(
+            'config-banners-3d',
+            'Banners',
+            BANNERS_TOOLTIP,
+            () => app.banners3d,
+            (on) => {
+              app.banners3d = on;
+            },
+          ),
+          this.check3d(
+            'config-stands-3d',
+            'Stands',
+            STANDS_TOOLTIP,
+            () => app.stands3d,
+            (on) => {
+              app.stands3d = on;
+            },
+          ),
+          this.check3d(
+            'config-sky-3d',
+            'Sky',
+            SKY_TOOLTIP,
+            () => app.sky3d,
+            (on) => {
+              app.sky3d = on;
+            },
+          ),
+        ),
+        this.choice(
+          'config-grass-3d',
+          'Grass:',
+          'How the grass of the pitch looks.',
+          GRASSES,
+          () => app.grass3d,
+          (v) => {
+            app.grass3d = v;
+          },
+        ),
+      ),
+      this.default3d('config-3d-default', resetView3d, defaultView3d()),
+    );
+    return page;
+  }
+
+  /** How the players and the ball of the 3D view are drawn, and what helps to find the ball. */
+  private playersBallTab(): HTMLElement {
+    const page = el('div');
+    const app = this.host.app;
+    page.append(
+      this.titledGroup(
         'Players',
-        ...this.choice(
+        'From the Top camera, and where the Player camera does not see which way a player ' +
+          'faces, the players are cylinders.',
+        this.choice(
           'config-player-model-3d',
           'Model:',
-          'How the players are drawn.',
+          'How the players are drawn: cylinders, or human figures.',
           PLAYER_MODELS_3D,
           () => app.playerModel3d,
           (v) => {
             app.playerModel3d = v;
           },
         ),
-        this.row(
-          this.check3d(
-            'config-shadows-3d',
-            'Shadows',
-            SHADOWS_TOOLTIP,
-            () => app.shadows3d,
-            (on) => {
-              app.shadows3d = on;
-            },
-          ),
-        ),
       ),
-      this.group(
+      this.titledGroup(
         'Ball',
+        'How the ball looks, and what helps to find it where it is small.',
         this.row(
           this.check3d(
             'config-ball-pattern-3d',
@@ -884,10 +1039,23 @@ export class ConfigDialog {
         ),
         this.row(
           ...this.number3d(
+            'config-ball-size-3d',
+            'Size (m):',
+            BALL_SIZE_3D_TOOLTIP,
+            () => app.ballSize3d,
+            (v) => {
+              app.ballSize3d = v;
+            },
+            { ...BALL_SIZE_3D, step: 0.01, unit: ' m' },
+            () => true,
+          ),
+        ),
+        this.row(
+          ...this.number3d(
             'config-ball-ring-radius-3d',
             'Ring Radius (m):',
-            'The radius of the ring around the ball, in meters (by default the default ' +
-              'kickable_margin).',
+            "The ring's radius, in meters: 0.7 m by default, the default kickable margin. Only " +
+              'with Ring.',
             () => app.ballRingRadius3d,
             (v) => {
               app.ballRingRadius3d = v;
@@ -897,8 +1065,8 @@ export class ConfigDialog {
           ),
           ...this.number3d(
             'config-ball-trail-cycles-3d',
-            'Trail (cycles):',
-            'How many cycles back the trail goes.',
+            'Trail Cycles:',
+            'How long the trail is: as far as the ball went in this many cycles. Only with Trail.',
             () => app.ballTrailCycles3d,
             (v) => {
               app.ballTrailCycles3d = Math.round(v);
@@ -908,85 +1076,56 @@ export class ConfigDialog {
           ),
         ),
       ),
-      this.group(
-        'Stadium',
-        this.row(
-          this.check3d(
-            'config-boards-3d',
-            'Boards',
-            BOARDS_TOOLTIP,
-            () => app.boards3d,
-            (on) => {
-              app.boards3d = on;
-            },
-          ),
-          this.check3d(
-            'config-banners-3d',
-            'Banners',
-            BANNERS_TOOLTIP,
-            () => app.banners3d,
-            (on) => {
-              app.banners3d = on;
-            },
-          ),
-          this.check3d(
-            'config-stands-3d',
-            'Stands',
-            STANDS_TOOLTIP,
-            () => app.stands3d,
-            (on) => {
-              app.stands3d = on;
-            },
-          ),
-        ),
-        this.row(
-          this.check3d(
-            'config-grass-stripes-3d',
-            'Grass Stripes',
-            GRASS_STRIPES_TOOLTIP,
-            () => app.grassStripes3d,
-            (on) => {
-              app.grassStripes3d = on;
-            },
-          ),
-          this.check3d(
-            'config-sky-3d',
-            'Sky',
-            SKY_TOOLTIP,
-            () => app.sky3d,
-            (on) => {
-              app.sky3d = on;
-            },
-          ),
-        ),
-        this.note(STADIUM_NOTE),
-      ),
-      this.row(
-        this.button(
-          'Default',
-          'config-3d-default',
-          () => {
-            resetView3d(app);
-            this.host.applyView3d();
-            this.refresh();
-          },
-          `Set the defaults: ${defaultView3d()}`,
-        ),
-      ),
+      this.default3d('config-players-ball-default', resetPlayersAndBall3d, defaultPlayersBall3d()),
     );
     return page;
   }
 
-  /** The selected player's camera of the 3D view, in the styles to compare, and what it draws. */
-  private playerCameraTab(): HTMLElement {
+  /**
+   * The cameras of the 3D view: the close-up cameras, and the selected
+   * player's camera in the styles to compare, and what it draws.
+   */
+  private cameraTab(): HTMLElement {
     const page = el('div');
     const app = this.host.app;
     const smooth = () => app.playerCameraMotion === 'smooth';
     page.append(
-      this.note(PLAYER_CAMERA_NOTE),
-      this.group(
-        'Camera',
-        ...this.choice(
+      this.titledGroup(
+        'Close-up Camera',
+        'Close-up: Ball and Close-up: Selected Player (View > 3D Camera, E) follow from the ' +
+          'near touch line as the broadcast camera does, but nearer; without a selected ' +
+          'player, the ball.',
+        this.row(
+          ...this.number3d(
+            'config-closeup-distance-3d',
+            'Distance (m):',
+            'How far the close-up cameras are from the ball or the player they follow, in ' +
+              'meters. Z and X (and Ctrl+Z) over the 3D view change it too.',
+            () => app.closeupDistance3d,
+            (v) => {
+              app.closeupDistance3d = v;
+            },
+            { ...CLOSEUP_RANGE.distance, step: 0.5, unit: ' m' },
+            () => true,
+          ),
+          ...this.number3d(
+            'config-closeup-elevation-3d',
+            'Elevation (°):',
+            'How high the close-up cameras look down from, in degrees above the ground (the ' +
+              'broadcast camera: 32°).',
+            () => app.closeupElevation3d,
+            (v) => {
+              app.closeupElevation3d = v;
+            },
+            { ...CLOSEUP_RANGE.elevation, step: 1, unit: '°' },
+            () => true,
+          ),
+        ),
+      ),
+      this.titledGroup(
+        'Player Camera',
+        "The 3D view's Player camera, at the selected player.",
+        this.choice(
           'config-player-camera-position',
           'Position:',
           'Where the camera is, along the camera direction',
@@ -996,7 +1135,7 @@ export class ConfigDialog {
             app.playerCameraPosition = v;
           },
         ),
-        ...this.choice(
+        this.choice(
           'config-player-camera-direction',
           'Direction:',
           'The goal direction that the camera turns to',
@@ -1006,7 +1145,7 @@ export class ConfigDialog {
             app.playerCameraDirection = v;
           },
         ),
-        ...this.choice(
+        this.choice(
           'config-player-camera-motion',
           'Motion:',
           'How the camera turns to the goal direction',
@@ -1016,7 +1155,7 @@ export class ConfigDialog {
             app.playerCameraMotion = v;
           },
         ),
-        ...this.choice(
+        this.choice(
           'config-player-camera-fov',
           'Field of View:',
           'The horizontal field of view h. The vertical one follows the shape of the canvas: ' +
@@ -1067,9 +1206,11 @@ export class ConfigDialog {
           ),
         ),
       ),
-      this.group(
+      this.titledGroup(
         'Player Sight',
-        ...this.choice(
+        'What the Player camera draws: only with a connected player selected, by its face ' +
+          'direction and view width in the log.',
+        this.choice(
           'config-player-camera-sight',
           '',
           '',
@@ -1079,20 +1220,8 @@ export class ConfigDialog {
             app.playerCameraSight = v;
           },
         ),
-        this.note(SIGHT_NOTE),
       ),
-      this.row(
-        this.button(
-          'Default',
-          'config-player-camera-default',
-          () => {
-            resetPlayerCamera(app);
-            this.host.applyView3d();
-            this.refresh();
-          },
-          `Set the default player camera: ${defaultPlayerCamera()}`,
-        ),
-      ),
+      this.default3d('config-camera-default', resetCamera3d, defaultCamera3d()),
     );
     return page;
   }
@@ -1171,9 +1300,10 @@ export class ConfigDialog {
   }
 }
 
-// The choices and notes of the 3D and Player Camera tabs: [value, label, the
-// summary below the row, the tooltip (by default the summary)]. The details
-// are in the tooltips (render3d/player-camera.ts and sight.ts compute them).
+// The choices and the tooltips of the 3D, Players & Ball and Camera tabs:
+// [value, label, the summary, the tooltip (by default the summary)]. The
+// details are in the tooltips (render3d/player-camera.ts and sight.ts compute
+// them).
 const POSITIONS: Choice<AppSettings['playerCameraPosition']>[] = [
   [
     'eye',
@@ -1276,10 +1406,6 @@ const GUIDES: Choice<AppSettings['compass3d']>[] = [
   ['all', 'All Cameras', 'Shown with every camera but Top, which is a map already.'],
 ];
 
-const PLAYER_CAMERA_NOTE =
-  "The 3D view's Player camera, at the selected player. Point at an item for details.";
-const SIGHT_NOTE =
-  'Only with a connected player selected, by its face direction and view width in the log.';
 const COMPASS_TOOLTIP =
   'A strip at the top: the 360° around the camera direction (the triangle), with the ' +
   'directions of the goals (L, R in the team colors) and the ball, and what the camera sees ' +
@@ -1287,10 +1413,15 @@ const COMPASS_TOOLTIP =
 const MINIMAP_TOOLTIP =
   'The pitch at the bottom right as the 2D view shows it, with the players, the ball, and ' +
   'where the camera is and what it sees.';
-const GUIDES_NOTE = 'Which way the camera looks; they show everything, whatever the Player Sight.';
-const CLOSEUP_NOTE =
-  'Close-up: Ball and Close-up: Selected Player (View > 3D Camera, E) follow from the near ' +
-  'touch line as the broadcast camera does, but nearer; without a selected player, the ball.';
+const FPS_TOOLTIP =
+  "The frames per second, at the bottom right, and the GPU's time of a frame where the " +
+  'browser tells it: how much room the GPU has for the settings (a frame of 60 fps is ' +
+  "16.7 ms). The view draws only while something moves, and at most at the screen's rate: " +
+  '"- fps" while still.';
+const ANTIALIAS_TOOLTIP =
+  'Smooth the edges of the lines and the solids (multisampling, as the browser does it). ' +
+  'Off, they are stairs, but the GPU has less to do: faster on a screen of high resolution ' +
+  '(4K) with a GPU in the CPU. Changing it makes the 3D view again: a moment.';
 const PLAYER_MODELS_3D: Choice<AppSettings['playerModel3d']>[] = [
   ['simple', 'Simple', 'Cylinders and spheres.'],
   [
@@ -1302,24 +1433,66 @@ const PLAYER_MODELS_3D: Choice<AppSettings['playerModel3d']>[] = [
   ],
 ];
 const SHADOWS_TOOLTIP =
-  'The players and the goals cast shadows from the sun on the ground, except from the top ' +
-  'camera. The ball keeps its shadow right below it, which tells its height.';
+  "The sun's shadows on the ground. The sun is beyond the far touch line on the left, 44° up: " +
+  'from the near side, the shadows fall toward the camera, on the right. Not from the Top ' +
+  'camera. The ball keeps its own shadow right below it, which tells its height.';
+const SHADOWS: Choice<AppSettings['shadows3d']>[] = [
+  ['off', 'Off', 'No shadows of the sun.'],
+  [
+    'simple',
+    'Simple',
+    'A soft ellipse under each player, away from the sun: almost no cost.',
+    'A soft ellipse under each player, away from the sun, as long as the player is tall: ' +
+      'almost no cost, for a slow GPU. The goal frames cast none.',
+  ],
+  [
+    'detailed',
+    'Detailed',
+    'The shapes of the players and the goal frames (a shadow map).',
+    'The shapes of the players and the goal frames, drawn from the sun into a shadow map: ' +
+      'the most for the GPU to do.',
+  ],
+];
+const GRASSES: Choice<AppSettings['grass3d']>[] = [
+  ['plain', 'Plain', 'The field color, plain.'],
+  [
+    'stripes',
+    'Stripes',
+    'Mowed in stripes, lighter and darker: the same from everywhere.',
+    'The grass mowed in stripes across the pitch, 5.25 m wide (20 on the pitch), a little ' +
+      'lighter and darker than the field color (the Color tab): they help to judge distances ' +
+      'and speeds along the pitch.',
+  ],
+  [
+    'realistic',
+    'Realistic',
+    'The stripes by the way you look, the blades of the grass, the worn grass.',
+    'The stripes light or dark by the way the camera looks at them, as the mower bent the ' +
+      'blades (from the other end they swap), the blades and patches of the grass, and the ' +
+      'grass worn in the goal mouths, at the penalty spots and the center. A little more for ' +
+      'the GPU near the camera.',
+  ],
+];
 const BALL_RING_TOOLTIP =
   'A ring on the ground around the ball, to find it where it is small; its line stays at least ' +
   '2 pixels wide however far the camera is.';
 const BALL_TRAIL_TOOLTIP =
   'A trail behind the ball like a contrail, along where it went in the last cycles, narrower ' +
   'and fainter the older; it breaks where the ball is placed.';
+const BALL_SIZE_3D_TOOLTIP =
+  "The ball's radius in the 3D view, in meters. 0 by default: the real size, the server's " +
+  'ball_size (0.085 m by default); below 0.01 too. Larger to be seen from afar. The 2D view ' +
+  'has its own (Ball in the Canvas tab).';
+const BALL_SIZE_2D_TOOLTIP =
+  "The ball's radius in the 2D view, in meters, larger than the real one to be seen; below " +
+  '0.01, the real size. The 3D view has its own (Size in the Players & Ball tab).';
 const BALL_PATTERN_TOOLTIP =
   'The ball with the twelve dark pentagons of a football, rolling along its path ' +
   '(at most a little under half a turn a cycle, so that a fast ball does not seem to turn back).';
 const STANDS_TOOLTIP =
-  'Stands along both touch lines, beyond the boards, with a crowd wearing more of the team ' +
-  'color on its half. None behind the goals, where the banners float. They never hide the ' +
-  'pitch from a camera in or behind them.';
-const GRASS_STRIPES_TOOLTIP =
-  'The grass mowed in stripes across the pitch, 5.25 m wide, lighter and darker than the field ' +
-  'color (the Color tab).';
+  'Stands of one tier along both touch lines and behind both goals, the corners open. The fans ' +
+  "in the team colors toward their team's end, behind a goal mostly the team that keeps it. A " +
+  'stand with the camera inside is not drawn.';
 const SKY_TOOLTIP =
   'A sky from the pale horizon to the blue above, with a haze over the far ground.';
 const BOARDS_TOOLTIP =
@@ -1328,49 +1501,75 @@ const BOARDS_TOOLTIP =
 const BANNERS_TOOLTIP =
   'A banner behind each goal, 22 m back and floating 12–20 m high, with the team name and ' +
   'logo: above the goal, so that the goal stands out against the sky and the ground beyond.';
-const STADIUM_NOTE =
-  'The boards, the banners and the crowd are in the team colors, to tell the ends apart; the ' +
-  'goal nets always are. Point for details.';
-
 const choiceLabel = <T extends string>(choices: readonly Choice<T>[], v: T) =>
   choices.find(([c]) => c === v)?.[1] ?? v;
+const onOff = (on: boolean) => (on ? 'On' : 'Off');
 
-/** The default player camera, for the Default button's tooltip. */
-function defaultPlayerCamera(): string {
-  const d = DEFAULT_PLAYER_CAMERA;
-  return [
-    choiceLabel(POSITIONS, d.position),
-    choiceLabel(DIRECTIONS, d.direction),
-    choiceLabel(MOTIONS, d.motion),
-    choiceLabel(FOVS, d.fov),
-    choiceLabel(SIGHTS, d.sight),
-    `τ ${d.timeConstant} s`,
-    `ω ${d.maxTurn}°/s`,
-    `Fixed ${d.fixedFov}°`,
-  ].join(', ');
-}
+// The defaults of each tab, for its Default button's tooltip, in the order
+// of rcssmonitor's.
 
-/** The defaults of the 3D tab, for the Default button's tooltip. */
+/** The 3D tab's defaults. */
 function defaultView3d(): string {
   const d = DEFAULT_APP_SETTINGS;
   return [
-    `Close-up ${d.closeupDistance3d} m, ${d.closeupElevation3d}°`,
     `Compass ${choiceLabel(GUIDES, d.compass3d)}`,
     `Minimap ${choiceLabel(GUIDES, d.minimap3d)}`,
-    `Boards ${d.boards3d ? 'On' : 'Off'}`,
-    `Banners ${d.banners3d ? 'On' : 'Off'}`,
+    `FPS ${onOff(d.fps3d)}`,
+    `Smooth Edges ${onOff(d.antialias3d)}`,
+    `Shadows ${choiceLabel(SHADOWS, d.shadows3d)}`,
+    `Boards ${onOff(d.boards3d)}`,
+    `Banners ${onOff(d.banners3d)}`,
+    `Stands ${onOff(d.stands3d)}`,
+    `Grass ${choiceLabel(GRASSES, d.grass3d)}`,
+    `Sky ${onOff(d.sky3d)}`,
+  ].join(', ');
+}
+
+/** The Players & Ball tab's defaults. */
+function defaultPlayersBall3d(): string {
+  const d = DEFAULT_APP_SETTINGS;
+  const size = d.ballSize3d >= 0.01 ? `${d.ballSize3d} m` : 'Real';
+  return [
     `Model ${choiceLabel(PLAYER_MODELS_3D, d.playerModel3d)}`,
-    `Shadows ${d.shadows3d ? 'On' : 'Off'}`,
-    `Ball Pattern ${d.ballPattern3d ? 'On' : 'Off'}`,
-    `Ball Ring ${d.ballRing3d ? `${d.ballRingRadius3d} m` : 'Off'}`,
-    `Ball Trail ${d.ballTrail3d ? `${d.ballTrailCycles3d} cycles` : 'Off'}`,
-    `Stands ${d.stands3d ? 'On' : 'Off'}`,
-    `Grass Stripes ${d.grassStripes3d ? 'On' : 'Off'}`,
-    `Sky ${d.sky3d ? 'On' : 'Off'}`,
+    `Ball Pattern ${onOff(d.ballPattern3d)}`,
+    `Size ${size}`,
+    `Ring ${onOff(d.ballRing3d)} (${d.ballRingRadius3d} m)`,
+    `Trail ${onOff(d.ballTrail3d)} (${d.ballTrailCycles3d} cycles)`,
+  ].join(', ');
+}
+
+/** The Camera tab's defaults. */
+function defaultCamera3d(): string {
+  const d = DEFAULT_APP_SETTINGS;
+  const p = DEFAULT_PLAYER_CAMERA;
+  return [
+    `Close-up ${d.closeupDistance3d} m, ${d.closeupElevation3d}°`,
+    `Player camera ${choiceLabel(POSITIONS, p.position)}`,
+    choiceLabel(DIRECTIONS, p.direction),
+    choiceLabel(MOTIONS, p.motion),
+    choiceLabel(FOVS, p.fov),
+    choiceLabel(SIGHTS, p.sight),
+    `τ ${p.timeConstant} s`,
+    `ω ${p.maxTurn}°/s`,
+    `Fixed ${p.fixedFov}°`,
   ].join(', ');
 }
 
 /** Up to 3 decimals, as rcssmonitor shows the scale and the sizes. */
 function round(v: number): number {
   return Math.round(v * 1000) / 1000;
+}
+
+/** The tooltips' texts of a row or a group, for Descriptions: [the item's name, its text]. */
+function description(items: readonly [string, string][]): HTMLElement {
+  const d = el('div', 'config-desc');
+  for (const [name, text] of items) {
+    const p = el('p');
+    if (name) {
+      p.append(el('strong', '', name), ': ');
+    }
+    p.append(text);
+    d.append(p);
+  }
+  return d;
 }

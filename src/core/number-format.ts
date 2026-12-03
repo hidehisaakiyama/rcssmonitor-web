@@ -23,6 +23,21 @@ export function formatG(v: number, precision = 6): string {
   return stripZeros(v.toFixed(precision - 1 - exp));
 }
 
+/**
+ * The size of a file in units of 1024, as rcssmonitor's lists show it
+ * (OpenUrlDialog::formatBytes): 512 bytes, 878.9 KB, 4.8 MB. Web servers
+ * list sizes in these units too (docs/plan/2026-12-03-00_log-browser.md S14).
+ */
+export function formatFileSize(bytes: number): string {
+  if (bytes < 1024) {
+    return `${bytes} bytes`;
+  }
+  if (bytes < 1024 * 1024) {
+    return `${(bytes / 1024).toFixed(1)} KB`;
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 /** A byte count in SI units, as in the status bar: 512 B, 3.4 kB, 12.3 MB. */
 export function formatBytes(bytes: number): string {
   if (bytes < 1000) {

@@ -14,14 +14,17 @@ import type { PlayerType, ServerParam } from '../../core/params';
 import {
   catchArea,
   catchOutline,
+  FOCUS_LOOK,
+  focusNoiseLines,
   focusPointOf,
+  focusTicks,
   kickAccel,
   offsideLines,
   tackleChances,
   tackleText,
   type Arc,
 } from '../overlay-math';
-import { cssFont, darker } from '../palette';
+import { cssFont, darker, withAlpha } from '../palette';
 import { playerStyle } from '../player-style';
 import type { ViewState } from '../view-state';
 import type { QtPainter } from './qt-painter';
@@ -86,8 +89,14 @@ function drawAll(c: PlayerPaintContext, player: PlayerState, ball: BallState): v
   if (opt.showViewArea) {
     drawViewArea(c, param, selected);
   }
-  if (opt.showFocusPoint && selected && player.focusPoint && player.focusPoint.dist > 1.0e-5) {
-    drawFocusPoint(c, param);
+  // The selected player's, or with show_all_focus_points all players'.
+  if (
+    opt.showFocusPoint &&
+    (selected || opt.showAllFocusPoints) &&
+    player.focusPoint &&
+    player.focusPoint.dist > 1.0e-5
+  ) {
+    drawFocusPoint(c, param, selected);
   }
   if (isGoalie(player) && opt.showCatchArea) {
     drawCatchArea(c, param);
@@ -213,19 +222,65 @@ function drawViewArea(c: PlayerPaintContext, param: Param, selected: boolean): v
   }
 }
 
-function drawFocusPoint(c: PlayerPaintContext, param: Param): void {
+/**
+ * The focus point (FOCUS_LOOK of overlay-math.ts): the selected player's
+ * reticle over a soft spot, with the line from the player and the lines of
+ * the same noise; another player's a smaller reticle in its team color.
+ */
+function drawFocusPoint(c: PlayerPaintContext, param: Param, selected: boolean): void {
   const { p, vp, view } = c;
-  const fp = focusPointOf(param.player);
+  const player = param.player;
+  const fp = focusPointOf(player);
   if (!fp) {
     return;
   }
   const ix = vp.screenX(fp.x);
   const iy = vp.screenY(fp.y);
-  const r = vp.scale(view.options.focusPointSize);
-  p.setPen(view.colors.focusPoint);
+  const direction = Math.atan2(fp.y - player.y, fp.x - player.x) / DEG2RAD;
+  const size = view.options.focusPointSize;
+  const reticle = (radius: number) => {
+    const r = vp.scale(radius);
+    p.drawEllipse(ix - r, iy - r, r * 2, r * 2);
+    const ends = focusTicks(fp, radius, direction);
+    for (let i = 0; i + 1 < ends.length; i += 2) {
+      const a = ends[i];
+      const b = ends[i + 1];
+      if (a && b) {
+        p.drawLine(vp.screenX(a.x), vp.screenY(a.y), vp.screenX(b.x), vp.screenY(b.y));
+      }
+    }
+  };
   p.setBrush(null);
+
+  if (!selected) {
+    p.setPen(player.side === Side.Left ? view.colors.leftTeam : view.colors.rightTeam);
+    reticle(size * FOCUS_LOOK.otherScale);
+    return;
+  }
+
+  const color = view.colors.focusPoint;
+  // The soft spot under the reticle.
+  p.setPen(null);
+  p.setBrush(withAlpha(color, FOCUS_LOOK.spotOpacity));
+  for (const k of FOCUS_LOOK.spotRadii) {
+    const r = vp.scale(size * k);
+    p.drawEllipse(ix - r, iy - r, r * 2, r * 2);
+  }
+  p.setBrush(null);
+
+  // The lines of the same noise, fainter outward.
+  focusNoiseLines(param.type, player).forEach((lines, i) => {
+    const opacity = FOCUS_LOOK.noiseOpacity[Math.min(i, FOCUS_LOOK.noiseOpacity.length - 1)] ?? 0;
+    p.setPen(withAlpha(color, opacity));
+    for (const line of lines) {
+      p.drawPolyline(line.map((q) => ({ x: vp.screenX(q.x), y: vp.screenY(q.y) })));
+    }
+  });
+
+  // The line from the player, and the reticle.
+  p.setPen(color);
   p.drawLine(param.x, param.y, ix, iy);
-  p.drawEllipse(ix - r, iy - r, r * 2, r * 2);
+  reticle(size);
 }
 
 /**

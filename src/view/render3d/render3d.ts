@@ -13,11 +13,12 @@
 // - Between two frames, positions and directions are interpolated
 //   (interpolate.ts).
 // - Cameras (cameras.ts): free (orbit with the mouse: left drag turns,
-//   Shift / Ctrl + left drag pans, the wheel zooms), broadcast, top, behind
+//   Shift / Ctrl + left drag pans, middle drag zooms), broadcast, top, behind
 //   either goal, and the selected player's (player-camera.ts: at the eyes or
 //   over the shoulder, in the styles to compare). Dragging in the broadcast
 //   or goal camera turns it into the free camera. The right button is left
-//   for the referee menu.
+//   for the referee menu, and the wheel steps the frames, as in 2D; Z, X and
+//   Ctrl+Z zoom each camera (zoom(); rcssmonitor 20).
 // - The player camera may draw only what the player perceives (sight.ts):
 //   the others fade to gray when their team is not known, lose their number
 //   and direction marks, or are not drawn.
@@ -31,7 +32,11 @@
 // - To tell the ends apart, the goal nets, the boards around the pitch and
 //   the banners above and behind the goals are in the team colors
 //   (stadium.ts; the boards and the banners can be hidden). The HUD may show
-//   a compass and a minimap of where the camera is (guide()).
+//   a compass and a minimap of where the camera is (guide()), and the frames
+//   per second (fpsText()).
+// - Smooth edges (antialias_3d) are the WebGL context's own antialias, which
+//   is fixed when the context is made: turning them on or off makes the
+//   renderer again (setAntialias()).
 import {
   AmbientLight,
   BoxGeometry,
@@ -49,6 +54,7 @@ import {
   InstancedMesh,
   LineBasicMaterial,
   LineSegments,
+  Matrix4,
   Mesh,
   MeshBasicMaterial,
   MeshLambertMaterial,
@@ -59,6 +65,7 @@ import {
   PerspectiveCamera,
   Plane,
   PlaneGeometry,
+  Quaternion,
   Raycaster,
   RingGeometry,
   Scene,
@@ -87,6 +94,7 @@ import {
 import type { GameStore } from '../../core/game-store';
 import { DEG2RAD, RAD2DEG, type Vec2 } from '../../core/geometry';
 import { DEFAULT_PLAYER_TYPE, DEFAULT_SERVER_PARAM, type ServerParam } from '../../core/params';
+import { FpsMeter } from '../hud/fps-meter';
 import { guideShown, type CameraGuide, type GuideMode } from '../hud/guides';
 import type { FontSpec } from '../palette';
 import { playerStyle } from '../player-style';
@@ -96,16 +104,18 @@ import {
   broadcastPose,
   CAMERA_FOV,
   CLOSEUP_PLAYER_HEIGHT,
-  CLOSEUP_RANGE,
   closeupPose,
   closeupTimeConstant,
   DEFAULT_CLOSEUP,
   distance,
+  dollyPose,
   goalPose,
   isCloseup,
   smoothToward,
   topHalfSize,
+  topView,
   viewpointPose,
+  zoomCamera,
   type CameraMode,
   type CameraPose,
   type CloseupOptions,
@@ -127,6 +137,7 @@ import {
   type FigureState,
   type PlayerModel,
 } from './figures/figures';
+import { GpuTimer } from './gpu-timer';
 import { interpolateFrame } from './interpolate';
 import { Overlays, type OverlayState } from './overlays';
 import { DEFAULT_PLAYER_CAMERA, PlayerCamera, type PlayerCameraOptions } from './player-camera';
@@ -135,25 +146,34 @@ import {
   capacityRate,
   staminaHue,
   staminaRate,
+  BALL_SIZE_3D,
   ballRadius,
+  blobShadow,
   fitCameraPosition,
   GOAL_HEIGHT,
   heightRatio,
   playerSize,
+  SHADOW_OPACITY,
   shadowOpacity,
+  SUN,
   TEXTURE_AREA,
   yaw,
+  type GrassMode,
+  type ShadowMode,
   type World,
 } from './scene-math';
 import { FULL, perceiveBall, perceivePlayer, type Perception } from './sight';
-import { FAR_GROUND, Sky, Stands } from './scenery';
+import { blobTexture } from './blob';
+import { injectGrass, noiseTexture, type GrassUniforms } from './grass';
+import { FAR_GROUND, Sky } from './scenery';
+import { Stands } from './stands';
 import { Stadium, type StadiumState } from './stadium';
 
 const PLAYERS = 2 * MAX_PLAYER;
 
-/** The parts of the scenery shown (scenery.ts, ball.ts; the 3D tab). */
+/** The parts of the scenery shown (grass.ts, scenery.ts, stands.ts, ball.ts; the 3D tab). */
 export interface Scenery {
-  readonly stripes: boolean;
+  readonly grass: GrassMode;
   readonly sky: boolean;
   readonly stands: boolean;
   readonly ballPattern: boolean;
@@ -200,15 +220,8 @@ const BAR_LIFT = 0.45;
 const CAPACITY_COLOR = '#4aa3ff';
 /** The smoothing cameras count as still within this distance of where they go. */
 const SETTLED = 0.02;
-/** The sun's shadows: how far beyond the drawn ground they reach (m), and how dark they are. */
+/** The detailed shadows: how far beyond the drawn ground they reach (m). Where the sun is: SUN. */
 const SHADOW_MARGIN = 4;
-const SHADOW_OPACITY = 0.4;
-/**
- * Where the sun is: beyond the far touch line on the left, 44 degrees up, so
- * that from the near side (the broadcast and close-up cameras) the shadows
- * fall to the right and toward the camera, about as long as a player is high.
- */
-const SUN = Object.freeze({ x: -60, y: 65, z: -30 });
 /**
  * The highest that casts a shadow: the figures (2.2 m, about 2.6 m with the
  * hands up) and the crossbar. 4 m as in rcssmonitor (src/view3d/sun_3d.h),
@@ -267,6 +280,10 @@ export interface Render3DState {
     readonly target: World;
     /** Vertical, in degrees. */
     readonly fov: number;
+    /** The zoom of the following and the top cameras (zoom()). */
+    readonly zoom: number;
+    /** The top camera's view: its center (world X, Z) and half its height (m). */
+    readonly top: { readonly x: number; readonly z: number; readonly halfHeight: number };
   };
   /** The overlays drawn: how many of each, and their texts. */
   readonly overlays: OverlayState;
@@ -280,16 +297,44 @@ export interface Render3DState {
   readonly numberHeight: number;
   /** The highest number's text on the screen, in CSS pixels (0: none shown). */
   readonly largestNumber: number;
-  /** Whether the sun casts the shadows (on, and not from the top camera), and their map's size. */
-  readonly shadows: { readonly cast: boolean; readonly mapSize: number };
+  /**
+   * The shadows: the mode; whether the sun casts the detailed ones (and
+   * not from the top camera) and their map's size; the simple ones drawn
+   * (0 when not shown), and the first one (its middle and radii).
+   */
+  readonly shadows: {
+    readonly mode: ShadowMode;
+    readonly cast: boolean;
+    readonly mapSize: number;
+    readonly blobs: number;
+    readonly firstBlob: {
+      readonly x: number;
+      readonly z: number;
+      readonly length: number;
+      readonly width: number;
+    } | null;
+  };
   /** The scenery shown, and how the ball is turned (x, y, z, w). */
   readonly scenery: Scenery;
+  /** The stands drawn (0 far, 1 near, 2 behind the left goal, 3 behind the right goal), while shown. */
+  readonly stands: readonly number[];
   readonly ballTurn: readonly number[];
   /** The ring around the ball (its line's width as drawn, m), and the points of its trail. */
   readonly ballRing: { readonly visible: boolean; readonly radius: number; readonly width: number };
   readonly ballTrail: number;
   /** The ends in the team colors: the nets (left, right), the boards and the banners. */
   readonly stadium: StadiumState & { readonly nets: readonly string[] };
+  /**
+   * How it draws: the smooth edges asked for and those the context has (the
+   * browser may not give them), how many renderers were made (the first and
+   * one for each change of the smooth edges), and whether the GPU is timed.
+   */
+  readonly rendering: {
+    readonly antialias: boolean;
+    readonly contextAntialias: boolean;
+    readonly renderers: number;
+    readonly gpuTimer: boolean;
+  };
   /** The frame drawn last (before interpolation), or -1. */
   readonly frameIndex: number;
   readonly drawCalls: number;
@@ -320,31 +365,46 @@ function selectedPlayer(frame: Frame | null, view: ViewState): PlayerState | nul
   return p && isAlive(p) ? p : null;
 }
 
+/** How the 3D renderer is made. */
+export interface Render3DOptions {
+  /** Smooth edges (antialias_3d); by default on. */
+  readonly antialias?: boolean;
+}
+
 export class Render3D implements FieldRenderer {
   readonly kind = '3d';
-  readonly canvas: HTMLCanvasElement;
   onInvalidate: (() => void) | null = null;
   /** Called when the camera mode changes by itself (a drag makes it free). */
   onCameraModeChange: ((mode: CameraMode) => void) | null = null;
-  /** Called when the wheel changes the close-up cameras' distance. */
+  /** Called when Z, X or Ctrl+Z (zoom()) change the close-up cameras' distance. */
   onCloseupDistanceChange: ((distance: number) => void) | null = null;
 
-  private readonly renderer: WebGLRenderer;
+  /** Made again when the smooth edges change (setAntialias). */
+  private renderer: WebGLRenderer;
+  private antialias: boolean;
+  private renderers = 0;
+  private readonly fps = new FpsMeter();
+  private fpsOn = false;
+  /** The GPU's time of the frames while the frames per second are shown, where the browser gives it. */
+  private gpuTimer: GpuTimer | null = null;
   private readonly scene = new Scene();
   private readonly perspective = new PerspectiveCamera(CAMERA_FOV, 1, 0.1, 2000);
   private readonly ortho = new OrthographicCamera(-1, 1, 1, -1, 1, 1000);
   private controls: OrbitControls | null = null;
-  /** The element the mouse is listened to on, for the close-up cameras' wheel. */
+  /** The element the mouse is listened to on, whose wheel is kept from the controls. */
   private controlled: HTMLElement | null = null;
-  private readonly wheelListener = (e: WheelEvent) => this.closeupWheel(e);
+  private readonly wheelListener = (e: WheelEvent) => this.blockWheel(e);
   private readonly disposables: { dispose(): void }[] = [];
   private width = 1;
   private height = 1;
+  private pixelRatio = 1;
 
   private mode: CameraMode = 'broadcast';
   private closeup: CloseupOptions = DEFAULT_CLOSEUP;
   private cameraPosition: World = { x: 0, y: 60, z: 100 };
   private cameraTarget: World = { x: 0, y: 0, z: 0 };
+  /** The zoom of the following and the top cameras (zoom()): 1 with each new camera. */
+  private zoomFactor = 1;
   private settled = true;
   private snap = true;
   /** The free camera starts where the whole pitch fits, once the size is known. */
@@ -405,11 +465,14 @@ export class Render3D implements FieldRenderer {
   private readonly nets: MeshBasicMaterial[] = [];
   private guides: { compass: GuideMode; minimap: GuideMode } = { compass: 'off', minimap: 'off' };
   private readonly ball: Mesh;
+  /** The setting ball_size_3d (m): below 0.01, the real size (ballRadius). */
+  private ballSize: number = BALL_SIZE_3D.real;
   private readonly ballMaterial: MeshLambertMaterial;
   private readonly setBallPatterned: (on: boolean) => void;
   private readonly sky = new Sky();
   private readonly stands: Stands;
-  private scenery: Scenery = { stripes: false, sky: false, stands: false, ballPattern: false };
+  private scenery: Scenery = { grass: 'plain', sky: false, stands: false, ballPattern: false };
+  private readonly grassUniforms: GrassUniforms;
   private readonly ballRing = new BallRing();
   private readonly ballTrail = new BallTrail();
   private ballAids: BallAids = {
@@ -423,9 +486,13 @@ export class Render3D implements FieldRenderer {
   /** The sun, which casts the players' and the goals' shadows on shadowGround. */
   private readonly sun: DirectionalLight;
   private readonly shadowGround: Mesh;
-  private shadowsOn = false;
+  private shadowMode: ShadowMode = 'off';
+  /** The simple shadows, one for each player drawn (blobShadow()). */
+  private readonly blobs: InstancedMesh;
   /** The players drawn, by instance of the bodies and heads, for playerAt(). */
   private drawnPlayers: PlayerState[] = [];
+  /** How high the center of each player's head is drawn (m), by player index. */
+  private readonly headHeights: number[] = [];
   private counts = {
     players: 0,
     cylinders: 0,
@@ -450,17 +517,13 @@ export class Render3D implements FieldRenderer {
   private readonly color = new Color();
   private readonly unknownTeam = new Color(UNKNOWN_TEAM_COLOR);
 
-  constructor() {
-    this.renderer = new WebGLRenderer({ antialias: true });
-    this.canvas = this.renderer.domElement;
-    this.canvas.className = 'field-layer';
-    this.renderer.setClearColor(new Color(CLEAR_COLOR));
+  constructor(options: Render3DOptions = {}) {
+    this.antialias = options.antialias ?? true;
+    this.renderer = this.makeRenderer(this.antialias);
     this.ortho.up.set(0, 0, -1); // -Z up on the screen, as the 2D view
 
     this.scene.add(new HemisphereLight(0xffffff, 0x3a5f3a, 1.6));
     this.scene.add(new AmbientLight(0xffffff, 0.4));
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = PCFShadowMap;
     this.sun = new DirectionalLight(0xffffff, 1.6);
     this.sun.position.set(SUN.x, SUN.y, SUN.z);
     this.fitSunShadow();
@@ -476,9 +539,21 @@ export class Render3D implements FieldRenderer {
     this.fieldTexture = this.track(new CanvasTexture(this.fieldCanvas));
     this.fieldTexture.colorSpace = SRGBColorSpace;
     this.fieldTexture.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+    // The realistic grass's stripes and blades by the camera (grass.ts).
+    this.grassUniforms = {
+      grassRealistic: { value: 0 },
+      grassCamera: { value: new Vector3() },
+      grassNoise: { value: this.track(noiseTexture()) },
+    };
+    const groundMaterial = this.track(
+      new MeshBasicMaterial({ map: this.fieldTexture, depthWrite: false }),
+    );
+    groundMaterial.onBeforeCompile = (shader) => {
+      injectGrass(shader, this.grassUniforms);
+    };
     const ground = new Mesh(
       this.track(new PlaneGeometry(TEXTURE_AREA.length, TEXTURE_AREA.width)),
-      this.track(new MeshBasicMaterial({ map: this.fieldTexture, depthWrite: false })),
+      groundMaterial,
     );
     ground.rotation.x = -Math.PI / 2;
     ground.renderOrder = -1;
@@ -507,6 +582,20 @@ export class Render3D implements FieldRenderer {
     this.shadowGround.receiveShadow = true;
     this.shadowGround.visible = false;
     this.scene.add(this.shadowGround);
+    // The simple shadows: a soft ellipse under each player, as low (U26).
+    this.blobs = this.instanced(
+      new PlaneGeometry(2, 2).rotateX(-Math.PI / 2),
+      this.track(
+        new MeshBasicMaterial({
+          color: 0x000000,
+          map: this.track(blobTexture()),
+          transparent: true,
+          opacity: SHADOW_OPACITY,
+          depthWrite: false,
+        }),
+      ),
+    );
+    this.blobs.visible = false;
 
     this.scene.add(this.goal(-1), this.goal(1), this.overlays.group);
     this.stadium = new Stadium(this.fieldTexture.anisotropy);
@@ -598,12 +687,89 @@ export class Render3D implements FieldRenderer {
     this.scene.add(this.shadow, this.ballRing.mesh, this.ballTrail.mesh);
   }
 
+  // ---- the renderer
+
+  /** A renderer with the smooth edges or not; it throws if WebGL cannot be had. */
+  private makeRenderer(antialias: boolean): WebGLRenderer {
+    const r = new WebGLRenderer({ antialias });
+    r.domElement.className = 'field-layer';
+    r.setClearColor(new Color(CLEAR_COLOR));
+    r.shadowMap.enabled = true;
+    r.shadowMap.type = PCFShadowMap;
+    ++this.renderers;
+    return r;
+  }
+
+  /**
+   * Smooth edges (antialias_3d). WebGL takes them only when a context is
+   * made, so a new renderer is made, on a new canvas in the old one's place
+   * (docs/plan/2026-12-02-00_desktop-port.md U22). The scene stays: the new
+   * context gets the buffers, the textures and the shaders on the next
+   * frame, a moment's pause once. If WebGL cannot be had, it throws and the
+   * old renderer stays.
+   */
+  setAntialias(on: boolean): void {
+    if (on === this.antialias) {
+      return;
+    }
+    const next = this.makeRenderer(on);
+    const old = this.renderer;
+    next.setPixelRatio(this.pixelRatio);
+    next.setSize(this.width, this.height);
+    old.domElement.replaceWith(next.domElement);
+    // The sun's shadow map is the old context's: the new renderer makes its own.
+    this.sun.shadow.map?.dispose();
+    this.sun.shadow.map = null;
+    this.gpuTimer?.dispose();
+    this.renderer = next;
+    this.antialias = on;
+    this.gpuTimer = this.fpsOn ? GpuTimer.create(next.getContext()) : null;
+    old.dispose();
+    old.forceContextLoss();
+    this.applyShadows();
+    this.onInvalidate?.();
+  }
+
+  /** The frames per second over the view (fps_3d), with the GPU's time of a frame where the browser gives it. */
+  setFps(on: boolean): void {
+    if (on === this.fpsOn) {
+      return;
+    }
+    this.fpsOn = on;
+    this.fps.clear();
+    this.gpuTimer?.dispose();
+    this.gpuTimer = on ? GpuTimer.create(this.renderer.getContext()) : null;
+    this.onInvalidate?.();
+  }
+
+  /**
+   * What the HUD writes at the bottom right: the frames per second and the
+   * GPU's time; "-" for the rate when `still` (no frame drawn after this
+   * one, which stays on the screen). Null while not shown.
+   */
+  fpsText(still: boolean): string | null {
+    return this.fpsOn ? this.fps.text(performance.now() / 1000, still) : null;
+  }
+
+  /** The ball's radius (ball_size_3d, m); below 0.01, the real size. */
+  setBallSize(size: number): void {
+    if (size === this.ballSize) {
+      return;
+    }
+    this.ballSize = size;
+    this.onInvalidate?.();
+  }
+
   // ---- FieldRenderer
+
+  get canvas(): HTMLCanvasElement {
+    return this.renderer.domElement;
+  }
 
   /** Listens to the mouse on the element that holds the canvas (the HUD covers it). */
   attach(element: HTMLElement): void {
     this.detach();
-    // Before the controls': with a close-up camera, the wheel is its distance.
+    // Before the controls': the wheel steps the frames, not zooms (blockWheel).
     element.addEventListener('wheel', this.wheelListener, { passive: false });
     this.controlled = element;
     const c = new OrbitControls(this.perspective, element);
@@ -640,7 +806,8 @@ export class Render3D implements FieldRenderer {
   resize(width: number, height: number, dpr: number): void {
     this.width = Math.max(1, width);
     this.height = Math.max(1, height);
-    this.renderer.setPixelRatio(Math.min(dpr, 2));
+    this.pixelRatio = Math.min(dpr, 2);
+    this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(this.width, this.height);
     this.perspective.aspect = this.width / this.height;
     this.perspective.updateProjectionMatrix();
@@ -680,8 +847,20 @@ export class Render3D implements FieldRenderer {
       this.ballPerceived,
       // rcssserver tells that a player is a goalie only with its number.
       (p) => (this.perceptions ? (this.perceptions[index(p)]?.unum ?? 0) : 1),
+      // The line to the focus point from the center of the head drawn (§D,
+      // U30, U31): a figure's turned head, or the sphere over the cylinder.
+      (p) =>
+        this.figures?.headCenter(index(p)) ?? {
+          x: p.x,
+          y: this.headHeights[index(p)] ?? HEAD_HEIGHT,
+          z: p.y,
+        },
     );
     this.updateCamera(frame, view, dt, store, sp);
+    // Where the camera is: the realistic grass's stripes look by it, and a
+    // stand with it inside is not drawn.
+    this.grassUniforms.grassCamera.value.copy(this.camera.position);
+    this.stands.follow(this.camera.position);
     this.fitLabels(view);
     this.updateBars(view, sp);
     this.updateBallAids(scene, view, sp);
@@ -693,7 +872,16 @@ export class Render3D implements FieldRenderer {
     // (from the top camera) it is drawn as it was: the cylinders, first
     // drawn after the figures, all at the origin. A number of its own.
     this.renderer.info.render.frame++;
+    this.gpuTimer?.begin();
     this.renderer.render(this.scene, this.camera);
+    this.gpuTimer?.end();
+    if (this.fpsOn) {
+      const gpu = this.gpuTimer?.take();
+      if (gpu) {
+        this.fps.gpu(gpu.total, gpu.count);
+      }
+      this.fps.frame(now / 1000);
+    }
   }
 
   /** The overlays' texts where they are on the canvas (CSS pixels), for the HUD. */
@@ -774,6 +962,8 @@ export class Render3D implements FieldRenderer {
       s.material.map?.dispose();
       s.material.dispose();
     }
+    this.gpuTimer?.dispose();
+    this.gpuTimer = null;
     this.renderer.dispose();
     this.canvas.remove();
   }
@@ -795,6 +985,8 @@ export class Render3D implements FieldRenderer {
       this.cameraTarget = fit.target;
     }
     this.mode = mode;
+    // Another camera: its own distance again (zoom()).
+    this.zoomFactor = 1;
     this.applyShadows();
     this.snap = true;
     this.settled = mode === 'free' || mode === 'top';
@@ -826,13 +1018,14 @@ export class Render3D implements FieldRenderer {
   }
 
   /**
-   * The mowed stripes, the sky (with the haze over the far ground), the
-   * stands and the ball's pattern (which then rolls).
+   * The grass (plain, the mowed stripes, or realistic), the sky (with the
+   * haze over the far ground), the stands and the ball's pattern (which
+   * then rolls).
    */
   setScenery(scenery: Scenery): void {
     const s = this.scenery;
     if (
-      scenery.stripes === s.stripes &&
+      scenery.grass === s.grass &&
       scenery.sky === s.sky &&
       scenery.stands === s.stands &&
       scenery.ballPattern === s.ballPattern
@@ -840,6 +1033,7 @@ export class Render3D implements FieldRenderer {
       return;
     }
     this.scenery = { ...scenery };
+    this.grassUniforms.grassRealistic.value = scenery.grass === 'realistic' ? 1 : 0;
     this.sky.mesh.visible = scenery.sky;
     this.scene.fog = scenery.sky ? this.sky.fog : null;
     this.stands.group.visible = scenery.stands;
@@ -892,7 +1086,7 @@ export class Render3D implements FieldRenderer {
     if (this.ballRing.mesh.visible) {
       this.ballRing.update(at, a.ringRadius, mpp, color);
     }
-    const r = ballRadius(view.options, sp);
+    const r = ballRadius(this.ballSize, sp);
     const points =
       shown && a.trail && scene
         ? ballTrailPoints(scene.store, scene.frameIndex, scene.alpha, a.trailCycles, r)
@@ -906,12 +1100,16 @@ export class Render3D implements FieldRenderer {
     );
   }
 
-  /** The sun's shadows of the players and the goals (not from the top camera: they would crowd it). */
-  setShadows(on: boolean): void {
-    if (on === this.shadowsOn) {
+  /**
+   * The sun's shadows (not from the top camera: they would crowd it): none,
+   * simple (a soft ellipse under each player), or detailed (the shadow map
+   * of the players and the goals).
+   */
+  setShadows(mode: ShadowMode): void {
+    if (mode === this.shadowMode) {
       return;
     }
-    this.shadowsOn = on;
+    this.shadowMode = mode;
     this.applyShadows();
     this.onInvalidate?.();
   }
@@ -922,11 +1120,13 @@ export class Render3D implements FieldRenderer {
    * lit material's shader, and the first frames after it drew a black spot.
    */
   private applyShadows(): void {
-    const shown = this.shadowsOn && this.mode !== 'top';
-    this.sun.castShadow = this.shadowsOn;
+    const detailed = this.shadowMode === 'detailed';
+    const shown = detailed && this.mode !== 'top';
+    this.sun.castShadow = detailed;
     this.sun.shadow.autoUpdate = shown;
     this.sun.shadow.needsUpdate = shown;
     this.shadowGround.visible = shown;
+    this.blobs.visible = this.shadowMode === 'simple' && this.mode !== 'top';
   }
 
   /**
@@ -987,25 +1187,44 @@ export class Render3D implements FieldRenderer {
   }
 
   /**
-   * The wheel over a close-up camera: about 1.1 times as far (or near) a
-   * notch, within the distance's range. Other cameras leave the wheel to the
-   * controls, which make them free.
+   * The wheel steps the frames over the 3D view too (app.ts), as rcssmonitor
+   * 20: it is kept from the controls, which would zoom with it. The middle
+   * button still zooms them (docs/plan/2026-12-02-00_desktop-port.md §D, U29).
    */
-  private closeupWheel(e: WheelEvent): void {
-    if (!isCloseup(this.mode)) {
-      return;
-    }
+  private blockWheel(e: WheelEvent): void {
     e.preventDefault();
-    const lines = e.deltaMode === WheelEvent.DOM_DELTA_LINE;
-    const pixels =
-      e.deltaMode === WheelEvent.DOM_DELTA_PAGE ? e.deltaY * 400 : e.deltaY * (lines ? 33 : 1);
-    if (pixels === 0) {
-      return;
+    e.stopImmediatePropagation();
+  }
+
+  /**
+   * Z, X and Ctrl+Z over the 3D view (rcssmonitor CameraController::zoom):
+   * `factor` times as far (below 1 nearer). The free camera toward what it
+   * looks at; the close-up cameras their distance (the setting); the others
+   * (the broadcast, the goal and the top cameras, and the player camera
+   * without a player) by a zoom that goes back to 1 with another camera.
+   */
+  zoom(factor: number): void {
+    if (this.mode === 'free') {
+      this.cameraPosition = dollyPose(
+        { position: this.cameraPosition, target: this.cameraTarget },
+        factor,
+      ).position;
+      this.applyPerspective();
+      this.updateControls();
+    } else {
+      const z = zoomCamera(
+        this.mode,
+        { zoom: this.zoomFactor, closeupDistance: this.closeup.distance },
+        factor,
+      );
+      this.zoomFactor = z.zoom;
+      if (z.closeupDistance !== this.closeup.distance) {
+        this.setCloseup({ ...this.closeup, distance: z.closeupDistance });
+        this.onCloseupDistanceChange?.(z.closeupDistance);
+      }
     }
-    const { min, max } = CLOSEUP_RANGE.distance;
-    const d = Math.min(max, Math.max(min, this.closeup.distance * Math.exp(pixels * 0.001)));
-    this.setCloseup({ ...this.closeup, distance: d });
-    this.onCloseupDistanceChange?.(d);
+    this.settled = false;
+    this.onInvalidate?.();
   }
 
   /** The styles of the selected player's camera and what it draws; it starts again at once. */
@@ -1102,10 +1321,14 @@ export class Render3D implements FieldRenderer {
       numberHeight: LABEL_SCALE * this.labelK,
       largestNumber: this.largestNumber,
       shadows: {
+        mode: this.shadowMode,
         cast: this.sun.castShadow && this.shadowGround.visible,
         mapSize: this.sun.shadow.mapSize.x,
+        blobs: this.blobs.visible ? this.blobs.count : 0,
+        firstBlob: this.firstBlob(),
       },
       scenery: { ...this.scenery },
+      stands: this.stands.group.visible ? this.stands.shown() : [],
       ballTurn: this.ball.quaternion.toArray().map((v) => Math.round(v * 1e6) / 1e6),
       ballRing: {
         visible: this.ballRing.mesh.visible,
@@ -1122,10 +1345,32 @@ export class Render3D implements FieldRenderer {
         position: this.cameraPosition,
         target: this.cameraTarget,
         fov: this.mode === 'top' ? 0 : this.perspective.fov,
+        zoom: this.zoomFactor,
+        top: { x: this.ortho.position.x, z: this.ortho.position.z, halfHeight: this.ortho.top },
+      },
+      rendering: {
+        antialias: this.antialias,
+        contextAntialias: this.renderer.getContext().getContextAttributes()?.antialias ?? false,
+        renderers: this.renderers,
+        gpuTimer: this.gpuTimer !== null,
       },
       frameIndex: this.drawnFrame,
       drawCalls: this.renderer.info.render.calls,
     };
+  }
+
+  /** The first simple shadow drawn, from its instance's matrix (for the end-to-end tests). */
+  private firstBlob(): Render3DState['shadows']['firstBlob'] {
+    if (!this.blobs.visible || this.blobs.count === 0) {
+      return null;
+    }
+    const m = new Matrix4();
+    this.blobs.getMatrixAt(0, m);
+    const position = new Vector3();
+    const turn = new Quaternion();
+    const scale = new Vector3();
+    m.decompose(position, turn, scale);
+    return { x: position.x, z: position.z, length: scale.x, width: scale.z };
   }
 
   private get camera(): Camera {
@@ -1139,8 +1384,6 @@ export class Render3D implements FieldRenderer {
       return;
     }
     c.enabled = this.mode !== 'top' && this.mode !== 'player';
-    // The close-up cameras take the wheel for their distance (closeupWheel).
-    c.enableZoom = !isCloseup(this.mode);
     if (this.mode === 'free') {
       c.target.set(this.cameraTarget.x, this.cameraTarget.y, this.cameraTarget.z);
       c.update();
@@ -1167,6 +1410,9 @@ export class Render3D implements FieldRenderer {
     store: GameStore | null,
     sp: ServerParam,
   ): void {
+    if (this.mode === 'top') {
+      this.applyTop(frame);
+    }
     if (this.mode === 'free' || this.mode === 'top') {
       // The free camera starts from where the last camera was.
       if (this.mode === 'free' && this.snap) {
@@ -1233,7 +1479,30 @@ export class Render3D implements FieldRenderer {
     }
   }
 
+  /**
+   * The top camera's view: the whole pitch, or zoomed (zoom()) around the
+   * ball within the drawn ground.
+   */
+  private applyTop(frame: Frame | null): void {
+    const v = topView(this.width / this.height, this.zoomFactor, frame?.ball ?? { x: 0, y: 0 });
+    Object.assign(this.ortho, {
+      left: -v.halfWidth,
+      right: v.halfWidth,
+      top: v.halfHeight,
+      bottom: -v.halfHeight,
+    });
+    this.ortho.position.set(v.x, 300, v.z);
+    this.ortho.lookAt(v.x, 0, v.z);
+    this.ortho.updateProjectionMatrix();
+  }
+
+  /** Where a following camera goes, at the distance of the zoom (zoom(); the close-ups their own). */
   private pose(frame: Frame | null, view: ViewState, aspect: number): CameraPose {
+    const pose = this.followPose(frame, view, aspect);
+    return this.zoomFactor !== 1 && !isCloseup(this.mode) ? dollyPose(pose, this.zoomFactor) : pose;
+  }
+
+  private followPose(frame: Frame | null, view: ViewState, aspect: number): CameraPose {
     const ball = frame?.ball ?? { x: 0, y: 0 };
     switch (this.mode) {
       case 'goal-left':
@@ -1443,10 +1712,10 @@ export class Render3D implements FieldRenderer {
   }
 
   private updateField(view: ViewState, sp: ServerParam): void {
-    const key = fieldTextureKey(view, sp, this.scenery.stripes);
+    const key = fieldTextureKey(view, sp, this.scenery.grass);
     if (key !== this.fieldKey) {
       this.fieldKey = key;
-      paintFieldTexture(this.fieldCanvas, view, sp, this.scenery.stripes);
+      paintFieldTexture(this.fieldCanvas, view, sp, this.scenery.grass);
       this.fieldTexture.needsUpdate = true;
     }
   }
@@ -1559,11 +1828,22 @@ export class Render3D implements FieldRenderer {
       o.scale.setScalar(s);
       o.updateMatrix();
       this.pickHeads.setMatrixAt(n, o.matrix);
+      this.headHeights[i] = HEAD_HEIGHT * s;
       if (!asFigure) {
         this.heads.setMatrixAt(cylinders, o.matrix);
         this.heads.setColorAt(cylinders, color);
         ++cylinders;
       }
+
+      // Its simple shadow: from the feet away from the sun, as far as the
+      // top of the head's, as wide as the body (W16; drawn while simple).
+      const blob = blobShadow(p.x, p.y, (HEAD_HEIGHT + HEAD_RADIUS) * s, 2 * size.body * s);
+      o.position.set(blob.x, 0.01, blob.z);
+      o.rotation.set(0, blob.yaw, 0);
+      o.scale.set(blob.length, 1, blob.width);
+      o.updateMatrix();
+      this.blobs.setMatrixAt(n, o.matrix);
+      o.rotation.set(0, 0, 0);
 
       // The circle on the ground, in the team or state color, as the 2D outer circle.
       o.position.set(p.x, 0.02, p.y);
@@ -1653,7 +1933,7 @@ export class Render3D implements FieldRenderer {
         mesh.instanceColor.needsUpdate = true;
       }
     };
-    for (const mesh of [this.pickBodies, this.pickHeads, this.discs]) {
+    for (const mesh of [this.pickBodies, this.pickHeads, this.discs, this.blobs]) {
       done(mesh, n);
     }
     done(this.bodies, cylinders);
@@ -1942,7 +2222,7 @@ export class Render3D implements FieldRenderer {
     if (!ball || !shown) {
       return;
     }
-    const r = ballRadius(view.options, sp);
+    const r = ballRadius(this.ballSize, sp);
     this.ball.scale.setScalar(r);
     this.ball.position.set(ball.x, ballCenterHeight(ball, r), ball.y);
     // Rolled along its path with the pattern; plain, it shows no turn.

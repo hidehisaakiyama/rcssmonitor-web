@@ -4,6 +4,7 @@ import { PlayerStateBit, Side } from '../../src/core/constants';
 import { disabledPlayer } from '../../src/core/frame';
 import { DEFAULT_PLAYER_TYPE, DEFAULT_SERVER_PARAM } from '../../src/core/params';
 import {
+  BALL_SIZE_3D,
   ballCenterHeight,
   ballRadius,
   fitCameraPosition,
@@ -55,10 +56,20 @@ describe('3D scene geometry', () => {
     }
   });
 
+  it('sizes the ball by ball_size_3d, by default the real size', () => {
+    const sp = DEFAULT_SERVER_PARAM;
+    expect(BALL_SIZE_3D).toEqual({ real: 0, min: 0, max: 1 });
+    expect(ballRadius(BALL_SIZE_3D.real, sp)).toBe(0.085); // the server's ball_size
+    expect(ballRadius(0.009, sp)).toBe(0.085); // below 0.01: real too
+    expect(ballRadius(0.01, sp)).toBe(0.01);
+    expect(ballRadius(0.35, sp)).toBe(0.35);
+    expect(ballRadius(0, { ...sp, ball_size: 0.1 })).toBe(0.1);
+    // Not the 2D view's Ball Size.
+    expect(DEFAULT_VIEW_OPTIONS.ballSize).toBe(0.35);
+  });
+
   it('stands the ball at its height and fades its shadow', () => {
-    const r = ballRadius(DEFAULT_VIEW_OPTIONS, DEFAULT_SERVER_PARAM);
-    expect(r).toBe(0.35); // the 2D default Ball Size
-    expect(ballRadius({ ...DEFAULT_VIEW_OPTIONS, ballSize: 0 }, DEFAULT_SERVER_PARAM)).toBe(0.085);
+    const r = ballRadius(0.35, DEFAULT_SERVER_PARAM);
     const ground = { x: 0, y: 0, vx: 0, vy: 0 };
     expect(ballCenterHeight(ground, r)).toBe(0.35);
     expect(ballCenterHeight({ ...ground, z: 3 }, r)).toBe(3.35);

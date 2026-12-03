@@ -3,6 +3,10 @@
 // is not interpolated (the server may have moved everyone), nor is an
 // object that jumped further than it can move in one cycle (a move command,
 // a free kick placement).
+//
+// Live, the time drawn goes on by a clock (LiveClock, after rcssmonitor's
+// src/view3d/interpolate.cpp; docs/plan/2026-12-02-00_desktop-port.md §F,
+// W24), not by when each frame came.
 import { isAlive, type BallState, type Frame, type PlayerState } from '../../core/frame';
 import { normalizeAngle } from '../../core/geometry';
 
@@ -90,4 +94,98 @@ export function interpolateFrame(a: Frame, b: Frame | undefined, alpha: number):
     ball: lerpBall(a.ball, b.ball, t),
     players: a.players.map((p, i) => lerpPlayer(p, b.players[i], t)),
   };
+}
+
+/**
+ * Cycles a live game is drawn behind the newest frame: one, so that there
+ * is a frame to move toward. rcssmonitor's is two, for its figures' actions
+ * (W29 may choose that).
+ */
+export const LIVE_DELAY = 1;
+
+/** The frame to draw and the fraction of the way to the next one. */
+export interface FramePosition {
+  readonly index: number;
+  readonly alpha: number;
+}
+
+/**
+ * Live, the time to draw (in frames, with the fraction) by when the newest
+ * frame came: `delay` frames before the newest, going on by the simulation
+ * steps since it came; when the next frame is late, on up to the newest.
+ * With fewer frames, from the first.
+ * @param sinceNewest the simulation steps since the newest frame came
+ */
+export function liveTime(frameCount: number, sinceNewest: number, delay = LIVE_DELAY): number {
+  if (frameCount <= 0) {
+    return 0;
+  }
+  const latest = frameCount - 1;
+  const from = frameCount > delay ? latest - delay : 0;
+  const on = Math.max(0, Math.min(delay, sinceNewest));
+  return Math.min(latest, from + on);
+}
+
+/** The frames to draw at a time (in frames, with the fraction), within the frames. */
+export function positionAt(frameCount: number, time: number): FramePosition {
+  if (frameCount <= 0) {
+    return { index: 0, alpha: 0 };
+  }
+  const t = Math.max(0, Math.min(frameCount - 1, time));
+  const index = Math.min(Math.floor(t), frameCount - 1);
+  return { index, alpha: index < frameCount - 1 ? t - index : 0 };
+}
+
+/**
+ * The time a live game is drawn at, going on with the clock and drawn
+ * gently toward liveTime(). The newest frame is seen when the view is next
+ * drawn (up to a screen's frame later), and the network brings it early or
+ * late: following liveTime() itself, the time would jump by that at every
+ * frame, which shows on a fast ball. The clock goes on at the speed of the
+ * simulation, faster or slower (by TIME_CONSTANT) to catch up with
+ * liveTime(); it never goes back, and it jumps only when far from it
+ * (another game, a long pause).
+ */
+export class LiveClock {
+  /** Cycles over which the clock catches up with where the frames put it. */
+  static readonly TIME_CONSTANT = 3;
+  /** Farther than this (cycles) from it, the clock jumps there. */
+  static readonly SNAP = 2;
+  /** Cycles the clock goes on at most from one drawing to the next (after a pause). */
+  static readonly MAX_ELAPSED = 1;
+
+  private value = 0;
+  private valid = false;
+
+  /** The time drawn last (in frames, with the fraction). */
+  get time(): number {
+    return this.value;
+  }
+
+  /**
+   * Goes on to the next drawing.
+   * @param target where the frames put the time (liveTime())
+   * @param elapsed the simulation steps since the last drawing
+   * @param latest the newest frame: not beyond it
+   * @returns the time to draw at (in frames, with the fraction)
+   */
+  advance(target: number, elapsed: number, latest: number): number {
+    if (!this.valid || Math.abs(target - this.value) > LiveClock.SNAP) {
+      this.value = target;
+      this.valid = true;
+    } else {
+      // At the simulation's speed, faster when behind, slower (never
+      // backward) when ahead.
+      const step = Math.max(0, Math.min(LiveClock.MAX_ELAPSED, elapsed));
+      const rate = Math.max(0, Math.min(2, 1 + (target - this.value) / LiveClock.TIME_CONSTANT));
+      this.value += step * rate;
+    }
+    this.value = Math.max(0, Math.min(latest, this.value));
+    return this.value;
+  }
+
+  /** Starts again (not live): the next advance() jumps to its target. */
+  reset(): void {
+    this.valid = false;
+  }
 }

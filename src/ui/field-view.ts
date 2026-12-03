@@ -196,16 +196,20 @@ export class FieldView {
   private readonly tick = (now: number) => {
     this.frameRequest = requestAnimationFrame(this.tick);
     this.onTick?.(now);
-    const r = this.rendererValue;
-    const moving = r.kind === '3d' && ((this.animate?.() ?? false) || (r.animating?.() ?? false));
     if (
       this.dirty ||
-      moving ||
+      this.moving() ||
       (this.store !== null && this.store.revision !== this.drawnStoreRevision)
     ) {
       this.draw();
     }
   };
+
+  /** True while the 3D view is drawn on every frame (playing, live, a camera moving). */
+  private moving(): boolean {
+    const r = this.rendererValue;
+    return r.kind === '3d' && ((this.animate?.() ?? false) || (r.animating?.() ?? false));
+  }
 
   private updateSize(): void {
     const rect = this.element.getBoundingClientRect();
@@ -255,7 +259,17 @@ export class FieldView {
       : null;
     const guide = this.renderer.guide?.() ?? null;
     const labels = this.renderer.labels?.() ?? [];
-    this.hud.render(scene, this.view, measure, (x, y) => this.toField({ x, y }), guide, labels);
+    // "-" fps in the last frame before the view stops drawing, which stays.
+    const fps = this.renderer.fpsText?.(!this.moving()) ?? null;
+    this.hud.render(
+      scene,
+      this.view,
+      measure,
+      (x, y) => this.toField({ x, y }),
+      guide,
+      labels,
+      fps,
+    );
   }
 
   private toField(p: Vec2): Vec2 {

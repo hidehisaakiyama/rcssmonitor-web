@@ -1,11 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   applySettings,
+  CAMERA_3D_KEYS,
+  DEFAULT_APP_SETTINGS,
   defaultTargets,
+  PLAYERS_AND_BALL_3D_KEYS,
+  resetCamera3d,
+  resetPlayersAndBall3d,
+  resetView3d,
   SETTINGS,
   SettingsStore,
   settingsFromUrl,
   snapshot,
+  VIEW_3D_KEYS,
+  type AppSettings,
 } from '../../src/options/settings';
 import { DEFAULT_PALETTE } from '../../src/view/palette';
 
@@ -63,6 +71,93 @@ describe('settings', () => {
       score_board_font: { family: 'DejaVu Sans', size: 16, bold: true }, // 12 pt
       timer_interval: 50,
     });
+  });
+});
+
+describe("the settings of the 3D view's tabs", () => {
+  const tabs = [
+    ['3D', VIEW_3D_KEYS, resetView3d],
+    ['Players & Ball', PLAYERS_AND_BALL_3D_KEYS, resetPlayersAndBall3d],
+    ['Camera', CAMERA_3D_KEYS, resetCamera3d],
+  ] as const;
+
+  /** Every setting changed from its default. */
+  const changed = (): AppSettings => {
+    const t = defaultTargets();
+    expect(
+      applySettings(t, {
+        compass_3d: 'all',
+        minimap_3d: 'player',
+        fps_3d: true,
+        antialias_3d: false,
+        shadows_3d: false,
+        boards_3d: false,
+        banners_3d: false,
+        stands_3d: false,
+        grass_stripes_3d: false,
+        sky_3d: false,
+        player_model_3d: 'figure',
+        ball_pattern_3d: false,
+        ball_size_3d: 0.5,
+        ball_ring_3d: false,
+        ball_ring_radius_3d: 2,
+        ball_trail_3d: false,
+        ball_trail_cycles_3d: 12,
+        closeup_distance_3d: 30,
+        closeup_elevation_3d: 45,
+        player_camera_position: 'eye',
+        player_camera_direction: 'body',
+        player_camera_motion: 'instant',
+        player_camera_fov: 'view',
+        player_camera_sight: 'all',
+        player_camera_time_constant: 1,
+        player_camera_max_turn: 180,
+        player_camera_fixed_fov: 60,
+        camera_3d: 'top',
+        view_3d: true,
+      }),
+    ).toHaveLength(29);
+    return t.app;
+  };
+
+  it('are split into the three tabs as in rcssmonitor, each setting in one', () => {
+    const all = tabs.flatMap(([, keys]) => keys as readonly (keyof AppSettings)[]);
+    expect(new Set(all).size).toBe(all.length);
+    const app = changed();
+    // Every setting changed above that is not the camera or the 3D view itself is in a tab.
+    const inTabs = (Object.keys(app) as (keyof AppSettings)[]).filter(
+      (k) => app[k] !== DEFAULT_APP_SETTINGS[k] && k !== 'camera3d' && k !== 'view3d',
+    );
+    expect([...inTabs].sort()).toEqual([...all].sort());
+  });
+
+  it("each go back to the defaults by their tab's Default, the others not", () => {
+    for (const [name, keys, reset] of tabs) {
+      const app = changed();
+      reset(app);
+      for (const [other, otherKeys] of tabs) {
+        for (const k of otherKeys as readonly (keyof AppSettings)[]) {
+          const back = app[k] === DEFAULT_APP_SETTINGS[k];
+          expect(back, `${name}'s Default, ${other}: ${k}`).toBe(otherKeys === keys);
+        }
+      }
+      expect([app.camera3d, app.view3d]).toEqual(['top', true]);
+    }
+  });
+
+  it('have the FPS off, the smooth edges on and the real ball size by default', () => {
+    const t = defaultTargets();
+    expect([t.app.fps3d, t.app.antialias3d, t.app.ballSize3d]).toEqual([false, true, 0]);
+    expect(
+      settingsFromUrl(new URLSearchParams('fps-3d=on&antialias_3d=off&ball_size_3d=0.3')),
+    ).toEqual({ fps_3d: true, antialias_3d: false, ball_size_3d: 0.3 });
+    // The ball's radius within 0–1 m.
+    expect(applySettings(t, { ball_size_3d: 1.5 })).toEqual([]);
+    expect(applySettings(t, { ball_size_3d: -0.1 })).toEqual([]);
+    expect(applySettings(t, { ball_size_3d: 1 })).toEqual(['ball_size_3d']);
+    // The 2D view's ball size is its own.
+    expect(t.options.ballSize).toBe(0.35);
+    expect(snapshot(t)).toMatchObject({ ball_size_3d: 1, ball_size: 0.35 });
   });
 });
 

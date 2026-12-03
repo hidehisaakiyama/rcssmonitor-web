@@ -58,5 +58,10 @@ export interface FieldRenderer {
   labels?(): ScreenLabel[];
   /** Where the 3D camera is, for the compass and the minimap; null: none to draw. */
   guide?(): CameraGuide | null;
+  /**
+   * The frames per second for the HUD to write (3D, fps_3d), "-" for the
+   * rate when `still`: no frame is drawn after this one. Null: not shown.
+   */
+  fpsText?(still: boolean): string | null;
   dispose(): void;
 }

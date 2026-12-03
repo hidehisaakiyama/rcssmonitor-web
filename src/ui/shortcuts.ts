@@ -160,6 +160,8 @@ export function handleMonitorKey(actions: MonitorKeyActions, e: KeyboardEvent): 
 
 export interface WindowKeyActions {
   open(): void;
+  /** File > Browse Game Logs (Ctrl+Shift+B). */
+  browseLogs(): void;
   toggle3d(): void;
   nextCamera(): void;
   /**
@@ -167,6 +169,11 @@ export interface WindowKeyActions {
    * false for I in 2D, where it fits the field instead (handleViewKey).
    */
   viewpoint(next: boolean): boolean;
+  /**
+   * Z (in), X and Ctrl+Z (out) over the 3D view: its camera; false in 2D,
+   * where they zoom the field instead (handleViewKey).
+   */
+  zoom(out: boolean): boolean;
   toggleMenuBar(): void;
   playerTypes(): void;
   preference(): void;
@@ -175,8 +182,9 @@ export interface WindowKeyActions {
 
 /**
  * Window keys (rcssmonitor MainWindow::createActionsFile and
- * createActionsView): Ctrl+O, Ctrl+M (menu bar), Ctrl+H (player types),
- * Ctrl+V (preference), F11 and Alt+Enter (full screen).
+ * createActionsView): Ctrl+O, Ctrl+Shift+B (the game logs on GitHub),
+ * Ctrl+M (menu bar), Ctrl+H (player types), Ctrl+V (preference), F11 and
+ * Alt+Enter (full screen).
  */
 export function handleWindowKey(actions: WindowKeyActions, e: KeyboardEvent): boolean {
   const ctrl = e.ctrlKey || e.metaKey;
@@ -184,8 +192,19 @@ export function handleWindowKey(actions: WindowKeyActions, e: KeyboardEvent): bo
   if (e.key.toLowerCase() === 'i' && !e.altKey && !e.shiftKey) {
     return actions.viewpoint(ctrl);
   }
+  // Ctrl+Shift+B: the browser's bookmarks bar is not shown or hidden on the page
+  // (docs/plan/2026-12-03-00_log-browser.md D7; docs/parity.md §8).
+  if (ctrl && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b') {
+    actions.browseLogs();
+    return true;
+  }
   if (e.shiftKey) {
     return false;
+  }
+  // Z, X, Ctrl+Z: the 3D camera, as rcssmonitor 20 (MainWindow::zoomIn, zoomOut).
+  const k = e.key.toLowerCase();
+  if (!e.altKey && ((k === 'z' && !ctrl) || (k === 'x' && !ctrl) || (k === 'z' && ctrl))) {
+    return actions.zoom(k === 'x' || ctrl);
   }
   if (e.key === 'F11' && !ctrl && !e.altKey) {
     actions.fullScreen();
@@ -231,6 +250,7 @@ export interface KeySpec {
   /** KeyboardEvent.key. */
   readonly key: string;
   readonly ctrl?: boolean;
+  readonly shift?: boolean;
   readonly alt?: boolean;
 }
 
@@ -255,7 +275,7 @@ const KEY_NAMES: Readonly<Record<string, string>> = {
 
 export function keyLabel(k: KeySpec): string {
   const name = KEY_NAMES[k.key] ?? (k.key.length === 1 ? k.key.toUpperCase() : k.key);
-  return `${k.ctrl ? CTRL_LABEL : ''}${k.alt ? 'Alt+' : ''}${name}`;
+  return `${k.ctrl ? CTRL_LABEL : ''}${k.shift ? 'Shift+' : ''}${k.alt ? 'Alt+' : ''}${name}`;
 }
 
 const key = (k: string): KeySpec => ({ key: k });
@@ -266,6 +286,11 @@ const digits = (withCtrl: boolean): KeySpec[] =>
 /** Every key, with what it does (rcssmonitor's status tips). */
 export const SHORTCUTS: readonly Shortcut[] = [
   { group: 'File', keys: [ctrl('o')], action: 'Open a game log file' },
+  {
+    group: 'File',
+    keys: [{ key: 'b', ctrl: true, shift: true }],
+    action: 'Browse the game logs on GitHub, and open them',
+  },
   {
     group: 'Monitor',
     keys: [ctrl('c')],
@@ -296,8 +321,8 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { group: 'Window', keys: [key('F11'), { key: 'Enter', alt: true }], action: 'Full screen' },
   { group: 'Window', keys: [key('d')], action: 'Switch between the 2D and 3D views' },
   { group: 'Window', keys: [key('e')], action: 'The next camera of the 3D view' },
-  { group: 'View', keys: [key('z')], action: 'Zoom in' },
-  { group: 'View', keys: [key('x'), ctrl('z')], action: 'Zoom out' },
+  { group: 'View', keys: [key('z')], action: 'Zoom in (in 3D, the camera nearer)' },
+  { group: 'View', keys: [key('x'), ctrl('z')], action: 'Zoom out (in 3D, the camera farther)' },
   {
     group: 'View',
     keys: [key('i')],

@@ -3,16 +3,17 @@ import { describe, expect, it } from 'vitest';
 import { PITCH } from '../../src/core/constants';
 import type { Frame } from '../../src/core/frame';
 import type { GameStore } from '../../src/core/game-store';
-import { applySettings, defaultTargets, resetView3d } from '../../src/options/settings';
-import { ballSpinAt, MAX_ROLL, pentagonCenters } from '../../src/view/render3d/ball';
-import { BOARDS, TEXTURE_AREA } from '../../src/view/render3d/scene-math';
 import {
-  GRASS,
-  grassBands,
-  STAND_TOP,
-  standGeometry,
-  STANDS,
-} from '../../src/view/render3d/scenery';
+  applySettings,
+  defaultTargets,
+  resetPlayersAndBall3d,
+  resetView3d,
+  settingsFromUrl,
+  snapshot,
+} from '../../src/options/settings';
+import { ballSpinAt, MAX_ROLL, pentagonCenters } from '../../src/view/render3d/ball';
+import { TEXTURE_AREA } from '../../src/view/render3d/scene-math';
+import { GRASS, grassBands } from '../../src/view/render3d/scenery';
 
 describe('the grass', () => {
   it('is mowed in stripes across the pitch, an edge on the halfway line', () => {
@@ -29,40 +30,6 @@ describe('the grass', () => {
       bands.filter((b) => b.from >= -PITCH.length / 2 && b.to <= PITCH.length / 2),
     ).toHaveLength(20);
     expect(GRASS.width).toBeCloseTo(5.25);
-  });
-});
-
-describe('the stands', () => {
-  it('face the pitch and the sky, beyond the boards, along the touch lines only', () => {
-    for (const side of [-1, 1] as const) {
-      for (const end of [-1, 1] as const) {
-        const g = standGeometry(side, end);
-        const p = g.positions;
-        expect(p.length % 9).toBe(0);
-        for (let i = 0; i < p.length; i += 9) {
-          const v = (k: number) => new Vector3(p[i + k * 3], p[i + k * 3 + 1], p[i + k * 3 + 2]);
-          const [a, b, c] = [v(0), v(1), v(2)];
-          const n = new Vector3(g.normals[i], g.normals[i + 1], g.normals[i + 2]);
-          // Counterclockwise as seen from where they face: drawn from there only.
-          const facing = b.clone().sub(a).cross(c.clone().sub(a));
-          expect(facing.dot(n), `side ${side}, end ${end}, triangle ${i / 9}`).toBeGreaterThan(0);
-          for (const q of [a, b, c]) {
-            // Beyond the boards, on that side and half, no higher than the top row.
-            expect(q.z * side).toBeGreaterThanOrEqual(PITCH.width / 2 + BOARDS.offset);
-            expect(q.x * end).toBeGreaterThanOrEqual(0);
-            expect(Math.abs(q.x)).toBeLessThanOrEqual(STANDS.halfLength + 1e-9);
-            expect(q.y).toBeGreaterThanOrEqual(0);
-            expect(q.y).toBeLessThanOrEqual(STAND_TOP + 1e-9);
-          }
-          // Toward the pitch (or up, or out of the stadium at the back and the end).
-          if (n.y === 0 && n.x === 0) {
-            const back =
-              Math.abs(a.z) > PITCH.width / 2 + STANDS.front + STANDS.rows * STANDS.tread - 1e-6;
-            expect(n.z).toBe(back ? side : -side);
-          }
-        }
-      }
-    }
   });
 });
 
@@ -119,30 +86,70 @@ describe('the ball', () => {
 });
 
 describe('the scenery settings', () => {
-  it('are on by default, in the 3D tab', () => {
+  it('are on by default, in the 3D tab (the ball pattern in the Players & Ball tab)', () => {
     const t = defaultTargets();
     const a = t.app;
-    expect([a.grassStripes3d, a.sky3d, a.stands3d, a.ballPattern3d]).toEqual([
-      true,
+    expect([a.grass3d, a.sky3d, a.stands3d, a.ballPattern3d]).toEqual([
+      'stripes',
       true,
       true,
       true,
     ]);
     expect(
       applySettings(t, {
-        grass_stripes_3d: false,
+        grass_3d: 'realistic',
         sky_3d: false,
         stands_3d: false,
         ball_pattern_3d: false,
       }),
     ).toHaveLength(4);
-    expect([a.grassStripes3d, a.sky3d, a.stands3d, a.ballPattern3d]).toEqual([
-      false,
+    expect([a.grass3d, a.sky3d, a.stands3d, a.ballPattern3d]).toEqual([
+      'realistic',
       false,
       false,
       false,
     ]);
     resetView3d(a);
-    expect(a.sky3d).toBe(true);
+    expect([a.grass3d, a.sky3d, a.stands3d, a.ballPattern3d]).toEqual([
+      'stripes',
+      true,
+      true,
+      false,
+    ]);
+    resetPlayersAndBall3d(a);
+    expect(a.ballPattern3d).toBe(true);
+  });
+
+  it('read the on and off of earlier versions as the new choices (U25)', () => {
+    const t = defaultTargets();
+    const a = t.app;
+    expect(a.shadows3d).toBe('simple');
+    // Saved: the shadows' on was the shadow map; now the default, simple.
+    expect(applySettings(t, { shadows_3d: false, grass_stripes_3d: false })).toEqual([
+      'shadows_3d',
+      'grass_stripes_3d',
+    ]);
+    expect([a.shadows3d, a.grass3d]).toEqual(['off', 'plain']);
+    applySettings(t, { shadows_3d: true, grass_stripes_3d: true });
+    expect([a.shadows3d, a.grass3d]).toEqual(['simple', 'stripes']);
+    // Not saved under the old name again.
+    expect(snapshot(t)).not.toHaveProperty('grass_stripes_3d');
+    expect(snapshot(t)).toMatchObject({ shadows_3d: 'simple', grass_3d: 'stripes' });
+    // In the URL, as rcssmonitor's on and off, or the new names.
+    expect(settingsFromUrl(new URLSearchParams('shadows_3d=on&grass-stripes-3d=off'))).toEqual({
+      shadows_3d: 'simple',
+      grass_3d: 'plain',
+    });
+    expect(settingsFromUrl(new URLSearchParams('shadows_3d=off&grass_3d=realistic'))).toEqual({
+      shadows_3d: 'off',
+      grass_3d: 'realistic',
+    });
+    expect(settingsFromUrl(new URLSearchParams('shadows_3d=detailed'))).toEqual({
+      shadows_3d: 'detailed',
+    });
+    // An unknown name is left out (as rcssmonitor); 1 is on.
+    expect(settingsFromUrl(new URLSearchParams('shadows_3d=soft&grass_3d=1'))).toEqual({
+      grass_3d: 'stripes',
+    });
   });
 });

@@ -16,6 +16,8 @@ export interface ViewOptions {
   showPlayerType: boolean;
   showViewArea: boolean;
   showFocusPoint: boolean;
+  /** With showFocusPoint, the other players' focus points too (rcssmonitor 20). */
+  showAllFocusPoints: boolean;
   showIllegalDefense: boolean;
   showCatchArea: boolean;
   showTackleArea: boolean;
@@ -50,6 +52,7 @@ export const DEFAULT_VIEW_OPTIONS: Readonly<ViewOptions> = Object.freeze({
   showPlayerType: false,
   showViewArea: false,
   showFocusPoint: false,
+  showAllFocusPoints: false,
   showIllegalDefense: false,
   showCatchArea: false,
   showTackleArea: false,

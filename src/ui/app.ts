@@ -6,6 +6,7 @@ import { formatBytes } from '../core/number-format';
 import { fetchLog, HttpError, isMixedContent, logNameFromUrl, parseLogUrl } from '../io/fetch-log';
 import { describeFormat } from '../io/format';
 import { LiveClient, type LiveState } from '../io/live/client';
+import { createLogSource } from '../io/log-sources/sources';
 import { loadLogFile, type LoadedLog } from '../io/log-loader';
 import {
   connectionFromUrl,
@@ -13,6 +14,8 @@ import {
   saveConnection,
   type ConnectionSettings,
 } from '../options/connection';
+import { LocalListingCache } from '../options/log-list-cache';
+import { loadLogSources, saveLogSources } from '../options/log-sources';
 import {
   DEFAULT_APP_SETTINGS,
   closeupOptions,
@@ -31,12 +34,22 @@ import {
   type CameraMode,
   type Viewpoint,
 } from '../view/render3d/cameras';
+import { LiveClock, liveTime, positionAt, type FramePosition } from '../view/render3d/interpolate';
 import type { Render3D } from '../view/render3d/render3d';
-import { ViewState } from '../view/view-state';
+import { ViewState, ZOOM_RATIO } from '../view/view-state';
+import {
+  ColorScheme,
+  UI_COLOR_SCHEME_LABELS,
+  UI_COLOR_SCHEME_TIPS,
+  UI_COLOR_SCHEMES,
+  type UiColorScheme,
+} from './color-scheme';
 import { ContextMenu, type MenuItem } from './context-menu';
 import { ConfigDialog } from './dialogs/config-dialog';
 import { showConnectDialog } from './dialogs/connect-dialog';
+import { showErrorDialog } from './dialogs/error-dialog';
 import { createShortcutDialog, showAboutDialog } from './dialogs/help-dialogs';
+import { LogBrowserDialog } from './dialogs/log-browser-dialog';
 import { showOpenUrlDialog } from './dialogs/open-url-dialog';
 import type { Panel } from './dialogs/panel';
 import { PlayerTypeDialog } from './dialogs/player-type-dialog';
@@ -50,10 +63,12 @@ import {
   handleViewKey,
   handleWindowKey,
 } from './shortcuts';
-import { StatusBar } from './statusbar';
+import { StatusBar, type StatusLink } from './statusbar';
 import { Toolbar } from './toolbar';
 
 const TITLE = 'rcssmonitor-web';
+/** The title of rcssmonitor's message box of a URL that cannot be opened. */
+const URL_ERROR_TITLE = 'Open Game Log from URL';
 
 export class App {
   readonly view = new ViewState();
@@ -66,6 +81,8 @@ export class App {
   readonly settings: AppSettings = { ...DEFAULT_APP_SETTINGS };
   readonly config: ConfigDialog;
   readonly playerTypes: PlayerTypeDialog;
+  /** File > Browse Game Logs, made when it is shown first (as rcssmonitor's). */
+  private logBrowser: LogBrowserDialog | null = null;
   private readonly shortcuts: Panel;
   private readonly settingsStore: SettingsStore;
   private readonly root: HTMLElement;
@@ -73,6 +90,8 @@ export class App {
   private readonly toolbar: Toolbar;
   private readonly fileInput: HTMLInputElement;
   private readonly menu = new ContextMenu();
+  /** The color scheme of the page (View > UI Color Scheme). */
+  private readonly colorScheme = new ColorScheme();
   private connection: ConnectionSettings = loadConnection();
   private dialogOpen = false;
   /** A log is being read or parsed. */
@@ -90,6 +109,11 @@ export class App {
   /** When the newest frame arrived (performance.now()), for the live 3D view. */
   private lastFrameAt = 0;
   private lastFrameCount = 0;
+  /** The time the live 3D view is drawn at, and when it was drawn last (null: not live). */
+  private readonly liveClock = new LiveClock();
+  private lastLiveDraw: number | null = null;
+  /** The time of the screen frame being drawn (requestAnimationFrame's), null before the first. */
+  private tickAt: number | null = null;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -132,6 +156,9 @@ export class App {
       seek: (i) => p.goToIndex(i),
       goToCycle: (c) => p.goToCycle(c),
     });
+    // The tool bar's icons have the colors of the scheme shown.
+    this.toolbar.setScheme(this.colorScheme.scheme);
+    this.colorScheme.onChange = (scheme) => this.toolbar.setScheme(scheme);
 
     this.fileInput = document.createElement('input');
     Object.assign(this.fileInput, {
@@ -246,6 +273,7 @@ export class App {
   /** Shows the bars, sizes the field and sets up the player from `settings`. */
   private applyAppSettings(): void {
     const s = this.settings;
+    this.colorScheme.set(s.uiColorScheme);
     this.menubar.element.hidden = !s.showMenuBar;
     this.toolbar.element.hidden = !s.showToolBar;
     this.status.element.hidden = !s.showStatusBar;
@@ -259,22 +287,38 @@ export class App {
     this.updateToolbar();
   }
 
-  /** Gives the 3D view the settings of the preference dialog's 3D tab. */
+  /** Gives the 3D view the settings of the preference dialog's 3D, Players & Ball and Camera tabs. */
   private applyView3d(): void {
     void this.render3d?.then((r) => this.configure3d(r));
   }
 
-  /** The close-up and player cameras, the compass and the minimap, the boards and the banners. */
+  /** The settings of the 3D view's tabs, to the 3D renderer. */
   private configure3d(r: Render3D): void {
     const s = this.settings;
+    try {
+      r.setAntialias(s.antialias3d);
+    } catch (e) {
+      // WebGL could not be had again: the old renderer stays.
+      s.antialias3d = !s.antialias3d;
+      this.settingsChanged();
+      this.status.showMessage(
+        `The smooth edges could not be changed: ${e instanceof Error ? e.message : String(e)}`,
+        5000,
+      );
+      if (this.config.panel.isOpen) {
+        this.config.refresh();
+      }
+    }
+    r.setFps(s.fps3d);
     r.setCloseup(closeupOptions(s));
     r.setPlayerCamera(playerCameraOptions(s));
     r.setGuides({ compass: s.compass3d, minimap: s.minimap3d });
     r.setStadium({ boards: s.boards3d, banners: s.banners3d });
     r.setPlayerModel(s.playerModel3d);
     r.setShadows(s.shadows3d);
+    r.setBallSize(s.ballSize3d);
     r.setScenery({
-      stripes: s.grassStripes3d,
+      grass: s.grass3d,
       sky: s.sky3d,
       stands: s.stands3d,
       ballPattern: s.ballPattern3d,
@@ -311,7 +355,7 @@ export class App {
       return;
     }
     this.render3d ??= import('../view/render3d/render3d').then((m) => {
-      const r = new m.Render3D();
+      const r = new m.Render3D({ antialias: this.settings.antialias3d });
       r.setCameraMode(this.settings.camera3d);
       this.configure3d(r);
       // A drag makes the broadcast or goal camera free.
@@ -320,7 +364,7 @@ export class App {
         this.settingsChanged();
         this.updateToolbar();
       };
-      // The wheel over a close-up camera: kept as the setting of the 3D tab.
+      // Z or X with a close-up camera: kept as the setting of the Camera tab.
       r.onCloseupDistanceChange = (distance) => {
         this.settings.closeupDistance3d = distance;
         this.settingsChanged();
@@ -373,6 +417,13 @@ export class App {
         );
       });
     }
+  }
+
+  /** Chooses the color scheme of the page (View > UI Color Scheme), saved at once as rcssmonitor does. */
+  setColorScheme(scheme: UiColorScheme): void {
+    this.settings.uiColorScheme = scheme;
+    this.colorScheme.set(scheme);
+    this.saveSettings();
   }
 
   /** Saves the settings shortly after the last change. */
@@ -437,6 +488,19 @@ export class App {
     return true;
   }
 
+  /**
+   * Z, X and Ctrl+Z in 3D: the camera nearer or farther by ZOOM_RATIO, as
+   * rcssmonitor 20 (docs/plan/2026-12-02-00_desktop-port.md §D, W14); in 2D
+   * they zoom the field (handleViewKey).
+   */
+  private keyZoom(out: boolean): boolean {
+    if (!this.is3d) {
+      return false;
+    }
+    void this.render3d?.then((r) => r.zoom(out ? ZOOM_RATIO : 1 / ZOOM_RATIO));
+    return true;
+  }
+
   /** The viewpoints as menu items. */
   private viewpointItems(prefix: string): MenuItem[] {
     return VIEWPOINTS.map((vp) => ({
@@ -459,21 +523,38 @@ export class App {
 
   /**
    * The frame the 3D view shows and the fraction of the way to the next one.
-   * Live, it shows the frame before the newest, moving toward the newest
-   * over one simulation step: one cycle late, but smooth (§4.3).
+   * Live, the frame before the newest, moving toward the newest over one
+   * simulation step from when it came: one cycle late, but smooth (§4.3).
+   * The time drawn goes on by a clock that only leans toward that, so that
+   * it does not jump when a frame is seen early or late
+   * (docs/plan/2026-12-02-00_desktop-port.md §F, W24).
    */
-  private scenePosition(): { index: number; alpha: number } {
+  private scenePosition(): FramePosition {
     const p = this.playback;
     const store = p.store;
+    // The screen frame's time, as the newest frame's: when the frame drawn
+    // is shown, not when its drawing (slow in software) gets here.
+    const now = this.tickAt ?? performance.now();
+    const step = store?.serverParam.simulator_step || 100;
+    const elapsed = this.lastLiveDraw === null ? 0 : (now - this.lastLiveDraw) / step;
     if (!store) {
+      this.stopLiveClock();
       return { index: 0, alpha: 0 };
     }
     if (p.live && store.frameCount >= 2) {
-      const step = store.serverParam.simulator_step || 100;
-      const alpha = Math.min(1, (performance.now() - this.lastFrameAt) / step);
-      return { index: store.frameCount - 2, alpha };
+      this.lastLiveDraw = now;
+      const latest = store.frameCount - 1;
+      const target = liveTime(store.frameCount, (now - this.lastFrameAt) / step);
+      return positionAt(store.frameCount, this.liveClock.advance(target, elapsed, latest));
     }
+    this.stopLiveClock();
     return p.position();
+  }
+
+  /** Not live: the clock starts again where the frames put it. */
+  private stopLiveClock(): void {
+    this.liveClock.reset();
+    this.lastLiveDraw = null;
   }
 
   // ---- menus (MainWindow::createMenus)
@@ -490,6 +571,15 @@ export class App {
         id: 'file-open-url',
         label: 'Open Game Log from URL...',
         action: () => void this.openUrlDialog(),
+      },
+      {
+        id: 'file-browse-logs',
+        label: 'Browse Game Logs...',
+        shortcut: `${CTRL_LABEL}Shift+B`,
+        title:
+          'Browse the game logs on GitHub (e.g. those of RoboCup 2026) and on web servers ' +
+          '(e.g. archive.robocup.info), and open them.',
+        action: () => this.browseLogs(),
       },
     ];
   }
@@ -593,6 +683,18 @@ export class App {
         action: () => this.toggleFullScreen(),
       },
       {
+        kind: 'submenu',
+        id: 'view-color-scheme',
+        label: 'UI Color Scheme',
+        items: UI_COLOR_SCHEMES.map((scheme) => ({
+          id: `view-color-scheme-${scheme}`,
+          label: UI_COLOR_SCHEME_LABELS[scheme],
+          title: UI_COLOR_SCHEME_TIPS[scheme],
+          checked: s.uiColorScheme === scheme,
+          action: () => this.setColorScheme(scheme),
+        })),
+      },
+      {
         id: 'view-preference',
         label: 'Preference',
         shortcut: `${CTRL_LABEL}V`,
@@ -638,7 +740,7 @@ export class App {
       url = parseLogUrl(text, location.href);
     } catch (error) {
       this.status.clearMessage();
-      this.status.setText(`Cannot open the log: ${errorMessage(error)}`);
+      this.loadFailed(URL_ERROR_TITLE, `Cannot open the log: ${errorMessage(error)}`);
       return;
     }
     const name = logNameFromUrl(url);
@@ -695,6 +797,25 @@ export class App {
     }
   }
 
+  /**
+   * File > Browse Game Logs (Ctrl+Shift+B): the dialog of the sources kept
+   * (the defaults at first), made once; a log chosen in it opens from its
+   * URL, and the sources added and removed are kept.
+   */
+  browseLogs(): void {
+    if (!this.logBrowser) {
+      const cache = new LocalListingCache();
+      const dialog = new LogBrowserDialog(this.root, {
+        open: (url) => void this.openUrl(url),
+        createSource: (text) => createLogSource(text, { cache }),
+        sourcesChanged: (texts) => saveLogSources(texts),
+      });
+      dialog.setSources(loadLogSources());
+      this.logBrowser = dialog;
+    }
+    this.logBrowser.panel.show();
+  }
+
   /** Stops a download: another log or a connection takes over. */
   private cancelDownload(): void {
     if (this.download) {
@@ -711,18 +832,35 @@ export class App {
    */
   private downloadFailed(name: string, url: URL, error: unknown): void {
     if (error instanceof HttpError) {
-      this.status.setText(`${name}: ${error.message}`, url.href);
+      this.loadFailed(URL_ERROR_TITLE, `${name}: ${error.message}`, url.href);
       return;
     }
     // The browser does not tell a refusal (CORS) from a network failure.
     const reason = isMixedContent(url, location.href)
       ? 'a page served over https may not read http:// URLs'
       : 'the server may not let other sites read it, or it cannot be reached';
-    this.status.setText(
+    this.loadFailed(
+      URL_ERROR_TITLE,
       `Cannot read ${name}: ${reason}. Download it and open the file.`,
-      `${url.href}\n${errorMessage(error)}`,
+      url.href,
       { text: 'Download', href: url.href, title: `Open ${url.href} in a new tab` },
+      errorMessage(error),
     );
+  }
+
+  /**
+   * Tells that a log cannot be opened (docs/plan/2026-12-02-00_desktop-port.md
+   * §G): in the status bar, which keeps it (U36), and in an error dialog,
+   * as rcssmonitor's message box (U35, S23). `url` (the log's) and
+   * `reason` go to the status bar's tip; the dialog shows the URL under
+   * the text, and the link too (U37).
+   */
+  private loadFailed(title: string, text: string, url = '', link?: StatusLink, reason = ''): void {
+    this.status.setText(text, [url, reason].filter((s) => s !== '').join('\n'), link);
+    void showErrorDialog(this.root, title, text, {
+      ...(url ? { detail: url } : {}),
+      ...(link ? { link } : {}),
+    });
   }
 
   /** Shows the progress bar from 0 with a text. */
@@ -757,7 +895,8 @@ export class App {
         log.warnings.map((w) => `line ${w.line}: ${w.message}`).join('\n'),
       );
     } catch (error) {
-      this.status.setText(`${name}: ${errorMessage(error)}`);
+      // rcssmonitor's title of the message box ("Failed to read ...").
+      this.loadFailed('Error', `${name}: ${errorMessage(error)}`);
     } finally {
       this.loading = false;
       this.status.progress.hidden = true;
@@ -842,6 +981,7 @@ export class App {
   }
 
   private tick(now: number): void {
+    this.tickAt = now;
     const store = this.playback.store;
     if (store && store.frameCount !== this.lastFrameCount) {
       this.lastFrameCount = store.frameCount;
@@ -887,9 +1027,11 @@ export class App {
     }
     const windowKeys = {
       open: () => this.fileInput.click(),
+      browseLogs: () => this.browseLogs(),
       toggle3d: () => void this.toggle3d(),
       nextCamera: () => this.nextCamera(),
       viewpoint: (next: boolean) => this.keyViewpoint(next),
+      zoom: (out: boolean) => this.keyZoom(out),
       toggleMenuBar: () => this.toggleBar('showMenuBar'),
       playerTypes: () => this.playerTypes.panel.toggle(),
       preference: () => this.config.panel.toggle(),
@@ -916,10 +1058,12 @@ export class App {
     }
   }
 
-  /** The wheel steps frames: down is forward (MainWindow::wheelEvent). */
+  /**
+   * The wheel steps frames: down is forward (MainWindow::wheelEvent); in 3D
+   * too, as rcssmonitor 20 (Z, X and the middle button zoom the camera).
+   */
   private wheel(e: WheelEvent): void {
-    // In 3D, the wheel zooms the camera.
-    if (!this.store || this.is3d) {
+    if (!this.store) {
       return;
     }
     e.preventDefault();

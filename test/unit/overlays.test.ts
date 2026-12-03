@@ -350,19 +350,37 @@ describe('the 3D overlays', () => {
     expect(o.inspect()).toEqual({
       bodyLines: 2,
       neckLines: 2,
+      // The selected goalie's: the lines of the same noise (one for each step) and the spot.
       focusPoints: 1,
+      focusNoiseLines: 3,
+      focusSpots: 3,
       catchAreas: 1,
       tackleAreas: 2,
       kickAccelAreas: 1,
       pointtos: 2,
       offsideLines: 2,
       ballPath: 5,
+      // The line to its focus point from over the player, at the cylinder's head.
+      focusEye: { x: goalie.x, y: 1.65, z: goalie.y },
       labels: [
         expect.stringMatching(/^T=/),
         expect.stringMatching(/^MaxAccel=/),
         expect.stringMatching(/^T=/),
       ],
     });
+    // Or from where the figure's head is drawn.
+    const head = { x: goalie.x + 0.1, y: 2, z: goalie.y - 0.05 };
+    o.update(
+      frame([goalie, other]),
+      v,
+      sp,
+      () => type,
+      () => true,
+      true,
+      () => 1,
+      (p) => (p === goalie ? head : { x: p.x, y: 1.65, z: p.y }),
+    );
+    expect(o.inspect().focusEye).toEqual(head);
     // Those whose directions the player camera's player does not see have none,
     // nor the ball's path when it does not see the ball; the offside lines stay.
     o.update(
@@ -403,12 +421,15 @@ describe('the 3D overlays', () => {
       bodyLines: 2,
       neckLines: 2,
       focusPoints: 0,
+      focusNoiseLines: 0,
+      focusSpots: 0,
       catchAreas: 0,
       tackleAreas: 0,
       kickAccelAreas: 0,
       pointtos: 0,
       offsideLines: 0,
       ballPath: 0,
+      focusEye: null,
       labels: [],
     });
     o.dispose();

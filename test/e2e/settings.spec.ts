@@ -144,6 +144,118 @@ test('changes the view in the preference dialog and keeps it', async ({ page }) 
   await expect(dialog).toBeHidden();
 });
 
+test("has the 3D view's tabs of rcssmonitor, the details in tooltips", async ({ page }) => {
+  await openApp(page);
+  await page.keyboard.press('Control+v');
+  // All the tab names in sight (rcssmonitor too), in one row.
+  const tabs = page.locator('#config-dialog .tab');
+  await expect(tabs).toHaveText([
+    'Show',
+    'Canvas',
+    'Color',
+    'Font',
+    '3D',
+    'Players & Ball',
+    'Camera',
+  ]);
+  const bar = await page
+    .locator('#config-dialog .tab-bar')
+    .evaluate((e) => ({ scroll: e.scrollWidth, client: e.clientWidth }));
+  expect(bar.scroll).toBeLessThanOrEqual(bar.client);
+  const tops = await tabs.evaluateAll((list) => list.map((e) => e.getBoundingClientRect().top));
+  expect(new Set(tops).size).toBe(1);
+
+  // The groups of each tab, as rcssmonitor's.
+  const legends = (tab: string) => page.locator(`#config-tab-${tab}-page legend`).allTextContents();
+  expect(await legends('3d')).toEqual(['Guides', 'Rendering', 'Stadium']);
+  expect(await legends('players-ball')).toEqual(['Players', 'Ball']);
+  expect(await legends('camera')).toEqual(['Close-up Camera', 'Player Camera', 'Player Sight']);
+  await page.locator('#config-tab-3d').click();
+  for (const id of [
+    'fps-3d',
+    'antialias-3d',
+    'shadows-3d-detailed',
+    'sky-3d',
+    'grass-3d-realistic',
+  ]) {
+    await expect(page.locator(`#config-${id}`)).toBeVisible();
+  }
+  await expect(page.locator('#config-fps-3d')).not.toBeChecked();
+  await expect(page.locator('#config-antialias-3d')).toBeChecked();
+  await expect(page.locator('#config-3d-default')).toHaveAttribute(
+    'title',
+    'Set the defaults: Compass Off, Minimap Off, FPS Off, Smooth Edges On, Shadows Simple, ' +
+      'Boards On, Banners On, Stands On, Grass Stripes, Sky On',
+  );
+  await page.locator('#config-tab-players-ball').click();
+  await expect(page.locator('#config-players-ball-default')).toHaveAttribute(
+    'title',
+    'Set the defaults: Model Simple, Ball Pattern On, Size Real, Ring On (0.7 m), ' +
+      'Trail On (5 cycles)',
+  );
+
+  // No line below a row (W17): the details are in the tooltips, and a dotted
+  // line marks the texts that have one, the check boxes, the radio buttons
+  // and the headings too.
+  const dialog = page.locator('#config-dialog');
+  await page.locator('#config-tab-3d').click();
+  await expect(dialog.locator('.panel-note')).toHaveCount(0);
+  const dotted = (selector: string) =>
+    page.locator(selector).evaluate((e) => getComputedStyle(e).textDecorationStyle);
+  expect(await dotted('label:has(#config-fps-3d)')).toBe('dotted');
+  expect(await dotted('label:has(#config-compass-3d-all)')).toBe('dotted');
+  expect(await dotted('#config-tab-3d-page legend >> nth=0')).toBe('dotted');
+  expect(await dotted('label:has(#config-showFlag)')).not.toBe('dotted'); // no tooltip
+  await expect(page.locator('label:has(#config-antialias-3d)')).toHaveAttribute(
+    'title',
+    /Smooth the edges/,
+  );
+  await expect(page.locator('#config-tab-3d-page legend >> nth=0')).toHaveAttribute(
+    'title',
+    /whatever the Player Sight/,
+  );
+
+  // Descriptions: off with a mouse; on, the tooltips' texts under the items.
+  const toggle = page.locator('#config-descriptions');
+  await expect(toggle).not.toBeChecked();
+  const descriptions = page.locator('#config-tab-3d-page .config-desc');
+  await expect(descriptions.first()).toBeHidden();
+  await toggle.check();
+  await expect(descriptions.first()).toBeVisible();
+  await expect(page.locator('#config-tab-3d-page')).toContainText(
+    'Smooth Edges: Smooth the edges of the lines and the solids',
+  );
+  await expect(page.locator('#config-tab-3d-page')).toContainText(
+    'All Cameras: Shown with every camera but Top',
+  );
+  await page.locator('#config-tab-camera').click();
+  await expect(page.locator('#config-tab-camera-page')).toContainText(
+    'Distance (m): How far the close-up cameras are',
+  );
+  await toggle.uncheck();
+  await expect(page.locator('#config-tab-camera-page .config-desc').first()).toBeHidden();
+});
+
+test('shows the descriptions from the start on a touch screen', async ({ page }) => {
+  // Nothing can point at an item: CSS hover none.
+  await page.addInitScript(() => {
+    const matchMedia = window.matchMedia.bind(window);
+    window.matchMedia = (query: string) =>
+      query === '(hover: none)'
+        ? (Object.defineProperty(Object.create(matchMedia(query)), 'matches', {
+            value: true,
+          }) as MediaQueryList)
+        : matchMedia(query);
+  });
+  await openApp(page);
+  await page.keyboard.press('Control+v');
+  await expect(page.locator('#config-descriptions')).toBeChecked();
+  await page.locator('#config-tab-players-ball').click();
+  await expect(page.locator('#config-tab-players-ball-page')).toContainText(
+    'Ring Radius (m): The ring',
+  );
+});
+
 test('takes settings from the URL without saving them', async ({ page }) => {
   await openApp(page, '?show_flag=on&field_brush=0000ff&show-tool-bar=off&timer_interval=50');
   let s = await app(page);
@@ -159,6 +271,73 @@ test('takes settings from the URL without saving them', async ({ page }) => {
   expect(s.options.showFlag).toBe(false);
   expect(s.colors.field).toBe('#1fa01f');
   await expect(page.locator('.toolbar')).toBeVisible();
+});
+
+test("chooses the page's color scheme, with the icons' colors, and keeps it", async ({ page }) => {
+  // The colors shown: the page's background, and the play icon's.
+  const colors = () =>
+    page.evaluate(() => ({
+      theme: document.documentElement.dataset['theme'] ?? null,
+      background: getComputedStyle(document.body).backgroundColor,
+      icon: document.querySelector('#play-button path')?.getAttribute('fill') ?? null,
+    }));
+  const light = { background: 'rgb(255, 255, 255)', icon: '#303030' };
+  const dark = { background: 'rgb(22, 22, 24)', icon: '#e0e0e0' };
+  // The system's by default, also when it changes.
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await openApp(page);
+  await expect.poll(colors).toEqual({ theme: null, ...dark });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect.poll(colors).toEqual({ theme: null, ...light });
+
+  // View > UI Color Scheme: chosen, the system's no longer counts.
+  const choose = async (scheme: string) => {
+    await page.locator('#menu-view').click();
+    await page.locator('#view-color-scheme').hover();
+    await page.locator(`#view-color-scheme-${scheme}`).click();
+  };
+  await choose('dark');
+  await expect.poll(colors).toEqual({ theme: 'dark', ...dark });
+  // The play button keeps its icon of the scheme when it plays and stops.
+  await loadLog(page, 'json-sample.rcg.gz');
+  await page.keyboard.press('Space');
+  await expect(page.locator('#play-button rect')).toHaveAttribute('fill', '#e0e0e0');
+  await page.keyboard.press('Space');
+  await expect.poll(colors).toEqual({ theme: 'dark', ...dark });
+  // Saved at once (as rcssmonitor), and checked in the menu.
+  await page.reload();
+  await expect.poll(colors).toEqual({ theme: 'dark', ...dark });
+  await page.locator('#menu-view').click();
+  await page.locator('#view-color-scheme').hover();
+  await expect(page.locator('#view-color-scheme-dark')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.locator('#view-color-scheme-dark')).toHaveAttribute(
+    'title',
+    /dark color scheme/,
+  );
+  await page.keyboard.press('Escape');
+  await choose('light');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect.poll(colors).toEqual({ theme: 'light', ...light });
+  // From the URL, for the session only.
+  await openApp(page, '?ui_color_scheme=dark');
+  await expect.poll(colors).toEqual({ theme: 'dark', ...dark });
+  await openApp(page);
+  await expect.poll(colors).toEqual({ theme: 'light', ...light });
+});
+
+test('has its own icon in the page, without another file', async ({ page }) => {
+  await openApp(page);
+  const icon = page.locator('link[rel="icon"]');
+  await expect(icon).toHaveAttribute('type', 'image/svg+xml');
+  await expect(icon).toHaveAttribute('href', /^data:image\/svg\+xml/);
+  // It draws.
+  const width = await page.evaluate(async () => {
+    const img = new Image();
+    img.src = document.querySelector<HTMLLinkElement>('link[rel="icon"]')?.href ?? '';
+    await img.decode();
+    return img.naturalWidth;
+  });
+  expect(width).toBe(32);
 });
 
 test('lists the player types and sorts them', async ({ page }) => {
