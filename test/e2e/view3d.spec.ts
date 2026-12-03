@@ -779,17 +779,23 @@ test('flies the ball in the delayed live view where the next touch came before i
   }
 
   // 1 s (10 frames): drawn before their ends are known: on the ground for
-  // good, also looked at again after the live view.
+  // good, also looked at again after the live view. Which frames are drawn
+  // depends on the screen's frames (the frames come here 5 times as fast as
+  // the server's step): a kick whose few frames before its end is known are
+  // passed over flies (as in rcssmonitor). The long ball from 111 has 10 of
+  // them (its end, at 130, is known when 121 is drawn), always drawn into:
+  // at most the volley's drop from 0.38 m and its bounces, not 1.78 m up.
   ({ server, rows } = await watch(1));
   try {
-    expect(top(rows, 99, 129)).toBeCloseTo(r, 5);
+    expect(top(rows, 112, 120)).toBeLessThan(0.5 + r);
     expect(rows.at(-1)?.grounded ?? 0).toBeGreaterThan(0);
     await page.keyboard.press('ArrowLeft'); // out of live mode
     await page.evaluate('window.rcssmonitorWeb.showFrame(116)');
     await expect.poll(async () => (await scene(page))?.frameIndex).toBe(116);
     const s = await scene(page);
     expect(s?.ballFlight.active).toBe(true);
-    expect(s?.ball.y).toBeCloseTo(r, 5);
+    expect(s?.ballFlight.grounded).toBeGreaterThan(0);
+    expect(s?.ball.y).toBeLessThan(0.5 + r);
   } finally {
     await server.close();
   }
