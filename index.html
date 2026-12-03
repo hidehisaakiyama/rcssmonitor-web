@@ -526,6 +526,159 @@
       th[aria-sort='descending'] .sort-button::after {
         content: ' ▼';
       }
+      /* File > Browse Game Logs: 900 x 520 as rcssmonitor's, or the window. */
+      .log-browser-dialog .panel-body {
+        display: flex;
+        flex-direction: column;
+        width: min(900px, calc(100vw - 58px));
+        height: min(460px, calc(100vh - 128px));
+      }
+      .log-browser {
+        display: grid;
+        flex: 1;
+        grid-template-columns: minmax(120px, 220px) minmax(0, 1fr);
+        gap: 10px;
+        min-height: 0;
+      }
+      .log-sources-box,
+      .log-list-box {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+      }
+      .log-browser-label {
+        padding: 4px 0;
+        color: var(--muted);
+      }
+      .log-sources {
+        flex: 1;
+        margin: 0;
+        padding: 0;
+        overflow: auto;
+        list-style: none;
+        border: 1px solid var(--border);
+        border-radius: 4px;
+      }
+      .log-source {
+        padding: 2px 6px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+      .log-source[aria-selected='true'] {
+        background: var(--pressed);
+      }
+      .log-source-buttons {
+        display: flex;
+        gap: 6px;
+        margin-top: 4px;
+      }
+      .log-source-buttons .dialog-button {
+        flex: 1;
+        min-width: 0;
+      }
+      .log-filter-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 6px;
+        margin-bottom: 4px;
+      }
+      .log-filter-text,
+      .log-filter-choice,
+      .log-filter-day {
+        min-width: 0;
+        padding: 2px 4px;
+        color: var(--fg);
+        background: var(--button);
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        font: inherit;
+      }
+      .log-filter-text {
+        flex: 1 1 80px;
+      }
+      .log-filter-day:disabled {
+        opacity: 0.5;
+      }
+      .log-filter-check {
+        display: flex;
+        align-items: center;
+        gap: 3px;
+      }
+      .log-filter-space {
+        flex: 1;
+      }
+      .log-filter :focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 1px;
+      }
+      .log-tree-box {
+        flex: 1;
+        min-height: 0;
+        overflow: auto;
+        border: 1px solid var(--border);
+        border-radius: 4px;
+      }
+      .log-tree {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .log-tree thead th {
+        position: sticky;
+        top: 0;
+        text-align: left;
+        background: var(--bar);
+      }
+      .log-tree td {
+        padding: 1px 6px;
+        cursor: default;
+      }
+      .log-tree .log-cell-score {
+        text-align: center;
+      }
+      .log-tree .log-cell-size {
+        text-align: right;
+      }
+      .log-tree tbody tr[aria-selected='true'] {
+        background: var(--pressed);
+      }
+      .log-tree tbody tr:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: -2px;
+      }
+      .log-toggle {
+        display: inline-block;
+        width: 14px;
+        color: var(--muted);
+        cursor: pointer;
+      }
+      .log-browser-status {
+        min-height: 1.4em;
+        margin: 4px 0 0;
+      }
+      .log-browser-status.failure {
+        color: var(--error);
+      }
+      .log-browser-buttons {
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+        margin-top: 8px;
+      }
+      .log-browser-dialog .dialog-button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      .log-browser-dialog .dialog-button:focus-visible,
+      .log-sources:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 1px;
+      }
       .shortcut-table th,
       .shortcut-table td {
         padding: 2px 10px;
@@ -552,7 +705,8 @@
         box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
       }
       /* Room for a long URL. */
-      #open-url-dialog {
+      #open-url-dialog,
+      #add-source-dialog {
         width: 100%;
         max-width: min(640px, calc(100vw - 32px));
       }
