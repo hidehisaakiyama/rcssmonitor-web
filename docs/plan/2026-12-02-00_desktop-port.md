@@ -24,7 +24,7 @@
 | §F | ライブの時計 (§F。W24。U14) | F.7 (2026-12-02) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/15 |
 | §G | ログを開けないときのエラーのダイアログ (§G。U34〜U38、S23、S24) | G.7 (2026-12-03) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/31 |
 | — | 単独の計画: ログの一覧 (§6.1。W2。U3。RMW-02、[`2026-12-03-00_log-browser.md`](2026-12-03-00_log-browser.md)) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/25 |
-| — | 単独の計画: 宙を飛ぶボールと遅延ライブ (§6.2。W7、W8。U5) | — | (計画書を作るときに作る) |
+| — | 単独の計画: 宙を飛ぶボールと遅延ライブ (§6.2。W7、W8。U5。RMW-03、[`2026-12-03-01_ball-flight-live-delay.md`](2026-12-03-01_ball-flight-live-delay.md)) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/36 |
 | — | 単独の計画: 人型の動き (§6.3。W29。U17) | — | (計画書を作るときに作る) |
 | — | プレリリース 20.0.0-beta.5 (§5.3。U1、U18) | 5.3.1 (2026-12-02) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/16 |
 | — | プレリリース 20.0.0-beta.6 (§5.3。§B〜§G と W2。U39) | 5.3.2 (2026-12-03) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/33 |
@@ -1245,6 +1245,7 @@ W の番号はない (rcssmonitor のメッセージボックス)。U34〜U37。
 
 ### 6.2 宙を飛ぶボールと遅延ライブ (W7、W8)
 
+- **単独の計画書:** [`2026-12-03-01_ball-flight-live-delay.md`](2026-12-03-01_ball-flight-live-delay.md) (計画 ID RMW-03、計画 Issue https://github.com/hidehisaakiyama/rcssmonitor-web/issues/36)。2026-12-03 に作った。下の範囲と課題は、計画の作成の前に書いたもの。決めたことは、その計画書にある。
 - **W7 (宙を飛ぶボール):** rcssmonitor の `src/view3d/ball_flight_3d.cpp` (約 1,000 行) を移す。
   - **区間:** キック、タックル、キャッチ、衝突、プレイモードの変化、置き直しで区間に切る。
   - **浮かせ方:** 初速、次に触るまでの距離、パスの線の上の相手などから、浮かせるかと最高点を決める。
@@ -1470,3 +1471,17 @@ W の番号はない (rcssmonitor のメッセージボックス)。U34〜U37。
 - 版を上げ、リリースノートを書き、README を直した。初めは手元の develop で準備したが、ユーザから、develop には直接コミットしない決まりだと指摘を受けた。develop から切った `feature/release-20.0.0-beta.6` でコミットし、PR で取り込むことにした。`docs/release.md` の手順 1 と 3 も、ブランチと PR で進めるように直した。詳しくは 5.3.2。
 - リリースノートの既知の制限に、GPU が一度止まってデスクトップのセッションが落ちた件 (`docs/todo.md` §2) を書くことを、ユーザが了承した。
 - この後: 5.3.2 の「この後」のとおり。
+
+### 2026-12-03: §6.2 の計画書
+
+- §6.2 宙を飛ぶボールと遅延ライブ (W7、W8) の単独の計画書 [`2026-12-03-01_ball-flight-live-delay.md`](2026-12-03-01_ball-flight-live-delay.md) を作り、確定した。
+- 計画 ID は RMW-03。計画 Issue https://github.com/hidehisaakiyama/rcssmonitor-web/issues/36 を、この計画の計画 Issue https://github.com/hidehisaakiyama/rcssmonitor-web/issues/9 のサブ Issue にした。「Phase と Issue」の §6.2 の行に書いた。
+- ユーザが決めたこと (その計画書の D2〜D6):
+  - Phase は 3 つ (ログの再生で飛ぶボール、遅延ライブ、遅延ライブで飛ぶボール)。
+  - 遅延ライブの間の審判の操作: すぐ送り、知らせに画面の遅れを添える。Referee メニューの Change Playmode は、最新のフレームのボールから始める。
+  - キーパーの高低のキャッチは W29 に回す。
+  - URL の `live_delay` は秒数も受ける。
+- rcssmonitor に、遅延ライブの Change Playmode のボールの位置の Issue https://github.com/rcsoccersim/rcssmonitor/issues/86 を作った。
+- この後:
+  - その計画書のブランチ (`docs/ball-flight-live-delay-plan`) を PR で develop に取り込む。
+  - その後、ユーザの確認を受けて、その計画の Phase 1 に着手する。
