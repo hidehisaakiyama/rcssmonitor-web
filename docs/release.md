@@ -49,20 +49,17 @@ GitHub のドキュメント (Transferring a repository) によると、移し�
 
 ## 手順
 
-1. develop で `package.json` の版を上げる。急ぎの修正なら、main から切った `hotfix/*` で行う。
+1. develop から切ったリリースのブランチ `feature/release-X.Y.Z` で、`package.json` の版を上げる。develop と main には直接コミットしない。`feature/` の下にするのは、push で CI を動かすため (`release/*` では動かない)。急ぎの修正なら、main から切った `hotfix/*` で行う。
 
    ```sh
    npm version X.Y.Z --no-git-tag-version
    ```
 
 2. `docs/release-notes/vX.Y.Z.md` を書く (英語)。`docs/parity.md` と README の状態を確かめる。正式版 (20.0.0) では、README のベータの注記を消す。
-3. コミットして push し、CI が通るのを確かめる。そのブランチ (develop または `hotfix/*`) を main に取り込んで push し、main の CI も通るのを確かめる。develop は通常の merge で取り込む。`hotfix/*` のときは、その後に main を develop に取り込む (通常の merge)。
-
-   ```sh
-   git checkout main
-   git merge --no-ff develop
-   git push origin main
-   ```
+3. コミットして push し、CI が通るのを確かめる。取り込みは GitHub の PR で行う。
+   - `feature/release-X.Y.Z` を develop に取り込む (Squash Merge)。develop の CI が通るのを確かめる。
+   - develop を main に取り込む PR を作り、通常の merge (Create a merge commit) で取り込む。main の CI が通るのを確かめる。
+   - `hotfix/*` のときは、main に取り込む PR を作る。その後に main を develop に取り込む PR を作る (どちらも通常の merge)。
 
 4. main でタグを付けて push する。
 

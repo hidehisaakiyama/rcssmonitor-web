@@ -27,6 +27,7 @@
 | — | 単独の計画: 宙を飛ぶボールと遅延ライブ (§6.2。W7、W8。U5) | — | (計画書を作るときに作る) |
 | — | 単独の計画: 人型の動き (§6.3。W29。U17) | — | (計画書を作るときに作る) |
 | — | プレリリース 20.0.0-beta.5 (§5.3。U1、U18) | 5.3.1 (2026-12-02) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/16 |
+| — | プレリリース 20.0.0-beta.6 (§5.3。§B〜§G と W2。U39) | 5.3.2 (2026-12-03) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/33 |
 
 ## 1. 目的と方針
 
@@ -126,6 +127,7 @@ W2 では、ログの一覧とログのファイルを、ブラウザから他�
 | U36 | §G: エラーのダイアログを出しても、ステータスバーの今の文 (と Download のリンク) は残す。rcssmonitor はステータスバーを「Ready」に戻すが、ダイアログを閉じた後も何が起きたかがわかるように残す | 2026-12-03 (§G の作成時) |
 | U37 | §G: URL から読めないときは、エラーのダイアログにも、URL を新しいタブで開くリンク (Download) を置く (ステータスバーに置くときと同じとき)。rcssmonitor のメッセージボックスにはない | 2026-12-03 (§G の作成時) |
 | U38 | §G: 読めない形式のときの文に、読める形式の案内を足す。バイナリ (v1〜v3) では、rcssmonitor なら開けることも書く。ダイアログとステータスバーで同じ文にする | 2026-12-03 (§G の初め) |
+| U39 | §G を取り込んだ後に、プレリリース 20.0.0-beta.6 を出す。beta.5 の後に develop に入った §B〜§F、ログの一覧 (W2、RMW-02)、§G を出す (§5.3 の「beta.6 から」の決め方による) | 2026-12-03 (§G の取り込みの後) |
 
 各項目の採否は、§4 の表を検討して決めたものから足す。
 
@@ -246,11 +248,13 @@ rcssmonitor の TODO §2 の W1〜W29 のうち、Web 版に入れるかを検�
 - **章のブランチ:** 各章は、develop から切った `feature/*` (例 `feature/3d-small-fixes`) で行う。ブランチはユーザが GitHub で作る。
 - **取り込み:** 章ごとに PR を作り、Squash Merge で develop に取り込む。章の実装の記録 (X.7) は、実装と同じコミットに含める。
 - **単独の計画書:** 着手するときに作り、その計画のブランチで進める。
+- **プレリリース:** 版とリリースノートは、develop から切った `feature/release-X.Y.Z` でコミットし、PR で develop に取り込む。develop には直接コミットしない (2026-12-03、beta.6 から。`docs/release.md`)。
 
 ### 5.3 プレリリース
 
 - **beta.5:** §A を取り込んだ後に出す (U18)。develop にある再生ボタンの直し (`docs/todo.md` §1) も一緒に出す。手順は `docs/release.md` に従い、タグはユーザが付ける。
 - **beta.6 から:** 章を取り込むたびに、出すかをユーザが決める。決めたら、ここと「Phase と Issue」の表に足す。
+- **beta.6:** §G を取り込んだ後に出す (U39)。§B〜§F、ログの一覧 (W2)、§G が入る。準備は 5.3.2。
 - **20.0.0:** 正式リリース 20.0.0 は開発計画 §5 で行う。この計画で入れると決めた項目が済んでから出す (U1)。
 
 #### 5.3.1 20.0.0-beta.5 の準備 (2026-12-02)
@@ -265,6 +269,22 @@ rcssmonitor の TODO §2 の W1〜W29 のうち、Web 版に入れるかを検�
 - **README:** 「Beta.」の行の版を 20.0.0-beta.5 にした。ほかの説明は、§A の後も合っている。
 - **TODO:** `docs/todo.md` §1 の、再生ボタンの直しを次の版で出す項目を片付けた。
 - **この後:** コミットして develop に push し、CI を確かめる。develop を main に通常の merge で取り込み、main の CI を確かめてから、ユーザがタグ `v20.0.0-beta.5` を付けて push する (`docs/release.md` の手順 3〜5)。
+
+#### 5.3.2 20.0.0-beta.6 の準備 (2026-12-03)
+
+§G を develop (`9f10ab5`) に取り込んだ後に、`docs/release.md` の手順 1〜2 を、develop から切った `feature/release-20.0.0-beta.6` で行った。beta.5 は develop に直接コミットしたが、develop には直接コミットしない決まりなので、ブランチと PR で進める。`docs/release.md` の手順 1 と 3 も、そのように直した。
+
+- **版:** `npm version 20.0.0-beta.6 --no-git-tag-version` で、`package.json` と `package-lock.json` の版を 20.0.0-beta.6 にした。
+- **リリースノート:** `docs/release-notes/v20.0.0-beta.6.md` を書いた (英語)。beta.5 と同じ形で、次を書いた。
+  - 新しいもの: ログの一覧 (W2。出どころ、読み方、CORS の要件、絞り込み)、ログを開けないときのエラーのダイアログ (§G)、ツールバーのアイコンと favicon (W1)、UI の配色 (W3)、注視点 (W15)。
+  - 変わったもの: 設定ダイアログの 3D のタブを 3 つに (W17、W18)、3D のボールの大きさと既定の実寸 (W20。U11 のとおりリリースノートに書いた)、FPS となめらかな縁 (W22、W23)、影と芝の 3 択 (W16、W21)、観客席 (W28。rcssmonitor の 2 倍の大きさ)、3D のホイールと Z / X (W14)、ライブの時計 (W24)、前の版の設定の読み替え。
+  - 入れていないもの: beta.5 の一覧に、rcssmonitor 20 が URL から開く機能に足したもの (D5) を足した。
+  - 確かめた範囲: ヘッドレスの Chrome と Firefox (ログ、擬似サーバ、GitHub と Web サーバの代わり) と、ユーザの手での確認 (RoboCup2026、archive.robocup.info、もう 1 つの Web サーバの実際の一覧)。まだ確かめていないものに、Ctrl+Shift+B の横取りを足した。
+  - 既知の制限: GPU が一度止まったこと (`docs/todo.md` §2) を、起きた条件とともに書いた。
+- **README:** 「Beta.」の行の版を 20.0.0-beta.6 にした。冒頭の機能の一覧に、ログを URL とログの一覧からも開けることを足した。ほかの説明は、各章で直してある。
+- **`docs/parity.md`:** 各章で直してあり、beta.6 で足すことはなかった。
+- **`docs/release.md`:** 手順 1 を、develop から切った `feature/release-X.Y.Z` で行うように直した (develop と main には直接コミットしない。`feature/` の下にするのは、push で CI を動かすため)。手順 3 の取り込みを、手元の `git merge` と `git push` から、GitHub の PR に直した (リリースのブランチは develop に Squash Merge、develop は main に通常の merge)。
+- **この後:** コミットして `feature/release-20.0.0-beta.6` に push し、CI を確かめる。PR で develop に取り込む (Squash Merge)。その後、develop を main に取り込む PR (通常の merge) を作り、main の CI を確かめてから、ユーザがタグ `v20.0.0-beta.6` を付けて push する (`docs/release.md` の手順 3〜5)。
 
 ### 5.4 他のリポジトリ
 
@@ -1442,3 +1462,11 @@ W の番号はない (rcssmonitor のメッセージボックス)。U34〜U37。
 - `docs/parity.md` §5、README、`docs/todo.md` (§4.2 の項目を片付け、§6 に CI のフレークの 6 回目を書いた) を直した。
 - 確かめたこと: lint、format:check、型検査、単体テスト 42 ファイル 514 件、2 つのビルド、Chromium の E2E テスト 93 件 (足した 4 件と、直した 3 件を含む) が通った。
 - この後: コミットして push し、CI を確かめる。ユーザが、バイナリの rcg と読めない URL で確かめ、Firefox の E2E テストを動かす。その後、`feature/load-error-dialog` を PR で develop に取り込む。
+
+### 2026-12-03: 20.0.0-beta.6 の準備
+
+- §G を develop (`9f10ab5`) に取り込んだ後、ユーザが、次にプレリリース 20.0.0-beta.6 を出すと決めた (U39)。
+- プレリリースの Issue https://github.com/hidehisaakiyama/rcssmonitor-web/issues/33 を、この計画の計画 Issue のサブ Issue として作った (beta.5 の https://github.com/hidehisaakiyama/rcssmonitor-web/issues/16 と同じ形)。「Phase と Issue」の表に書いた。
+- 版を上げ、リリースノートを書き、README を直した。初めは手元の develop で準備したが、ユーザから、develop には直接コミットしない決まりだと指摘を受けた。develop から切った `feature/release-20.0.0-beta.6` でコミットし、PR で取り込むことにした。`docs/release.md` の手順 1 と 3 も、ブランチと PR で進めるように直した。詳しくは 5.3.2。
+- リリースノートの既知の制限に、GPU が一度止まってデスクトップのセッションが落ちた件 (`docs/todo.md` §2) を書くことを、ユーザが了承した。
+- この後: 5.3.2 の「この後」のとおり。
