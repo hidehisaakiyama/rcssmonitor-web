@@ -1019,6 +1019,15 @@ export class ConfigDialog {
             },
           ),
           this.check3d(
+            'config-ball-flight-3d',
+            'Flight',
+            BALL_FLIGHT_TOOLTIP,
+            () => app.ballFlight3d,
+            (on) => {
+              app.ballFlight3d = on;
+            },
+          ),
+          this.check3d(
             'config-ball-ring-3d',
             'Ring',
             BALL_RING_TOOLTIP,
@@ -1489,6 +1498,14 @@ const BALL_SIZE_2D_TOOLTIP =
 const BALL_PATTERN_TOOLTIP =
   'The ball with the twelve dark pentagons of a football, rolling along its path ' +
   '(at most a little under half a turn a cycle, so that a fast ball does not seem to turn back).';
+// rcssmonitor's, but for its live delay (W8, a later Phase of
+// docs/plan/2026-12-03-01_ball-flight-live-delay.md).
+const BALL_FLIGHT_TOOLTIP =
+  "In log replay, the ball flies in the air, virtually: today's server has no height. A kick " +
+  'is lofted when the log gives a reason (a long ball, a corner or a goal kick, a cross, ' +
+  'opponents near its way that did not touch it), low enough for the next player to touch it ' +
+  'and under the crossbar into a goal, then it bounces. A guess from the log. Not in a live ' +
+  'game as it comes: the next touches are not known yet.';
 const STANDS_TOOLTIP =
   'Stands of one tier along both touch lines and behind both goals, the corners open. The fans ' +
   "in the team colors toward their team's end, behind a goal mostly the team that keeps it. A " +
@@ -1532,6 +1549,7 @@ function defaultPlayersBall3d(): string {
   return [
     `Model ${choiceLabel(PLAYER_MODELS_3D, d.playerModel3d)}`,
     `Ball Pattern ${onOff(d.ballPattern3d)}`,
+    `Flight ${onOff(d.ballFlight3d)}`,
     `Size ${size}`,
     `Ring ${onOff(d.ballRing3d)} (${d.ballRingRadius3d} m)`,
     `Trail ${onOff(d.ballTrail3d)} (${d.ballTrailCycles3d} cycles)`,

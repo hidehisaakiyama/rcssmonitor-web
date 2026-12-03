@@ -98,6 +98,7 @@ describe("the settings of the 3D view's tabs", () => {
         sky_3d: false,
         player_model_3d: 'figure',
         ball_pattern_3d: false,
+        ball_flight_3d: true,
         ball_size_3d: 0.5,
         ball_ring_3d: false,
         ball_ring_radius_3d: 2,
@@ -116,7 +117,7 @@ describe("the settings of the 3D view's tabs", () => {
         camera_3d: 'top',
         view_3d: true,
       }),
-    ).toHaveLength(29);
+    ).toHaveLength(30);
     return t.app;
   };
 

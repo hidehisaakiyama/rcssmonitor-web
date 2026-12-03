@@ -98,6 +98,8 @@ export interface AppSettings {
   sky3d: boolean;
   stands3d: boolean;
   ballPattern3d: boolean;
+  /** The ball flies in the air, virtually, in log replay (render3d/ball-flight.ts). */
+  ballFlight3d: boolean;
   /** The ball's radius in the 3D view (m); below 0.01, the real size (scene-math.ts ballRadius). */
   ballSize3d: number;
   /** The ring around the ball and its trail (render3d/ball-aids.ts). */
@@ -140,6 +142,7 @@ export const DEFAULT_APP_SETTINGS: Readonly<AppSettings> = Object.freeze({
   sky3d: true,
   stands3d: true,
   ballPattern3d: true,
+  ballFlight3d: false,
   ballSize3d: BALL_SIZE_3D.real,
   ballRing3d: true,
   ballRingRadius3d: BALL_AIDS.ringRadius,
@@ -188,6 +191,7 @@ export const VIEW_3D_KEYS = [
 export const PLAYERS_AND_BALL_3D_KEYS = [
   'playerModel3d',
   'ballPattern3d',
+  'ballFlight3d',
   'ballSize3d',
   'ballRing3d',
   'ballRingRadius3d',
@@ -377,6 +381,7 @@ export const SETTINGS: readonly Entry[] = [
   appBool('sky_3d', 'sky3d'),
   appBool('stands_3d', 'stands3d'),
   appBool('ball_pattern_3d', 'ballPattern3d'),
+  appBool('ball_flight_3d', 'ballFlight3d'),
   appNumber('ball_size_3d', 'ballSize3d', BALL_SIZE_3D),
   appBool('ball_ring_3d', 'ballRing3d'),
   appNumber('ball_ring_radius_3d', 'ballRingRadius3d', BALL_AIDS.ringRange),

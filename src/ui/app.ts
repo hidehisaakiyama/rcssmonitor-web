@@ -224,6 +224,7 @@ export class App {
     this.field.onTick = (now) => this.tick(now);
     this.field.position = () => this.scenePosition();
     this.field.animate = () => this.playback.playing || this.playback.live;
+    this.field.live = () => this.playback.live;
     this.field.onPointerField = (pos) => {
       this.status.setMousePos(pos ? `(${pos.x.toFixed(2)}, ${pos.y.toFixed(2)})` : '');
     };
@@ -317,6 +318,7 @@ export class App {
     r.setPlayerModel(s.playerModel3d);
     r.setShadows(s.shadows3d);
     r.setBallSize(s.ballSize3d);
+    r.setBallFlight(s.ballFlight3d);
     r.setScenery({
       grass: s.grass3d,
       sky: s.sky3d,

@@ -138,7 +138,8 @@ import {
   type PlayerModel,
 } from './figures/figures';
 import { GpuTimer } from './gpu-timer';
-import { interpolateFrame } from './interpolate';
+import { ballFlightOf, type BallFlight } from './ball-flight';
+import { ballRolls, interpolateFrame } from './interpolate';
 import { Overlays, type OverlayState } from './overlays';
 import { DEFAULT_PLAYER_CAMERA, PlayerCamera, type PlayerCameraOptions } from './player-camera';
 import {
@@ -252,6 +253,15 @@ const CARD_WIDTH = 0.42;
 export interface Render3DState {
   readonly ball: { readonly visible: boolean } & World;
   readonly shadow: { readonly visible: boolean } & World;
+  /** How dark the ball's shadow is: fainter the higher the ball. */
+  readonly shadowOpacity: number;
+  /**
+   * The ball flying (ball_flight_3d): the setting, whether it flies in the
+   * frames drawn, and how many kicks of them are lofted.
+   */
+  readonly ballFlight: { readonly on: boolean; readonly active: boolean; readonly lofted: number };
+  /** The highest center of the ball's trail drawn (m). */
+  readonly ballTrailTop: number;
   readonly players: number;
   /** Of them, drawn as cylinders (the others as figures). */
   readonly cylinders: number;
@@ -467,6 +477,12 @@ export class Render3D implements FieldRenderer {
   private readonly ball: Mesh;
   /** The setting ball_size_3d (m): below 0.01, the real size (ballRadius). */
   private ballSize: number = BALL_SIZE_3D.real;
+  /** The setting ball_flight_3d: the ball flies in the air, virtually (ball-flight.ts). */
+  private ballFlightOn = false;
+  /** The ball flying in the frames drawn last, if it does (active), for the trail and the tests. */
+  private flight: BallFlight | null = null;
+  /** The highest center of the trail drawn last (m), for the tests. */
+  private trailTop = 0;
   private readonly ballMaterial: MeshLambertMaterial;
   private readonly setBallPatterned: (on: boolean) => void;
   private readonly sky = new Sky();
@@ -760,6 +776,18 @@ export class Render3D implements FieldRenderer {
     this.onInvalidate?.();
   }
 
+  /**
+   * The ball flies in the air, virtually, in log replay (ball_flight_3d;
+   * docs/plan/2026-12-03-01_ball-flight-live-delay.md 4.1, W7).
+   */
+  setBallFlight(on: boolean): void {
+    if (on === this.ballFlightOn) {
+      return;
+    }
+    this.ballFlightOn = on;
+    this.onInvalidate?.();
+  }
+
   // ---- FieldRenderer
 
   get canvas(): HTMLCanvasElement {
@@ -829,7 +857,11 @@ export class Render3D implements FieldRenderer {
 
     const store = scene?.store ?? null;
     const sp = store?.serverParam ?? DEFAULT_SERVER_PARAM;
-    const frame = scene ? interpolateFrame(scene.frame, scene.next, scene.alpha) : null;
+    const frame = this.withFlight(
+      scene ? interpolateFrame(scene.frame, scene.next, scene.alpha) : null,
+      scene,
+      sp,
+    );
     this.drawnFrame = scene?.frameIndex ?? -1;
     this.updateSight(scene, view, sp);
     this.updateField(view, sp);
@@ -1041,6 +1073,33 @@ export class Render3D implements FieldRenderer {
     this.onInvalidate?.();
   }
 
+  /**
+   * The frame drawn with the ball at the height of its flight (in log
+   * replay, with ball_flight_3d; not live, the next touches not known yet):
+   * the ball and its shadow drawn there. Moving between two frames as the
+   * interpolation moves it, else at the frame's height (rcssmonitor's
+   * FrameBuilder3D::build). As it is without a flight: the ball on the
+   * ground, or a log with heights of its own (a 2.5D server).
+   */
+  private withFlight(
+    frame: Frame | null,
+    scene: SceneSnapshot | null,
+    sp: ServerParam,
+  ): Frame | null {
+    this.flight = null;
+    if (!frame || !scene || !this.ballFlightOn || scene.live) {
+      return frame;
+    }
+    const flight = ballFlightOf(scene.store, ballRadius(this.ballSize, sp));
+    if (!flight.active) {
+      return frame;
+    }
+    this.flight = flight;
+    const moves = scene.next !== undefined && ballRolls(scene.frame, scene.next);
+    const z = flight.heightAt(scene.frameIndex, moves ? scene.alpha : 0);
+    return { ...frame, ball: { ...frame.ball, z } };
+  }
+
   /** The ring around the ball and its trail. */
   setBallAids(aids: BallAids): void {
     const a = this.ballAids;
@@ -1089,8 +1148,9 @@ export class Render3D implements FieldRenderer {
     const r = ballRadius(this.ballSize, sp);
     const points =
       shown && a.trail && scene
-        ? ballTrailPoints(scene.store, scene.frameIndex, scene.alpha, a.trailCycles, r)
+        ? ballTrailPoints(scene.store, scene.frameIndex, scene.alpha, a.trailCycles, r, this.flight)
         : [];
+    this.trailTop = points.reduce((top, p) => Math.max(top, p.y), 0);
     this.ballTrail.update(
       points,
       world(this.camera.position),
@@ -1312,6 +1372,13 @@ export class Render3D implements FieldRenderer {
     return {
       ball: at(this.ball),
       shadow: at(this.shadow),
+      shadowOpacity: this.shadowMaterial.opacity,
+      ballFlight: {
+        on: this.ballFlightOn,
+        active: this.flight !== null,
+        lofted: this.flight?.segments.filter((s) => s.loft !== 'none').length ?? 0,
+      },
+      ballTrailTop: this.trailTop,
       ...this.counts,
       staminaBars: this.staminaBars,
       overlays: this.overlays.inspect(),

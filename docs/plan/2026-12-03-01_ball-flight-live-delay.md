@@ -14,7 +14,7 @@
 
 | Phase | 内容 | 実装の記録 | Issue |
 |---|---|---|---|
-| 1 | 宙を飛ぶボール (ログの再生) (§4.1。D1、D5、S1〜S6) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/37 |
+| 1 | 宙を飛ぶボール (ログの再生) (§4.1。D1、D5、S1〜S6、S15、S16) | 4.1.2 (2026-12-03) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/37 |
 | 2 | 遅延ライブ (§4.2。D3、D4、D6、S7〜S13) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/38 |
 | 3 | 遅延ライブで飛ぶボール (§4.3。S3、S14) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/39 |
 
@@ -149,14 +149,18 @@ rcssmonitor 20 の 3D 表示にある 2 つの機能を Web 版に移す。ど�
 | S12 | 遅れの秒数の 0.5 秒の刻みは、設定の表の数の範囲に、刻み (`step`) を足して扱う。保存した値、URL、設定ダイアログの値を、同じ規則で読む: 刻みに丸め、範囲に収め、数でなければ前の値のまま | rcssmonitor の `setLiveDelaySeconds()` と同じ規則を、1 か所に書く |
 | S13 | 設定の名前、既定、範囲、置き場所、ボタン、メニュー、文言は、rcssmonitor と同じにする。キーは割り当てない | 総合の計画 S8。rcssmonitor の Live Delay にもキーはない (Live Mode は Ctrl+L) |
 | S14 | 遅らせないライブ (今の 1 サイクル遅れ) では、ボールを飛ばさない | rcssmonitor と同じ。1〜2 サイクルの遅れでは、ほとんどのキックが、終わりのわかる前に描かれる |
+| S15 | rcssmonitor が 32 ビットの float で持つ値 (ボールと選手の位置、区間の始まりの高さ、上向きの初速、届く高さ、最高点、好みとの差など) は、`Math.fround` で同じ丸めをする。float の定数 (例: 0.3 m、0.6) も `Math.fround` した値にする (2026-12-03、Phase 1) | 上向きの初速は、1,500 の候補を float の大小で比べて選ぶ。丸めが違うと、まれに別の初速が選ばれる。丸めをそろえて、手元の 8 本のログで、rcssmonitor のコードとビットまで同じ結果になった (4.1.2) |
+| S16 | 「ライブ」は、接続しているかではなく、ライブのモード (`Playback.live`。最新を追っている) で見る。描くフレームの情報 (`SceneSnapshot`) に `live` を足して 3D に渡す。接続中でも、コマ送りなどで過去を見ているときは、ログの再生と同じく飛ばす (2026-12-03、Phase 1) | rcssmonitor も、ライブのモード (`LogPlayer` の live mode) で決める (`FrameBuilder3D::setLive()`) |
 
 ### 3.3 Phase の初めに決めること
 
-- **Phase 1:**
-  - **E2E テストのログ:** サンプルのログ (`json-sample.rcg.gz`) に、宙に飛ぶ区間があるかを確かめる。なければ、長いボールを含む短いログを作る (テストの中で作るか、`test/fixtures/` に置く)。このログは、Phase 3 の擬似サーバのテストでも使う。
+- **Phase 1:** (2026-12-03 に決めた。4.1.2)
+  - **E2E テストのログ:** サンプルのログ (`json-sample.rcg.gz`) に、宙に飛ぶ区間があるかを確かめる。なければ、長いボールを含む短いログを作る (テストの中で作るか、`test/fixtures/` に置く)。このログは、Phase 3 の擬似サーバのテストでも使う。→ サンプルのログに、長いボールが 3 本 (どれもバウンドする)、少し浮かせるパスが 9 本あった。新しいログは作らず、サンプルのログを使う。
 - **Phase 2:**
   - **知らせの文:** D3 で、ステータスバーの知らせに添える文 (案: `Kick off (the view is 3.0 s behind)`)。
   - **フレームが途切れたとき:** サーバが送るのを止めたときの扱い。rcssmonitor は扱っていない。2D は最新まで進み、3D は、フレームが届き直したときに時計が跳ぶ。擬似サーバの pause で確かめ、扱うかを決める。
+- **Phase 3:** (2026-12-03、Phase 1 で足した)
+  - **作り直しの時間:** ライブでフレームが届くたびに区間を作り直す時間を、ブラウザで測る。Phase 1 で Node.js で測ると、1 回 1.3〜2.7 ms で、rcssmonitor (C++) の 0.14〜0.2 ms より 1 桁遅かった (4.1.2)。描画の妨げになるなら、触れた所を、増えたフレームの近くだけ見直すなど、速くする方法を決める。
 
 ## 4. 設計
 
@@ -219,6 +223,73 @@ rcssmonitor 20 の 3D 表示にある 2 つの機能を Web 版に移す。ど�
 - **文書:**
   - `docs/parity.md` に、宙を飛ぶボールの行を足す。
   - README の 3D の設定に書く。方法の出典 (畠山らの研究) を、rcssmonitor と同じく書く。
+
+#### 4.1.2 実装 (2026-12-03)
+
+- **Phase の初めに決めたこと (3.3):** サンプルのログ (`json-sample.rcg.gz`) に、長いボールが 3 本、少し浮かせるパスが 9 本あったので、E2E テストにはそれを使う。
+- **入れたもの:**
+  - `src/view/render3d/ball-flight.ts`: rcssmonitor の `BallFlight` を移した。three.js に依存しない (S1)。
+    - 定数: rcssmonitor と同じ値。float の定数は `Math.fround` した値 (S15)。
+    - 関数: `BallFlight.height()`、`variety()`、`stopCycles()`、`kickableDistance()`。
+    - `BallFlight`: `update(frames, sp, ballRadius)`、`active`、`segments`、`heightAt()`、`heightAtFrame()`、`clear()`。区切り、浮かせ方、弾道は rcssmonitor の `build()`、`heights()`、`loft()` と同じ。
+    - フレームの数と最初と最後のフレームとパラメータが同じなら、何もしない。フレームが増えたら作り直し、変わらない区間の浮かせ方を使い回す (S2)。
+    - `ballFlightOf(store, radius)`: `GameStore` ごとに `WeakMap` に取っておく。
+    - ライブの扱い (`decided()`、地面に置く区間) は Phase 3 で足す。
+  - `src/view/render3d/render3d.ts`:
+    - `setBallFlight(on)` (設定 `ball_flight_3d`)。
+    - 描く前に、補間したフレームのボールの高さ (`ball.z`) を、飛ぶボールの高さに置き換える (`withFlight()`。rcssmonitor の `FrameBuilder3D::build()`)。ボールが補間で動くとき (`ballRolls()`) は割合つきの高さ、そうでないときはフレームの高さ。ボールと影は、今の式 (`ballCenterHeight()`、`shadowOpacity()`) でその高さに描く (S5)。
+    - 飛ばすのは、設定がオンで、ライブのモードでないとき (S16)。ボールの半径は 3D のボールの大きさ (`ballRadius()`)。
+    - テスト用の状態 (`inspect()`) に、影の濃さ、飛ぶボールの状態 (設定、飛んでいるか、浮かせたキックの数)、軌跡の最も高い点を足した。
+  - `src/view/render3d/ball-aids.ts`: `ballTrailPoints()` が飛ぶボールを受け取り、各フレームの高さと、頭と尾の補間の位置の弧の上の高さを使う (rcssmonitor の `trailPoints()`)。
+  - `src/view/renderer.ts`、`src/ui/field-view.ts`、`src/ui/app.ts`: 描くフレームの情報 (`SceneSnapshot`) に `live` を足した。`FieldView` が `App` から `Playback.live` を聞く (S16)。`App.configure3d()` が `setBallFlight()` を呼ぶ。
+  - `src/options/settings.ts`: 設定 `ball_flight_3d` (既定はオフ)。Players & Ball タブの項目に入れ、タブの Default で戻る。
+  - `src/ui/dialogs/config-dialog.ts`: Players & Ball タブの Ball の Pattern の次に、Flight (rcssmonitor と同じ並び)。Default のツールチップに `Flight Off` を足した (rcssmonitor と同じ位置)。
+- **計画から決めたこと:**
+  - S15 (float の丸め) と S16 (ライブのモードで決める) を足した。
+  - Flight のツールチップは rcssmonitor の文にした。ただし、遅延ライブの文 (「ライブでは、遅延ライブのときだけ」) は、まだ遅延ライブがないので、「ライブでは使わない、次に触る時刻がまだわからない」にした。Phase 3 で rcssmonitor の文にする。
+- **rcssmonitor とのビットまでの照らし合わせ (S6):**
+  - 照らし合わせの道具を `.tmp/bf-ref/` に作った。コミットしない。
+    - C++: rcssmonitor のクローン (develop `d68ce41`) の `ball_flight_3d.cpp` を変えずにコンパイルし、フレームを読んで結果を書き出す。`disp_holder.h` と `options.h` は、フレームの型とピッチの寸法だけの仮のヘッダに替え、Qt なしで組んだ。
+    - TypeScript: 同じフレームを移したものに通し、同じ形で書き出す。
+  - 比べたもの: 区間 (始まりと終わりのフレーム、触れ方、浮かせ方、始まりの高さ、上向きの初速、バウンド、届く高さ) と、各フレームの高さと、その半分の位置の高さ。浮動小数は float のビット列で比べた。
+  - ログは 8 本: サンプル 3 本 (`json-sample`、`text-v5-sample`、`json-pk`)、全長の試合ログ 2 本 (`test/fixtures/full/`)、ユーザの手元の全長の試合ログ 3 本 (Oxsy の 2023 年の試合)。
+  - 結果: 8 本とも、すべて同じだった。フレームを 37 ずつ増やしながら作り直したとき (ライブのまね。浮かせ方を使い回す) も同じだった。`variety()` の 240 の値も同じだった。
+- **測ったこと** (Node.js、このマシン):
+  - 浮かせたキック (サンプル): 12 本 (長いボール 3、少し浮かせる 9)。
+  - 全長の試合ログ 5 本:
+    - 長いボール (セットプレイ、クロスを含む) は 1 試合に 29〜51 本。rcssmonitor の測定 (37〜61 本) と同じくらい。
+    - 少し浮かせるパスは 162〜430 本。
+  - 1 試合の全体を作る時間: 9〜55 ms (rcssmonitor は 3〜6 ms)。ログを開いた後の最初の描画で 1 度だけ。
+  - フレームを増やしながら作り直す時間: 1 回 1.3〜2.7 ms (rcssmonitor は 0.14〜0.2 ms)。ライブで使うのは Phase 3 なので、そこで測り直す (3.3)。
+- **テスト:**
+  - 単体テスト `test/unit/ball-flight.test.ts` (18 件):
+    - rcssmonitor の `test_ball_flight_3d` の場面: `height`、`longBall`、`bounces`、`lift`、`ground`、`lane`、`setPieces`、`shots`、`placedAtEnd`、`cuts`、`stopCut`、`frames`、`readers`。フレームは rcssmonitor のテストと同じく float で組み立てる。`stopCut` の `decided()` と、`liveGrounded`、`decidedEnds` は Phase 3 で足す。`readers` のキャッチは、高さの値まで (キーパーの姿勢は W29。D5)。
+    - `variety()` の値を rcssmonitor の値と比べる (S6)。
+    - 設定 `ball_flight_3d` (既定、名前、URL、タブの Default)。
+    - `GameStore` ごとに取っておくこと。
+    - 全長の試合ログがあるときだけ: 長いボールと少し浮かせるパスの数、時間。
+  - `test/unit/settings.test.ts`: 3D のタブの設定をすべて変える場面に、`ball_flight_3d` を足した。
+  - E2E テスト:
+    - `test/e2e/view3d.spec.ts` に「flies the ball in the air in log replay, as set in the Players & Ball tab」を足した。
+      - サンプルのログのフレーム 116 で、ボールが 1.78 m の高さにある。影は真下の地面で、高さに合わせて薄い。軌跡も宙を通る。
+      - 長いボールを蹴ったフレーム 98 では地面。次のキック (ボレー) のフレーム 111 では 0.38 m。
+      - コマ送りで来ても、離れたフレームから来ても、同じ高さ。
+      - 設定ダイアログの Flight を外すと地面に戻り、タブの Default でオフになる。
+    - 同じファイルの「shows a live game one cycle behind, to move smoothly」で、`ball_flight_3d=on` でも、ライブでは飛ばないことを確かめる (S14)。
+    - `test/e2e/settings.spec.ts`: Players & Ball タブの Default のツールチップに `Flight Off` を足した。
+- **文書:**
+  - `docs/parity.md` §3: 宙を飛ぶボールの行を足した (状態は、遅延ライブで飛ばす Phase 3 まで「作業中」)。
+  - README: 3D の説明に飛ぶボールを、ライセンスの節に方法の出典 (畠山らの研究) を書いた。
+  - `docs/todo.md`: W7 に Phase 1 を、§6 に CI のフレークの 7 回目 (この計画の計画書の PR) を書いた。
+- **コミットの前に確かめたこと:**
+  - lint、format:check、typecheck: 通った。
+  - 単体テスト: 43 ファイル 532 件が通った (`ball-flight.test.ts` の 18 件を含む)。
+  - build、build:single: 通った。
+  - E2E テスト (Chromium): 94 件が通った。足した 1 件と、ライブの 3D のテストは、2 回ずつ動かして通った。
+  - ユーザがブラウザで、全長の試合ログの 3D を確かめた。見た目に問題はなかった (§5 の完了条件)。
+  - Firefox の E2E テスト (ユーザが手元で動かした): 足したテストが 1 件落ちた。
+    - 原因: Flight を外すと、設定はすぐ変わるが、ボールは次に描くときに地面に戻る。テストは、設定が変わるのを待った直後に、描いた結果 (飛んでいるか、ボールの高さ) を読んでいた。Chromium は描くのが速く、読む前に描き終わっていた。アプリの不具合ではない。
+    - 直し: 描いた結果が変わるまで待つ。直したテストは、Chromium で 5 回続けて通り、ユーザが Firefox で動かして通った。
 
 ### 4.2 Phase 2: 遅延ライブ
 
@@ -363,6 +434,7 @@ rcssmonitor 20 の 3D 表示にある 2 つの機能を Web 版に移す。ど�
 |---|---|
 | `src/view/render3d/ball-flight.ts` (新規) | 飛ぶボールの計算 (Phase 1)、ライブの扱い (Phase 3) |
 | `src/view/render3d/render3d.ts`、`ball-aids.ts` | ボール、影、軌跡の高さ (Phase 1、3) |
+| `src/view/renderer.ts`、`src/ui/field-view.ts` | 描くフレームの情報の `live` (Phase 1。2026-12-03 に足した。4.1.2) |
 | `src/playback/live-delay.ts` (新規)、`src/playback/playback.ts` | 遅延ライブの時刻 (Phase 2) |
 | `src/view/render3d/interpolate.ts` | 3D の時計の目標の遅れ (Phase 2) |
 | `src/options/settings.ts` | `ball_flight_3d` (Phase 1)。`live_delay`、`live_delay_seconds`、刻み、URL (Phase 2) |
@@ -370,6 +442,7 @@ rcssmonitor 20 の 3D 表示にある 2 つの機能を Web 版に移す。ど�
 | `src/ui/app.ts` | 設定の当てはめ (Phase 1)。時刻、メニュー、切断、審判の操作のつなぎ (Phase 2)。ライブで飛ばす (Phase 3) |
 | `src/ui/toolbar.ts`、`src/ui/referee.ts`、`index.html` | ボタン、時刻の欄、審判の操作の知らせ (Phase 2) |
 | `test/unit/`、`test/e2e/view3d.spec.ts`、`test/e2e/live.spec.ts`、`test/fixtures/` | §6 |
+| `test/e2e/settings.spec.ts` | Players & Ball タブの Default のツールチップ (Phase 1。2026-12-03 に足した。4.1.2) |
 | `docs/parity.md`、README、`docs/todo.md` | 文書 |
 
 ## 8. 対象外
@@ -413,3 +486,18 @@ rcssmonitor 20 の 3D 表示にある 2 つの機能を Web 版に移す。ど�
 - この後:
   - このブランチを PR で develop に取り込む。
   - その後、ユーザの確認を受けて Phase 1 に着手する。ユーザが GitHub で develop から `feature/ball-flight-live-delay` を作る。
+
+### 2026-12-03: Phase 1 宙を飛ぶボール (ログの再生)
+
+- ユーザの確認を受けて、`feature/ball-flight-live-delay` で Phase 1 に着手した。
+- 3.3 の Phase 1 の項目を決めた。サンプルのログに長いボールがあったので、E2E テストにはそれを使う。
+- rcssmonitor の `BallFlight` を移し、ログの再生の 3D のボール、影、軌跡につないだ。設定 `ball_flight_3d` と、設定ダイアログの Flight を足した (4.1.2)。
+- S15 (float の丸めをそろえる) と S16 (ライブのモードで決める) を足した。3.3 に、Phase 3 の初めに作り直しの時間を測ることを足した。
+- rcssmonitor のコードを `.tmp/` でコンパイルし、8 本のログで、区間、上向きの初速、各フレームの高さがビットまで同じことを確かめた。
+- `docs/parity.md`、README、`docs/todo.md` を直した。`docs/todo.md` §6 に、この計画の計画書の PR の CI のフレーク (7 回目) を書いた。
+- 確かめたこと: lint、format:check、typecheck、単体テスト (43 ファイル 532 件)、build、build:single、E2E テスト (Chromium、94 件) が通った。
+- ユーザが、ブラウザで全長の試合ログの 3D を確かめた。見た目に問題はなかった。
+- ユーザが Firefox の E2E テストを動かすと、足したテストが 1 件落ちた。テストが、Flight を外した後の描き直しを待たずに、描いた結果を読んでいた。描いた結果を待つように直した (4.1.2)。直したテストは、ユーザが Firefox で動かして通った。
+- この後:
+  - コミットしてプッシュし、CI を見る。
+  - Phase 2 は、ユーザの確認を受けてから始める。

@@ -31,6 +31,11 @@ export interface SceneSnapshot {
   readonly next?: Frame;
   /** Fraction of the way from `frame` to `next` (0-1). The 2D view ignores it. */
   readonly alpha: number;
+  /**
+   * A live game drawn as its frames come (live mode): the next touches are
+   * not known yet, so the 3D ball does not fly (render3d/ball-flight.ts).
+   */
+  readonly live?: boolean;
 }
 
 export interface FieldRenderer {

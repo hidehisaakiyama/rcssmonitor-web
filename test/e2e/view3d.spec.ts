@@ -72,6 +72,9 @@ interface Renderer {
     ballTurn: number[];
     ballRing: { visible: boolean; radius: number; width: number };
     ballTrail: number;
+    ballTrailTop: number;
+    ballFlight: { on: boolean; active: boolean; lofted: number };
+    shadowOpacity: number;
     cylinders: number;
     figures: {
       model: string;
@@ -552,7 +555,7 @@ test('shows a live game one cycle behind, to move smoothly', async ({ page }) =>
   });
   try {
     const port = await server.listen();
-    await openApp(page, `?connect=1&host=127.0.0.1&port=${port}`);
+    await openApp(page, `?connect=1&host=127.0.0.1&port=${port}&ball_flight_3d=on`);
     await expect(page.locator('#connection-status')).toContainText('Connected');
     await page.keyboard.press('d');
     await wait3d(page);
@@ -569,6 +572,9 @@ test('shows a live game one cycle behind, to move smoothly', async ({ page }) =>
         { intervals: [50] },
       )
       .toBe(true);
+    // The ball does not fly in a live game as it comes, the next touches not
+    // known yet (docs/plan/2026-12-03-01_ball-flight-live-delay.md 4.1, S14).
+    expect((await scene(page))?.ballFlight).toMatchObject({ on: true, active: false });
     // The time drawn goes on by a clock (docs/plan/2026-12-02-00_desktop-port.md
     // §F): never back, between the frame before the newest and the newest
     // (two before, just after a frame came).
@@ -2221,4 +2227,82 @@ test('rings the ball on the ground and draws its trail, as set in the Players & 
   await expect(radius).toHaveValue('0.7');
   await expect(cycles).toHaveValue('5');
   await expect.poll(async () => (await scene(page))?.ballTrail).toBe(6);
+});
+
+test('flies the ball in the air in log replay, as set in the Players & Ball tab', async ({
+  page,
+}) => {
+  // docs/plan/2026-12-03-01_ball-flight-live-delay.md 4.1, W7.
+  await openApp(page, '?view_3d=on&camera_3d=broadcast&ball_flight_3d=on');
+  await wait3d(page);
+  await loadLog(page, 'json-sample.rcg.gz');
+  // A long ball from the ground at frame 98 to a foot at 111, kicked on
+  // from there (a volley, 0.38 m up) to 130, near its top at 116 (1.78 m
+  // with the real ball; the sample has 12 kicks lofted).
+  const r = 0.085;
+  const at = async (index: number) => {
+    await page.evaluate(`window.rcssmonitorWeb.showFrame(${index})`);
+    await expect.poll(async () => (await scene(page))?.frameIndex).toBe(index);
+    return scene(page);
+  };
+  let s = await at(116);
+  expect(s?.ballFlight).toEqual({ on: true, active: true, lofted: 12 });
+  expect(s?.ball.y).toBeCloseTo(1.78 + r, 1);
+  const top = s?.ball.y ?? 0;
+  // The shadow on the ground under it, fainter the higher; the trail through
+  // the ball's centers in the air.
+  expect([s?.shadow.x, s?.shadow.y, s?.shadow.z]).toEqual([s?.ball.x, 0.03, s?.ball.z]);
+  expect(s?.shadowOpacity).toBeCloseTo(0.45 / (1 + (top - r) / 4), 3);
+  expect(s?.ballTrailTop).toBeGreaterThan(r + 1.5);
+  // On the ground where the first is kicked, in the air at the volley.
+  s = await at(98);
+  expect(s?.ball.y).toBeCloseTo(r, 5);
+  expect(s?.shadowOpacity).toBeCloseTo(0.45, 5);
+  s = await at(111);
+  expect(s?.ball.y).toBeCloseTo(0.38 + r, 1);
+  // The same height however the frame is reached: stepped, or from afar.
+  await at(115);
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(async () => (await scene(page))?.frameIndex).toBe(116);
+  expect((await scene(page))?.ball.y).toBe(top);
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(async () => (await scene(page))?.frameIndex).toBe(116);
+  expect((await scene(page))?.ball.y).toBe(top);
+  await at(10);
+  s = await at(116);
+  expect(s?.ball.y).toBe(top);
+
+  // The Flight check in the Players & Ball tab, after Pattern as in
+  // rcssmonitor: off, the ball on the ground.
+  await page.keyboard.press('Control+v');
+  await page.locator('#config-tab-players-ball').click();
+  const flight = page.locator('#config-ball-flight-3d');
+  await expect(page.locator('label:has(#config-ball-flight-3d)')).toHaveAttribute(
+    'title',
+    /In log replay, the ball flies in the air/,
+  );
+  await expect(flight).toBeChecked();
+  await flight.uncheck();
+  // The setting at once, the ball drawn on the ground at the next drawing
+  // (later in software rendering): wait for what is drawn.
+  await expect
+    .poll(async () => {
+      const q = await scene(page);
+      return q && { on: q.ballFlight.on, active: q.ballFlight.active };
+    })
+    .toEqual({ on: false, active: false });
+  s = await scene(page);
+  expect(s?.ball.y).toBeCloseTo(r, 5);
+  expect(s?.ballTrailTop).toBeCloseTo(r, 5);
+  // On again, and off by the tab's Default.
+  await flight.check();
+  await expect.poll(async () => (await scene(page))?.ball.y).toBe(top);
+  await expect(page.locator('#config-players-ball-default')).toHaveAttribute(
+    'title',
+    /Ball Pattern On, Flight Off, Size/,
+  );
+  await page.locator('#config-players-ball-default').click();
+  await expect(flight).not.toBeChecked();
+  await expect.poll(async () => (await scene(page))?.ball.y).toBeCloseTo(r, 5);
 });
