@@ -578,10 +578,41 @@
         flex: 1;
         min-width: 0;
       }
-      .log-browser-tools {
+      .log-filter-row {
         display: flex;
-        justify-content: flex-end;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 6px;
         margin-bottom: 4px;
+      }
+      .log-filter-text,
+      .log-filter-choice,
+      .log-filter-day {
+        min-width: 0;
+        padding: 2px 4px;
+        color: var(--fg);
+        background: var(--button);
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        font: inherit;
+      }
+      .log-filter-text {
+        flex: 1 1 80px;
+      }
+      .log-filter-day:disabled {
+        opacity: 0.5;
+      }
+      .log-filter-check {
+        display: flex;
+        align-items: center;
+        gap: 3px;
+      }
+      .log-filter-space {
+        flex: 1;
+      }
+      .log-filter :focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 1px;
       }
       .log-tree-box {
         flex: 1;

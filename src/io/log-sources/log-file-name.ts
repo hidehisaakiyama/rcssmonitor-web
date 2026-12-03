@@ -108,9 +108,14 @@ export function scoreText(name: LogFileName): string {
 
 const pad = (n: number, width = 2) => String(n).padStart(width, '0');
 
+/** "yyyy-MM-dd": the day of a game, as the date fields of the filter take it; sorts as the days do. */
+export function dayText(d: LogDate): string {
+  return `${pad(d.year, 4)}-${pad(d.month)}-${pad(d.day)}`;
+}
+
 /** "yyyy-MM-dd HH:mm", as the list shows the date of a game. */
 export function dateText(d: LogDate): string {
-  return `${pad(d.year, 4)}-${pad(d.month)}-${pad(d.day)} ${pad(d.hour)}:${pad(d.minute)}`;
+  return `${dayText(d)} ${pad(d.hour)}:${pad(d.minute)}`;
 }
 
 /** "yyyyMMddHHmmss": sorts as the dates do. */

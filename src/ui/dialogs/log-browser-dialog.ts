@@ -21,6 +21,21 @@
 // move, Left closes a directory or goes to its parent, Right opens one or
 // goes into it, Home and End go to the first and the last row, Enter opens
 // a log; and a directory too (S16).
+//
+// The fields above the tree filter the logs shown (4.3): a team on a side,
+// its opponent and its result, and a range of days, each day field used
+// when it is checked (D10); a field not checked shows the first (or the
+// last) day of the logs listed. The directories with a log shown are
+// opened; those not read yet stay.
+import {
+  isEmptyFilter,
+  makeFilter,
+  matchesFilter,
+  NO_FILTER,
+  type FilterResult,
+  type FilterSide,
+  type LogFilter,
+} from '../../io/log-sources/log-filter';
 import type { ListOptions, Listing, LogEntry, LogSource } from '../../io/log-sources/log-source';
 import { missingDefaultSources, sameSource } from '../../io/log-sources/sources';
 import { showAddSourceDialog } from './add-source-dialog';
@@ -30,6 +45,8 @@ import {
   buildLogTree,
   countNodes,
   DATE_COLUMN,
+  dayRange,
+  filterTree,
   initiallyExpanded,
   LOG_COLUMNS,
   parentPath,
@@ -87,6 +104,18 @@ export class LogBrowserDialog {
   private readonly removeButton: HTMLButtonElement;
   /** Add... has its dialog open. */
   private adding = false;
+  // The filter (4.3).
+  private readonly teamField: HTMLInputElement;
+  private readonly sideField: HTMLSelectElement;
+  private readonly opponentField: HTMLInputElement;
+  private readonly resultField: HTMLSelectElement;
+  private readonly fromCheck: HTMLInputElement;
+  private readonly fromField: HTMLInputElement;
+  private readonly toCheck: HTMLInputElement;
+  private readonly toField: HTMLInputElement;
+  /** The nodes the filter hides, by path, and the logs it shows. */
+  private hidden: ReadonlySet<string> = new Set();
+  private shown = 0;
   private root: LogNode = buildLogTree([]);
   private readonly expanded = new Set<string>();
   private rows: LogRow[] = [];
@@ -130,16 +159,88 @@ export class LogBrowserDialog {
     sourceButtons.append(add, this.removeButton);
     sourcesBox.append(sourcesLabel, this.sourceList, sourceButtons);
 
-    // The logs.
+    // The logs, under the filter: a team, its side, its opponent, its result.
     const logsBox = el('div', 'log-list-box');
-    const tools = el('div', 'log-browser-tools');
+    const teamRow = el('div', 'log-filter-row');
+    this.teamField = this.textField(
+      'log-filter-team',
+      "a team's name",
+      'Show only the games of the teams whose names have this (on the side chosen).',
+    );
+    this.sideField = this.choice(
+      'log-filter-side',
+      [
+        ['either', 'Either'],
+        ['left', 'Left'],
+        ['right', 'Right'],
+      ],
+      'The side of the team of Team: either, left or right.',
+    );
+    this.opponentField = this.textField(
+      'log-filter-opponent',
+      'the opponent',
+      'Show only the games against the teams whose names have this.',
+    );
+    this.resultField = this.choice(
+      'log-filter-result',
+      [
+        ['any', 'Any'],
+        ['win', 'Win'],
+        ['draw', 'Draw'],
+        ['loss', 'Loss'],
+      ],
+      'The result of the team of Team (any team on its side if Team is empty). ' +
+        'The winner of a penalty shootout wins.',
+    );
+    teamRow.append(
+      this.label('Team:', this.teamField),
+      this.teamField,
+      this.label('Side:', this.sideField),
+      this.sideField,
+      this.label('vs:', this.opponentField),
+      this.opponentField,
+      this.label('Result:', this.resultField),
+      this.resultField,
+    );
+
+    // The days, and the buttons.
+    const dayRow = el('div', 'log-filter-row');
+    const day = (id: string, text: string, title: string) => {
+      const check = el('input');
+      Object.assign(check, { type: 'checkbox', id: `${id}-check`, title });
+      const field = el('input', 'log-filter-day');
+      Object.assign(field, { type: 'date', id, disabled: true, title });
+      check.addEventListener('change', () => {
+        field.disabled = !check.checked;
+        this.applyFilter();
+      });
+      field.addEventListener('input', () => this.applyFilter());
+      const label = el('label', 'log-filter-check');
+      label.append(check, text);
+      dayRow.append(label, field);
+      return { check, field };
+    };
+    ({ check: this.fromCheck, field: this.fromField } = day(
+      'log-filter-from',
+      'From:',
+      'Show only the games from this day.',
+    ));
+    ({ check: this.toCheck, field: this.toField } = day(
+      'log-filter-to',
+      'To:',
+      'Show only the games until this day.',
+    ));
+    const clear = this.button('log-filter-clear', 'Clear', 'Show all the games: no filter.');
+    clear.addEventListener('click', () => this.clearFilter());
     this.reloadButton = this.button(
       'log-browser-reload',
       'Reload',
       'Read the list again from the server.',
     );
     this.reloadButton.addEventListener('click', () => this.reload());
-    tools.append(this.reloadButton);
+    dayRow.append(el('span', 'log-filter-space'), clear, this.reloadButton);
+    const tools = el('div', 'log-filter');
+    tools.append(teamRow, dayRow);
 
     this.table = el('table', 'log-tree');
     this.table.id = 'log-tree';
@@ -189,6 +290,7 @@ export class LogBrowserDialog {
     buttons.append(this.openButton, close);
 
     this.panel.body.append(main, buttons);
+    this.filterTree();
     this.renderTree();
     this.updateStatus();
   }
@@ -303,6 +405,7 @@ export class LogBrowserDialog {
       this.root = buildLogTree([]);
       this.expanded.clear();
       this.selected = null;
+      this.filterTree();
       this.renderTree();
       this.updateStatus();
     }
@@ -452,11 +555,13 @@ export class LogBrowserDialog {
       }
       this.selected = null;
     }
+    this.updateDateRange();
+    this.filterTree();
     this.renderTree();
   }
 
   private renderTree(): void {
-    this.rows = visibleRows(this.root, this.expanded, this.sortColumn, this.ascending);
+    this.rows = visibleRows(this.root, this.expanded, this.sortColumn, this.ascending, this.hidden);
     const hadFocus = this.body.contains(document.activeElement);
     const chosen = this.rows.findIndex((r) => r.node.path === this.selected);
     if (chosen < 0) {
@@ -689,7 +794,7 @@ export class LogBrowserDialog {
       return;
     }
     const { logs, unread } = countNodes(this.root);
-    this.status.textContent = statusText(logs, logs, unread, s.note);
+    this.status.textContent = statusText(logs, this.shown, unread, s.note);
     this.status.classList.toggle('failure', s.failure);
   }
 
@@ -699,5 +804,115 @@ export class LogBrowserDialog {
     b.id = id;
     b.title = title;
     return b;
+  }
+
+  /** A text field of the filter, applied as it is typed. */
+  private textField(id: string, placeholder: string, title: string): HTMLInputElement {
+    const field = el('input', 'log-filter-text');
+    Object.assign(field, {
+      type: 'text',
+      id,
+      placeholder,
+      title,
+      autocomplete: 'off',
+      spellcheck: false,
+    });
+    field.addEventListener('input', () => this.applyFilter());
+    return field;
+  }
+
+  /** A choice of the filter: [value, label] for each item, the first chosen. */
+  private choice(id: string, items: [string, string][], title: string): HTMLSelectElement {
+    const select = el('select', 'log-filter-choice');
+    select.id = id;
+    select.title = title;
+    for (const [value, text] of items) {
+      const option = el('option', '', text);
+      option.value = value;
+      select.append(option);
+    }
+    select.addEventListener('change', () => this.applyFilter());
+    return select;
+  }
+
+  private label(text: string, control: HTMLElement): HTMLLabelElement {
+    const label = el('label', 'log-filter-label', text);
+    label.htmlFor = control.id;
+    return label;
+  }
+
+  // ---- the filter (4.3)
+
+  /** The filter of the fields: a day field counts when it is checked. */
+  get filter(): LogFilter {
+    const day = (check: HTMLInputElement, field: HTMLInputElement) =>
+      check.checked && field.value !== '' ? field.value : null;
+    return makeFilter({
+      team: this.teamField.value,
+      side: this.sideField.value as FilterSide,
+      opponent: this.opponentField.value,
+      result: this.resultField.value as FilterResult,
+      from: day(this.fromCheck, this.fromField),
+      to: day(this.toCheck, this.toField),
+    });
+  }
+
+  /** Sets the fields of the filter, and shows the logs that match. */
+  setFilter(f: LogFilter): void {
+    this.teamField.value = f.team;
+    this.sideField.value = f.side;
+    this.opponentField.value = f.opponent;
+    this.resultField.value = f.result;
+    const day = (check: HTMLInputElement, field: HTMLInputElement, value: string | null) => {
+      check.checked = value !== null;
+      if (value !== null) {
+        field.value = value;
+      }
+      field.disabled = value === null;
+    };
+    day(this.fromCheck, this.fromField, f.from);
+    day(this.toCheck, this.toField, f.to);
+    this.applyFilter();
+  }
+
+  /** Clear: no filter, all the logs shown. */
+  clearFilter(): void {
+    this.setFilter(NO_FILTER);
+    this.updateDateRange();
+  }
+
+  /** Shows only the logs that match the fields. */
+  private applyFilter(): void {
+    this.filterTree();
+    this.renderTree();
+    this.updateStatus();
+  }
+
+  /** The nodes the filter hides; the directories with a log shown opened. */
+  private filterTree(): void {
+    const f = this.filter;
+    const result = filterTree(
+      this.root,
+      isEmptyFilter(f) ? null : (node) => matchesFilter(f, node.game, node.name),
+    );
+    this.hidden = result.hidden;
+    this.shown = result.shown;
+    for (const path of result.expand) {
+      this.expanded.add(path);
+    }
+  }
+
+  /** The day fields not checked: the first and the last days of the logs listed. */
+  private updateDateRange(): void {
+    const range = dayRange(this.root);
+    if (!range) {
+      return;
+    }
+    if (!this.fromCheck.checked) {
+      this.fromField.value = range.first;
+    }
+    if (!this.toCheck.checked) {
+      this.toField.value = range.last;
+    }
   }
 }

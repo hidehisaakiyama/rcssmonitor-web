@@ -7,6 +7,7 @@ import { formatFileSize } from '../../core/number-format';
 import {
   dateKey,
   dateText,
+  dayText,
   parseLogFileName,
   scoreText,
   type LogFileName,
@@ -183,17 +184,24 @@ export interface LogRow {
   readonly level: number;
 }
 
-/** The rows shown: the root's children sorted, and those of the open directories under them. */
+/**
+ * The rows shown: the root's children sorted, and those of the open
+ * directories under them; not the nodes `hidden` by the filter.
+ */
 export function visibleRows(
   root: LogNode,
   expanded: ReadonlySet<string>,
   column: number,
   ascending: boolean,
+  hidden: ReadonlySet<string> = new Set(),
 ): LogRow[] {
   const rows: LogRow[] = [];
   const add = (node: LogNode, level: number) => {
     const sorted = [...node.children].sort((a, b) => compareNodes(a, b, column, ascending));
     for (const child of sorted) {
+      if (hidden.has(child.path)) {
+        continue;
+      }
       rows.push({ node: child, level });
       if (child.directory && expanded.has(child.path)) {
         add(child, level + 1);
@@ -202,6 +210,82 @@ export function visibleRows(
   };
   add(root, 1);
   return rows;
+}
+
+/** What the filter leaves of the tree (filterTree). */
+export interface FilteredTree {
+  /** The nodes hidden, by path. */
+  readonly hidden: Set<string>;
+  /** The directories with a log shown, to open (only when something is filtered). */
+  readonly expand: string[];
+  /** The logs shown. */
+  readonly shown: number;
+}
+
+/**
+ * Applies a filter to the tree (LogBrowserDialog::applyFilter;
+ * docs/plan/2026-12-03-00_log-browser.md 4.3): a log is shown if it
+ * matches; a directory if it has a log shown, its entries are not read yet
+ * (it may have one), or nothing is filtered (`matches` null).
+ */
+export function filterTree(
+  root: LogNode,
+  matches: ((node: LogNode) => boolean) | null,
+): FilteredTree {
+  const hidden = new Set<string>();
+  const expand: string[] = [];
+  let shown = 0;
+  const apply = (node: LogNode): boolean => {
+    let visible: boolean;
+    if (node.directory) {
+      let any = false;
+      for (const child of node.children) {
+        if (apply(child)) {
+          any = true;
+        }
+      }
+      visible = any || matches === null || !node.listed;
+      if (any && matches !== null) {
+        expand.push(node.path);
+      }
+    } else {
+      visible = matches === null || matches(node);
+      if (visible) {
+        ++shown;
+      }
+    }
+    if (!visible) {
+      hidden.add(node.path);
+    }
+    return visible;
+  };
+  for (const child of root.children) {
+    apply(child);
+  }
+  return { hidden, expand, shown };
+}
+
+/** The first and the last days of the logs whose names were read ("yyyy-MM-dd"); null if none. */
+export function dayRange(root: LogNode): { first: string; last: string } | null {
+  let first: string | null = null;
+  let last: string | null = null;
+  const visit = (node: LogNode) => {
+    for (const child of node.children) {
+      if (child.directory) {
+        visit(child);
+      } else if (child.game) {
+        const day = dayText(child.game.date);
+        if (first === null || day < first) {
+          first = day;
+        }
+        if (last === null || day > last) {
+          last = day;
+        }
+      }
+    }
+  };
+  visit(root);
+  return first !== null && last !== null ? { first, last } : null;
 }
 
 /** The logs in the tree (also in directories not open), and the directories not read yet. */

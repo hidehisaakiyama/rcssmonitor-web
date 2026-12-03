@@ -589,3 +589,87 @@ test('adds and removes sources, kept when the page is opened again', async ({ pa
   await browse(page);
   await expect(sourceNames(page)).toHaveCount(0);
 });
+
+// ---- Phase 3: the filter
+
+test('filters the games by a team, its side, opponent and result, and the days', async ({
+  page,
+}) => {
+  await openApp(page);
+  await routeGitHub(page);
+  await browse(page);
+  await expect(status(page)).toHaveText('3 game logs.');
+  const team = page.locator('#log-filter-team');
+  const side = page.locator('#log-filter-side');
+  const opponent = page.locator('#log-filter-opponent');
+  const resultField = page.locator('#log-filter-result');
+  const fromCheck = page.locator('#log-filter-from-check');
+  const from = page.locator('#log-filter-from');
+  const toCheck = page.locator('#log-filter-to-check');
+  const to = page.locator('#log-filter-to');
+
+  // The days not checked: those of the logs listed.
+  await expect(from).toBeDisabled();
+  await expect(from).toHaveValue('2026-07-03');
+  await expect(to).toHaveValue('2026-07-05');
+
+  // A team: the directories with its games opened.
+  await team.fill('helios');
+  await expect(status(page)).toHaveText('2 of 3 game logs.');
+  await expect(firstCells(page)).toHaveText([
+    '▾logs',
+    '▾Finals',
+    '2026-07-05 04:04',
+    '▾GroupA',
+    '2026-07-03 12:00',
+  ]);
+  await expect(row(page, FRA)).toHaveCount(0);
+  await side.selectOption('right');
+  await expect(status(page)).toHaveText('0 of 3 game logs.');
+  await expect(rows(page)).toHaveCount(0);
+  await side.selectOption('either');
+  await resultField.selectOption('loss');
+  await expect(status(page)).toHaveText('1 of 3 game logs.');
+  await expect(row(page, HELIOS)).toBeVisible();
+
+  // Clear: no filter.
+  await page.locator('#log-filter-clear').click();
+  await expect(team).toHaveValue('');
+  await expect(resultField).toHaveValue('any');
+  await expect(status(page)).toHaveText('3 game logs.');
+
+  // The opponent; the winners on the left (FRA-UNIted won the shootout).
+  await opponent.fill('nexus');
+  await expect(status(page)).toHaveText('1 of 3 game logs.');
+  await expect(row(page, FRA)).toBeVisible();
+  await opponent.fill('');
+  await side.selectOption('left');
+  await resultField.selectOption('win');
+  await expect(status(page)).toHaveText('2 of 3 game logs.');
+  await expect(row(page, HELIOS)).toHaveCount(0);
+  await page.locator('#log-filter-clear').click();
+
+  // The days, both ends included.
+  await fromCheck.check();
+  await expect(from).toBeEnabled();
+  // All of them from the first day.
+  await expect(status(page)).toHaveText('3 game logs.');
+  await from.fill('2026-07-05');
+  await expect(status(page)).toHaveText('2 of 3 game logs.');
+  await expect(row(page, OXSY)).toHaveCount(0);
+  await toCheck.check();
+  await to.fill('2026-07-04');
+  await expect(status(page)).toHaveText('0 of 3 game logs.');
+  await page.locator('#log-filter-clear').click();
+  await expect(fromCheck).not.toBeChecked();
+  await expect(from).toBeDisabled();
+  await expect(from).toHaveValue('2026-07-03');
+  await expect(to).toHaveValue('2026-07-05');
+  await expect(status(page)).toHaveText('3 game logs.');
+
+  // Keys typed in the fields are not the tree's, nor the player's.
+  await team.fill('');
+  await team.press('ArrowDown');
+  await team.press('Enter');
+  await expect(result(page)).toContainText('Open a game log');
+});

@@ -3,11 +3,14 @@ import { describe, expect, it } from 'vitest';
 import { formatFileSize } from '../../src/core/number-format';
 import { parseTree } from '../../src/io/log-sources/github-source';
 import type { LogEntry } from '../../src/io/log-sources/log-source';
+import { makeFilter, matchesFilter, type LogFilter } from '../../src/io/log-sources/log-filter';
 import {
   applyListing,
   buildLogTree,
   countNodes,
   DATE_COLUMN,
+  dayRange,
+  filterTree,
   initiallyExpanded,
   parentPath,
   SIZE_COLUMN,
@@ -254,6 +257,92 @@ describe('what a source read', () => {
     applyListing(entries, '', [dir('RCAP', false)]);
     expect([...entries.keys()]).toEqual(['RCAP']);
     expect(entries.get('RCAP')?.listed).toBe(false);
+  });
+});
+
+describe('the filter of the tree', () => {
+  // rcssmonitor's TestLogBrowserDialog::filter.
+  const root = buildLogTree(ENTRIES);
+  const apply = (fields: Partial<LogFilter> | null) => {
+    const f = fields && makeFilter(fields);
+    return filterTree(root, f ? (node) => matchesFilter(f, node.game, node.name) : null);
+  };
+  /** The status the dialog shows for a filter. */
+  const status = (fields: Partial<LogFilter>) => {
+    const { logs, unread } = countNodes(root);
+    return statusText(logs, apply(fields).shown, unread, '');
+  };
+
+  it('shows the logs of a team, the directories with them opened, and those not read yet', () => {
+    const r = apply({ team: 'helios' });
+    expect(r.shown).toBe(2);
+    for (const path of [FRA_NEXUS, A_B, OTHER, 'other']) {
+      expect(r.hidden.has(path)).toBe(true);
+    }
+    for (const path of [HELIOS_YUSHAN, HELIOS_OXSY, '2004', '2026', '2026/Finals', '2026/GroupA']) {
+      expect(r.hidden.has(path)).toBe(false);
+    }
+    expect(r.expand.sort()).toEqual(['2026', '2026/Finals', '2026/GroupA']);
+    expect(status({ team: 'helios' })).toBe('2 of 5 game logs.');
+    // The rows shown, with those directories open.
+    const rows = visibleRows(root, new Set(r.expand), DATE_COLUMN, true, r.hidden);
+    expect(names(rows.map((x) => x.node))).toEqual([
+      '2004',
+      '2026',
+      'Finals',
+      '2026-07-05 04:04',
+      'GroupA',
+      '2026-07-03 12:00',
+    ]);
+  });
+
+  it('shows all, and opens nothing, without a filter', () => {
+    const r = apply(null);
+    expect(r.shown).toBe(5);
+    expect(r.hidden.size).toBe(0);
+    expect(r.expand).toEqual([]);
+    expect(status({})).toBe('5 game logs.');
+  });
+
+  it('takes the side, the opponent and the result of the team', () => {
+    expect(status({ team: 'Yushan' })).toBe('1 of 5 game logs.');
+    expect(status({ team: 'game' })).toBe('1 of 5 game logs.');
+    expect(apply({ team: 'game' }).hidden.has(OTHER)).toBe(false);
+    expect(status({ team: 'yushan', side: 'left' })).toBe('0 of 5 game logs.');
+    expect(status({ team: 'yushan', side: 'right' })).toBe('1 of 5 game logs.');
+    expect(status({ team: 'helios', opponent: 'OXSY' })).toBe('1 of 5 game logs.');
+    expect(apply({ team: 'helios', result: 'loss' }).hidden.has(HELIOS_YUSHAN)).toBe(false);
+    // A winner: not the log of another name.
+    expect(status({ result: 'win' })).toBe('4 of 5 game logs.');
+    // FRA-UNIted won the shootout.
+    expect(apply({ side: 'left', result: 'win' }).hidden.has(FRA_NEXUS)).toBe(false);
+    expect(status({ side: 'left', result: 'win' })).toBe('3 of 5 game logs.');
+  });
+
+  it('takes the days, both ends included; the days of the logs are the first ones', () => {
+    expect(dayRange(root)).toEqual({ first: '2026-07-01', last: '2026-07-05' });
+    expect(status({ from: '2026-07-01' })).toBe('4 of 5 game logs.');
+    const late = apply({ from: '2026-07-05' });
+    expect(late.hidden.has(HELIOS_YUSHAN) || late.hidden.has(FRA_NEXUS)).toBe(false);
+    expect(late.hidden.has(HELIOS_OXSY)).toBe(true);
+    expect(status({ from: '2026-07-05' })).toBe('2 of 5 game logs.');
+    expect(status({ from: '2026-07-02', to: '2026-07-04' })).toBe('1 of 5 game logs.');
+    // The logs read later: the days follow them.
+    const read = buildLogTree([
+      ...ENTRIES.filter((e) => e.path !== '2004'),
+      dir('2004', true),
+      log('2004/200407031414-Mersad_3-vs-TsinghuAeolus_2.rcg.gz', 800),
+    ]);
+    expect(dayRange(read)).toEqual({ first: '2004-07-03', last: '2026-07-05' });
+    expect(dayRange(buildLogTree([log('game.rcg', 1)]))).toBeNull();
+  });
+
+  it('hides a directory read with no log shown', () => {
+    const read = buildLogTree([dir('empty', true), log('a/202607010000-A_1-vs-B_0.rcg', 1)]);
+    const f = makeFilter({ team: 'nobody' });
+    const r = filterTree(read, (node) => matchesFilter(f, node.game, node.name));
+    expect([...r.hidden].sort()).toEqual(['a', 'a/202607010000-A_1-vs-B_0.rcg', 'empty']);
+    expect(r.expand).toEqual([]);
   });
 });
 
