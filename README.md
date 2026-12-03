@@ -5,7 +5,7 @@ A browser-based monitor for the [RoboCup Soccer Simulator](https://github.com/rc
 It follows the features and the look of [rcssmonitor](https://github.com/rcsoccersim/rcssmonitor):
 
 - Watch live games by connecting to rcssserver over WebSocket with the JSON monitor protocol (`(dispinit version -1)`), with rcssmonitor's referee commands (kick off, drop ball, free kicks, cards, play mode changes).
-- Replay game logs (`.rcg` / `.rcg.gz`) in JSON and text (v4–v6) formats, with rcssmonitor's player controls.
+- Replay game logs (`.rcg` / `.rcg.gz`) in JSON and text (v4–v6) formats, with rcssmonitor's player controls: from a file, from a URL, or from the lists of game logs on GitHub and on web servers such as archive.robocup.info.
 - The 2D field drawn like rcssmonitor, its preference dialog (Show, Canvas, Color, Font), the player type list and its keyboard shortcuts.
 
 It adds a 3D view of the game (not in rcssmonitor): cameras from the broadcast angle to the selected player's eyes, the overlays of the 2D view, human figures, and more (see below).
@@ -14,7 +14,7 @@ It is meant for servers on the same machine or the local network; connections ov
 
 ## Getting it
 
-> **Beta.** The current release is the pre-release 20.0.0-beta.5. The major version follows rcssserver: version 20 is the asio-based rcssserver, the first with WebSocket connections. The stable 20.0.0 will come when the repository moves to the [rcsoccersim](https://github.com/rcsoccersim) organization, and the GitHub Pages address will change then.
+> **Beta.** The current release is the pre-release 20.0.0-beta.6. The major version follows rcssserver: version 20 is the asio-based rcssserver, the first with WebSocket connections. The stable 20.0.0 will come when the repository moves to the [rcsoccersim](https://github.com/rcsoccersim) organization, and the GitHub Pages address will change then.
 
 - **Single HTML file**: download `rcssmonitor-web-vX.Y.Z.html` from the [releases](https://github.com/hidehisaakiyama/rcssmonitor-web/releases) and open it from disk (`file://`). It replays logs and connects to servers anywhere on your LAN.
 - **GitHub Pages**: https://hidehisaakiyama.github.io/rcssmonitor-web/ for replaying logs and for servers on `localhost`. A page served over HTTPS cannot open plain `ws://` connections to other machines.
