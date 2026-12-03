@@ -6,7 +6,7 @@ import { formatBytes } from '../core/number-format';
 import { fetchLog, HttpError, isMixedContent, logNameFromUrl, parseLogUrl } from '../io/fetch-log';
 import { describeFormat } from '../io/format';
 import { LiveClient, type LiveState } from '../io/live/client';
-import { createLogSource, DEFAULT_LOG_SOURCES } from '../io/log-sources/sources';
+import { createLogSource } from '../io/log-sources/sources';
 import { loadLogFile, type LoadedLog } from '../io/log-loader';
 import {
   connectionFromUrl,
@@ -15,6 +15,7 @@ import {
   type ConnectionSettings,
 } from '../options/connection';
 import { LocalListingCache } from '../options/log-list-cache';
+import { loadLogSources, saveLogSources } from '../options/log-sources';
 import {
   DEFAULT_APP_SETTINGS,
   closeupOptions,
@@ -572,7 +573,9 @@ export class App {
         id: 'file-browse-logs',
         label: 'Browse Game Logs...',
         shortcut: `${CTRL_LABEL}Shift+B`,
-        title: 'Browse the game logs on GitHub (e.g. those of RoboCup 2026), and open them.',
+        title:
+          'Browse the game logs on GitHub (e.g. those of RoboCup 2026) and on web servers ' +
+          '(e.g. archive.robocup.info), and open them.',
         action: () => this.browseLogs(),
       },
     ];
@@ -792,16 +795,19 @@ export class App {
   }
 
   /**
-   * File > Browse Game Logs (Ctrl+Shift+B): the dialog of the sources, made
-   * once; a log chosen in it opens from its URL.
+   * File > Browse Game Logs (Ctrl+Shift+B): the dialog of the sources kept
+   * (the defaults at first), made once; a log chosen in it opens from its
+   * URL, and the sources added and removed are kept.
    */
   browseLogs(): void {
     if (!this.logBrowser) {
-      const dialog = new LogBrowserDialog(this.root, { open: (url) => void this.openUrl(url) });
       const cache = new LocalListingCache();
-      for (const text of DEFAULT_LOG_SOURCES) {
-        dialog.addSource(createLogSource(text, { cache }));
-      }
+      const dialog = new LogBrowserDialog(this.root, {
+        open: (url) => void this.openUrl(url),
+        createSource: (text) => createLogSource(text, { cache }),
+        sourcesChanged: (texts) => saveLogSources(texts),
+      });
+      dialog.setSources(loadLogSources());
       this.logBrowser = dialog;
     }
     this.logBrowser.panel.show();

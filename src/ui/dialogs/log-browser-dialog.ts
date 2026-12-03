@@ -9,15 +9,24 @@
 // A source is read when it is chosen first, and what it read is kept when
 // another is chosen. Reload reads the one shown again from its server. As in
 // rcssmonitor, choosing another source or closing the dialog does not stop
-// a source reading (S2, as changed in Phase 1).
+// a source reading (S2, as changed in Phase 1). A directory not read yet
+// (those of a web server) is read when it is opened; one that fails is
+// read again when it is opened next (4.2).
+//
+// The user adds sources by Add... (D9: a repository on GitHub, or the URL
+// of a directory listed by its web server; the default ones removed are
+// offered), and removes any of them; the list is kept (sourcesChanged).
 //
 // The tree is a table (S5) with the keys of Qt's tree (D8): Up and Down
 // move, Left closes a directory or goes to its parent, Right opens one or
 // goes into it, Home and End go to the first and the last row, Enter opens
 // a log; and a directory too (S16).
 import type { ListOptions, Listing, LogEntry, LogSource } from '../../io/log-sources/log-source';
+import { missingDefaultSources, sameSource } from '../../io/log-sources/sources';
+import { showAddSourceDialog } from './add-source-dialog';
 import { el } from './dialog';
 import {
+  applyListing,
   buildLogTree,
   countNodes,
   DATE_COLUMN,
@@ -34,6 +43,10 @@ import { Panel } from './panel';
 export interface LogBrowserActions {
   /** Opens the log at a URL (App.openUrl). */
   open(url: string): void;
+  /** Makes a source from what the user gives; throws an Error telling why if it is not one. */
+  createSource(text: string): LogSource;
+  /** The sources were added or removed: their texts, to keep. */
+  sourcesChanged(texts: readonly string[]): void;
 }
 
 /** A source and what it told. */
@@ -48,7 +61,12 @@ interface SourceState {
   failure: boolean;
   /** The reading of its root, to stop when it is read again. */
   controller: AbortController | null;
+  /** The directories asked for (once, until it fails), and their readings. */
+  readonly directories: Map<string, AbortController>;
 }
+
+/** The stop of a reading the dialog gave up, not a failure to tell. */
+const isAbort = (error: unknown) => error instanceof DOMException && error.name === 'AbortError';
 
 const READING = 'Reading the list...';
 
@@ -66,6 +84,9 @@ export class LogBrowserDialog {
   private readonly status: HTMLElement;
   private readonly reloadButton: HTMLButtonElement;
   private readonly openButton: HTMLButtonElement;
+  private readonly removeButton: HTMLButtonElement;
+  /** Add... has its dialog open. */
+  private adding = false;
   private root: LogNode = buildLogTree([]);
   private readonly expanded = new Set<string>();
   private rows: LogRow[] = [];
@@ -91,7 +112,23 @@ export class LogBrowserDialog {
     this.sourceList.setAttribute('aria-labelledby', sourcesLabel.id);
     this.sourceList.tabIndex = 0;
     this.sourceList.addEventListener('keydown', (e) => this.sourceKey(e));
-    sourcesBox.append(sourcesLabel, this.sourceList);
+    const sourceButtons = el('div', 'log-source-buttons');
+    const add = this.button(
+      'log-source-add',
+      'Add...',
+      'Add a source: a public repository on GitHub (OWNER/REPO, OWNER/REPO@BRANCH, or its ' +
+        "URL), or the URL of a directory listed by its web server (h5ai, or a page of links such as Apache's). " +
+        'A default source removed can be added again.',
+    );
+    add.addEventListener('click', () => void this.addSourceByDialog());
+    this.removeButton = this.button(
+      'log-source-remove',
+      'Remove',
+      'Remove the source chosen (a default one can be added again).',
+    );
+    this.removeButton.addEventListener('click', () => this.removeCurrentSource());
+    sourceButtons.append(add, this.removeButton);
+    sourcesBox.append(sourcesLabel, this.sourceList, sourceButtons);
 
     // The logs.
     const logsBox = el('div', 'log-list-box');
@@ -165,6 +202,7 @@ export class LogBrowserDialog {
       note: '',
       failure: false,
       controller: null,
+      directories: new Map(),
     });
     this.renderSources();
     if (this.current < 0) {
@@ -172,8 +210,102 @@ export class LogBrowserDialog {
     }
   }
 
+  /**
+   * Sets the sources (those kept), the first one chosen; the texts that
+   * are not sources, and those there already, are left out.
+   */
+  setSources(texts: readonly string[]): void {
+    for (const text of texts) {
+      try {
+        const source = this.actions.createSource(text);
+        if (!this.sourceTexts.some((t) => sameSource(t, source.text))) {
+          this.addSource(source);
+        }
+      } catch {
+        // not a source: left out
+      }
+    }
+  }
+
+  /** The texts of the sources, to keep. */
+  get sourceTexts(): string[] {
+    return this.sources.map((s) => s.source.text);
+  }
+
   get sourceCount(): number {
     return this.sources.length;
+  }
+
+  /**
+   * Why a text the user gives cannot be added: not a source, or one in the
+   * list already; empty if it can.
+   */
+  checkSource(text: string): string {
+    let source: LogSource;
+    try {
+      source = this.actions.createSource(text);
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+    const there = this.sources.find((s) => sameSource(s.source.text, source.text));
+    return there ? `${there.source.name} is in the list already.` : '';
+  }
+
+  /** Adds a source the user gives and shows it; tells why if it is not added. */
+  addSourceText(text: string): string {
+    const why = this.checkSource(text);
+    if (why !== '') {
+      return why;
+    }
+    this.addSource(this.actions.createSource(text));
+    this.setCurrentSource(this.sources.length - 1);
+    this.actions.sourcesChanged(this.sourceTexts);
+    return '';
+  }
+
+  /** Add...: asks for a source, the default ones removed offered. */
+  async addSourceByDialog(): Promise<void> {
+    if (this.adding) {
+      return;
+    }
+    this.adding = true;
+    try {
+      const text = await showAddSourceDialog(this.panel.dialog.parentElement ?? document.body, {
+        suggestions: missingDefaultSources(this.sourceTexts),
+        check: (t) => this.checkSource(t),
+      });
+      if (text) {
+        this.addSourceText(text);
+      }
+    } finally {
+      this.adding = false;
+    }
+  }
+
+  /** Remove: the source chosen; the next one (or the one before) is shown. */
+  removeCurrentSource(): void {
+    const s = this.sources[this.current];
+    if (!s) {
+      return;
+    }
+    s.controller?.abort();
+    for (const reading of s.directories.values()) {
+      reading.abort();
+    }
+    this.sources.splice(this.current, 1);
+    const next = Math.min(this.current, this.sources.length - 1);
+    this.current = -1;
+    this.actions.sourcesChanged(this.sourceTexts);
+    if (next >= 0) {
+      this.setCurrentSource(next);
+    } else {
+      this.renderSources();
+      this.root = buildLogTree([]);
+      this.expanded.clear();
+      this.selected = null;
+      this.renderTree();
+      this.updateStatus();
+    }
   }
 
   get currentSource(): number {
@@ -222,47 +354,83 @@ export class LogBrowserDialog {
 
   // ---- reading
 
-  /** Reads the root of a source: a reading not finished is given up. */
+  /**
+   * Reads the root of a source: a reading not finished is given up, and so
+   * are those of its directories (the root's list replaces them).
+   */
   private request(s: SourceState, reload: boolean): void {
     s.controller?.abort();
+    for (const reading of s.directories.values()) {
+      reading.abort();
+    }
+    s.directories.clear();
     const controller = new AbortController();
     s.controller = controller;
     s.requested = true;
     s.note = READING;
     s.failure = false;
-    const options: ListOptions = { reload, signal: controller.signal };
-    s.source.list('', options).then(
+    this.read(s, '', { reload, signal: controller.signal }, () => {
+      s.controller = null;
+    });
+  }
+
+  /**
+   * Reads a directory not read yet, when it is opened (ArchiveLogSource):
+   * once, or again after it failed.
+   */
+  private readDirectory(s: SourceState, dir: string): void {
+    if (s.directories.has(dir)) {
+      return;
+    }
+    const controller = new AbortController();
+    s.directories.set(dir, controller);
+    s.note = `Reading ${dir}...`;
+    s.failure = false;
+    this.read(s, dir, { signal: controller.signal }, () => {});
+    if (s === this.sources[this.current]) {
+      this.updateStatus();
+    }
+  }
+
+  /** Lists a directory of a source ("" for its root), and shows what it told. */
+  private read(s: SourceState, dir: string, options: ListOptions, done: () => void): void {
+    const signal = options.signal;
+    s.source.list(dir, options).then(
       (listing) => {
-        if (!controller.signal.aborted) {
-          s.controller = null;
-          this.listed(s, listing);
+        if (!signal?.aborted) {
+          done();
+          this.listed(s, dir, listing);
         }
       },
       (error: unknown) => {
-        if (!controller.signal.aborted) {
-          s.controller = null;
-          this.failed(s, error instanceof Error ? error.message : String(error));
+        if (!signal?.aborted && !isAbort(error)) {
+          done();
+          this.failed(s, dir, error instanceof Error ? error.message : String(error));
         }
       },
     );
   }
 
-  private listed(s: SourceState, listing: Listing): void {
-    s.entries.clear();
-    for (const entry of listing.entries) {
-      s.entries.set(entry.path, entry);
-    }
+  private listed(s: SourceState, dir: string, listing: Listing): void {
+    applyListing(s.entries, dir, listing.entries);
     s.note = listing.notes.join(' ');
     s.failure = false;
     if (s === this.sources[this.current]) {
-      this.showEntries(s);
+      this.showEntries(s, dir !== '');
       this.updateStatus();
     }
   }
 
-  private failed(s: SourceState, message: string): void {
+  private failed(s: SourceState, dir: string, message: string): void {
     s.note = message;
     s.failure = true;
+    if (dir !== '') {
+      // Asked again when it is opened next.
+      s.directories.delete(dir);
+      if (s === this.sources[this.current] && this.expanded.delete(dir)) {
+        this.renderTree();
+      }
+    }
     if (s === this.sources[this.current]) {
       this.updateStatus();
     }
@@ -270,14 +438,20 @@ export class LogBrowserDialog {
 
   // ---- the tree
 
-  /** Shows the entries of a source, with the directory alone (and one alone in it) open. */
-  private showEntries(s: SourceState): void {
+  /**
+   * Shows the entries of a source: with the directory alone (and one alone
+   * in it) open, or (`keep`, after a directory was read) with the
+   * directories open as they were.
+   */
+  private showEntries(s: SourceState, keep = false): void {
     this.root = buildLogTree(s.entries.values());
-    this.expanded.clear();
-    for (const path of initiallyExpanded(this.root)) {
-      this.expanded.add(path);
+    if (!keep) {
+      this.expanded.clear();
+      for (const path of initiallyExpanded(this.root)) {
+        this.expanded.add(path);
+      }
+      this.selected = null;
     }
-    this.selected = null;
     this.renderTree();
   }
 
@@ -368,6 +542,10 @@ export class LogBrowserDialog {
     }
     if (open) {
       this.expanded.add(node.path);
+      const s = this.sources[this.current];
+      if (!node.listed && s) {
+        this.readDirectory(s, node.path);
+      }
     } else {
       this.expanded.delete(node.path);
       // The row chosen in it: the directory instead.
@@ -488,6 +666,7 @@ export class LogBrowserDialog {
       this.sourceList.removeAttribute('aria-activedescendant');
     }
     this.reloadButton.disabled = this.current < 0;
+    this.removeButton.disabled = this.current < 0;
   }
 
   private sourceKey(e: KeyboardEvent): void {

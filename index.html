@@ -569,6 +569,15 @@
       .log-source[aria-selected='true'] {
         background: var(--pressed);
       }
+      .log-source-buttons {
+        display: flex;
+        gap: 6px;
+        margin-top: 4px;
+      }
+      .log-source-buttons .dialog-button {
+        flex: 1;
+        min-width: 0;
+      }
       .log-browser-tools {
         display: flex;
         justify-content: flex-end;
@@ -665,7 +674,8 @@
         box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
       }
       /* Room for a long URL. */
-      #open-url-dialog {
+      #open-url-dialog,
+      #add-source-dialog {
         width: 100%;
         max-width: min(640px, calc(100vw - 32px));
       }

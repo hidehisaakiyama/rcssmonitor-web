@@ -56,11 +56,14 @@ asio 版 rcssserver 19.0.0 (`feature/asio-migration`) を `server::ws_port` だ�
 
 ## log-sources/ (ログの一覧の出どころの応答)
 
-rcssmonitor の `test/data/` から写したもの (rcssmonitor も GPL-3.0-or-later)。File > Browse Game Logs の単体テストが使う (計画書 `docs/plan/2026-12-03-00_log-browser.md` §6)。
+rcssmonitor の `test/data/` から写したもの (rcssmonitor も GPL-3.0-or-later)。File > Browse Game Logs の単体テストと E2E テストが使う (計画書 `docs/plan/2026-12-03-00_log-browser.md` §6)。
 
 | ファイル | 内容 |
 |---|---|
 | `github_tree.json` | GitHub の Git Trees API の応答。`rcsoccersim/RoboCup2026` の木の一部 (2026-11-24): `logs/Finals`、`logs/GroupA`、`logs/GroupQ` のログ 21 本と、その `.rcl.gz`、`.gitattributes`、`README.md`。rcssmonitor の develop (`d68ce41`) から写した |
+| `h5ai_2023.json`、`h5ai_finals.json` | archive.robocup.info の h5ai の応答 (2026-11-24)。`/Soccer/Simulation/2D/logs/RoboCup/2023/` と、その `Finals/` (25 試合のうち 4 試合を残したもの)。根までのディレクトリと、その横のディレクトリも入っている。Phase 2 で、rcssmonitor の develop (`d68ce41`) から写した |
+| `h5ai_finals.html` | 同じ `Finals/` の h5ai のページ (JavaScript なしで見えるリンク。4 試合を残したもの) |
+| `index_apache_2025.html`、`index_apache_finals.html` | Apache 2.4 の autoindex (FancyIndexing、HTMLTable) のページ (2026-11-24。9 試合のうち 4 試合を残したもの)。ホスト名とパスを変え、`/logs/RoboCup2025/` とその `Finals/` にしたもの |
 
 ## fonts/ (テスト用フォント)
 

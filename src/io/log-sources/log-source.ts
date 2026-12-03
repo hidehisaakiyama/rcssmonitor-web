@@ -53,6 +53,11 @@ export interface CachedListing {
   readonly entries: readonly LogEntry[];
   /** The server gave only a part of the list. */
   readonly truncated?: boolean;
+  /**
+   * How a web server listed the directory ("h5ai" or "index"), kept with
+   * the list (docs/plan/2026-12-03-00_log-browser.md S19).
+   */
+  readonly kind?: string;
 }
 
 /**
@@ -114,7 +119,21 @@ export function isCachedListing(value: unknown): value is CachedListing {
     Number.isFinite(c.time) &&
     Array.isArray(c.entries) &&
     c.entries.every(isLogEntry) &&
-    (c.truncated === undefined || typeof c.truncated === 'boolean')
+    (c.truncated === undefined || typeof c.truncated === 'boolean') &&
+    (c.kind === undefined || typeof c.kind === 'string')
+  );
+}
+
+/**
+ * Decodes the %XX of a URL's path as UTF-8, as Qt's
+ * QUrl::fromPercentEncoding does: a '%' not followed by two hex digits
+ * stays, and bytes that are not UTF-8 become U+FFFD; it never throws, as
+ * decodeURIComponent does (docs/plan/2026-12-03-00_log-browser.md S13).
+ */
+export function percentDecode(text: string): string {
+  const utf8 = new TextDecoder();
+  return text.replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) =>
+    utf8.decode(Uint8Array.from(run.slice(1).split('%'), (hex) => parseInt(hex, 16))),
   );
 }
 

@@ -113,6 +113,32 @@ export function buildLogTree(entries: Iterable<LogEntry>): LogNode {
   return root;
 }
 
+/**
+ * Puts what a source read for a directory ("" for the root) into its
+ * entries, by path (LogBrowserDialog::handleListed): those under the
+ * directory are replaced (all of them for the root), and the directory is
+ * marked as read.
+ */
+export function applyListing(
+  entries: Map<string, LogEntry>,
+  dir: string,
+  listed: readonly LogEntry[],
+): void {
+  const prefix = dir === '' ? '' : `${dir}/`;
+  for (const path of [...entries.keys()]) {
+    if (prefix === '' || path.startsWith(prefix)) {
+      entries.delete(path);
+    }
+  }
+  for (const entry of listed) {
+    entries.set(entry.path, entry);
+  }
+  const self = entries.get(dir);
+  if (dir !== '' && self && !self.listed) {
+    entries.set(dir, { ...self, listed: true });
+  }
+}
+
 /** The directories opened at first: a directory alone (e.g. GitHub's "logs"), and one alone in it. */
 export function initiallyExpanded(root: LogNode): string[] {
   const paths: string[] = [];

@@ -4,6 +4,7 @@ import { formatFileSize } from '../../src/core/number-format';
 import { parseTree } from '../../src/io/log-sources/github-source';
 import type { LogEntry } from '../../src/io/log-sources/log-source';
 import {
+  applyListing,
   buildLogTree,
   countNodes,
   DATE_COLUMN,
@@ -222,6 +223,37 @@ describe('the order of the tree', () => {
       '2026-07-05 04:04',
       'game.rcg',
     ]);
+  });
+});
+
+describe('what a source read', () => {
+  const byPath = (entries: LogEntry[]) => new Map(entries.map((e) => [e.path, e]));
+  const MERSAD = '2004/200407031414-Mersad_3-vs-TsinghuAeolus_2.rcg.gz';
+
+  it("goes under its directory, which is then read (rcssmonitor's handleListed)", () => {
+    const entries = byPath(ENTRIES);
+    applyListing(entries, '2004', [log(MERSAD, 800), dir('2004/round1', false)]);
+    expect(entries.get('2004')?.listed).toBe(true);
+    expect(entries.get(MERSAD)?.size).toBe(800);
+    const root = buildLogTree(entries.values());
+    expect(countNodes(root)).toEqual({ logs: 6, unread: 1 });
+    expect(find(root, '2004')?.listed).toBe(true);
+
+    // Read again: what was under it is replaced, and nothing else.
+    applyListing(entries, '2004', [log('2004/other.rcg', 1)]);
+    expect([...entries.keys()].filter((p) => p.startsWith('2004/'))).toEqual(['2004/other.rcg']);
+    expect(entries.has(HELIOS_YUSHAN)).toBe(true);
+    // Not a directory beside it with a name that starts the same.
+    entries.set('20045/x.rcg', log('20045/x.rcg', 1));
+    applyListing(entries, '2004', []);
+    expect(entries.has('20045/x.rcg')).toBe(true);
+  });
+
+  it('replaces everything for the root', () => {
+    const entries = byPath(ENTRIES);
+    applyListing(entries, '', [dir('RCAP', false)]);
+    expect([...entries.keys()]).toEqual(['RCAP']);
+    expect(entries.get('RCAP')?.listed).toBe(false);
   });
 });
 
