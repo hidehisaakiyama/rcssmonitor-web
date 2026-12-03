@@ -7,6 +7,7 @@
 // rcssmonitor's command line. Values given in the URL apply to the session;
 // they are saved only if changed afterwards, so a shared link does not change
 // the settings of whoever opens it.
+import { LIVE_DELAY_SECONDS } from '../playback/live-delay';
 import { UI_COLOR_SCHEMES, type UiColorScheme } from '../ui/color-scheme';
 import {
   DEFAULT_FONTS,
@@ -58,6 +59,9 @@ export interface AppSettings {
   timerInterval: number;
   /** Loop playback (auto_loop_mode). */
   autoLoop: boolean;
+  /** A live game drawn some seconds behind its newest frame (playback/live-delay.ts). */
+  liveDelay: boolean;
+  liveDelaySeconds: number;
   /** Fixed size of the field in CSS pixels; 0 fits the window. */
   canvasWidth: number;
   canvasHeight: number;
@@ -115,6 +119,8 @@ export const DEFAULT_APP_SETTINGS: Readonly<AppSettings> = Object.freeze({
   showStatusBar: true,
   timerInterval: 100,
   autoLoop: false,
+  liveDelay: false,
+  liveDelaySeconds: LIVE_DELAY_SECONDS.default,
   canvasWidth: 0,
   canvasHeight: 0,
   uiColorScheme: 'system',
@@ -244,7 +250,15 @@ export interface SettingTargets {
 
 export type SettingValue = boolean | number | string | FontSpec;
 
-type NumberRange = { readonly min: number; readonly max: number; readonly integer?: boolean };
+type NumberRange = {
+  readonly min: number;
+  readonly max: number;
+  readonly integer?: boolean;
+  /** Values are rounded to a multiple of it. */
+  readonly step?: number;
+  /** A value outside the range is brought to its nearest end, instead of not taken. */
+  readonly clamp?: boolean;
+};
 
 type Entry =
   | {
@@ -353,6 +367,10 @@ export const SETTINGS: readonly Entry[] = [
   appBool('show_status_bar', 'showStatusBar'),
   appNumber('timer_interval', 'timerInterval', { min: 5, max: 5000, integer: true }),
   appBool('auto_loop_mode', 'autoLoop'),
+  appBool('live_delay', 'liveDelay'),
+  // To the step and within the range, as rcssmonitor's
+  // Options::setLiveDelaySeconds() (docs/plan/2026-12-03-01_ball-flight-live-delay.md S12).
+  appNumber('live_delay_seconds', 'liveDelaySeconds', { ...LIVE_DELAY_SECONDS, clamp: true }),
   appNumber('canvas_width', 'canvasWidth', { min: 0, max: 3000, integer: true }),
   appNumber('canvas_height', 'canvasHeight', { min: 0, max: 3000, integer: true }),
   appChoice('ui_color_scheme', 'uiColorScheme', UI_COLOR_SCHEMES),
@@ -529,18 +547,18 @@ export function setSetting(t: SettingTargets, key: string, value: unknown): bool
       }
       e.set(t, value);
       return true;
-    case 'number':
-      if (
-        typeof value !== 'number' ||
-        !Number.isFinite(value) ||
-        value < e.min ||
-        value > e.max ||
-        (e.integer === true && !Number.isInteger(value))
-      ) {
+    case 'number': {
+      if (typeof value !== 'number' || !Number.isFinite(value)) {
         return false;
       }
-      e.set(t, value);
+      const stepped = e.step === undefined ? value : Math.round(value / e.step) * e.step;
+      const v = e.clamp === true ? Math.min(e.max, Math.max(e.min, stepped)) : stepped;
+      if (v < e.min || v > e.max || (e.integer === true && !Number.isInteger(v))) {
+        return false;
+      }
+      e.set(t, v);
       return true;
+    }
     case 'choice':
       if (typeof value === 'boolean' && e.fromBool) {
         e.set(t, e.fromBool(value));
@@ -619,6 +637,27 @@ export function parseSettingText(key: string, text: string): SettingValue | unde
 }
 
 /**
+ * `live_delay` as rcssmonitor's command line option --live-delay takes it:
+ * the seconds, 0 for off (docs/plan/2026-12-03-01_ball-flight-live-delay.md
+ * D6). "1" is 1 second. Returns false for the words of on and off, read as
+ * any boolean setting (the seconds kept); a negative number is not taken.
+ */
+function liveDelayFromUrl(text: string, out: Record<string, SettingValue>): boolean {
+  const t = text.trim();
+  const seconds = Number(t);
+  if (t === '' || !Number.isFinite(seconds)) {
+    return false;
+  }
+  if (seconds >= 0) {
+    out.live_delay = seconds > 0;
+    if (seconds > 0) {
+      out.live_delay_seconds = seconds;
+    }
+  }
+  return true;
+}
+
+/**
  * The settings in URL parameters, with '-' read as '_'. Unknown names are
  * left out; the names of earlier versions are read as the settings that
  * took their place (RENAMED).
@@ -627,6 +666,9 @@ export function settingsFromUrl(params: URLSearchParams): Record<string, Setting
   const out: Record<string, SettingValue> = {};
   for (const [name, text] of params) {
     const key = name.replace(/-/g, '_');
+    if (key === 'live_delay' && liveDelayFromUrl(text, out)) {
+      continue;
+    }
     const renamed = RENAMED[key];
     if (renamed) {
       const on = parseBool(text);

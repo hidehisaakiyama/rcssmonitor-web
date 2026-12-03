@@ -25,6 +25,7 @@ import {
   resetView3d,
   type AppSettings,
 } from '../../options/settings';
+import { LIVE_DELAY_SECONDS, liveDelaySeconds } from '../../playback/live-delay';
 import { DEFAULT_FONTS, DEFAULT_PALETTE, type Fonts, type Palette } from '../../view/palette';
 import { BALL_AIDS } from '../../view/render3d/ball-aids';
 import { CLOSEUP_RANGE } from '../../view/render3d/cameras';
@@ -48,6 +49,8 @@ export interface ConfigHost {
   applyCanvasSize(): void;
   /** Applies the settings of the 3D, Players & Ball and Camera tabs (compass3d, playerCamera..., ...). */
   applyView3d(): void;
+  /** Applies app.liveDelay and app.liveDelaySeconds (the Show tab's Live group). */
+  applyLiveDelay(): void;
 }
 
 const SHOW: [BooleanOption, string][] = [
@@ -531,8 +534,48 @@ export class ConfigDialog {
           ),
         ),
       ),
+      this.liveGroup(),
     );
     return page;
+  }
+
+  /**
+   * The delayed live view (Live Delay), after Ball Info as in rcssmonitor's
+   * Show tab: on or off, and the seconds behind the newest frame
+   * (docs/plan/2026-12-03-01_ball-flight-live-delay.md 4.2, W8).
+   */
+  private liveGroup(): HTMLElement {
+    const app = this.host.app;
+    const delay = this.checkbox(
+      'config-live-delay',
+      'Delay',
+      () => app.liveDelay,
+      (on) => {
+        app.liveDelay = on;
+        this.host.applyLiveDelay();
+      },
+    );
+    delay.title = LIVE_DELAY_TOOLTIP;
+    const { min, max, step } = LIVE_DELAY_SECONDS;
+    const seconds = this.number(
+      'config-live-delay-seconds',
+      () => app.liveDelaySeconds,
+      (s) => {
+        app.liveDelaySeconds = liveDelaySeconds(s, app.liveDelaySeconds);
+        // To the step: 3.3 is 3.5.
+        seconds.value = String(app.liveDelaySeconds);
+        this.host.applyLiveDelay();
+      },
+      { min, max, step },
+      true,
+    );
+    const details =
+      `${LIVE_DELAY_SECONDS_TOOLTIP} Range: ${min}–${max} s, in steps of ${step} s; ` +
+      'a value outside it is brought to the nearest end.';
+    seconds.title = details;
+    const label = this.label('Seconds (s):', details);
+    label.htmlFor = seconds.id;
+    return this.titledGroup('Live', '', this.row(delay, label, seconds));
   }
 
   // ---- Canvas
@@ -1498,6 +1541,15 @@ const BALL_SIZE_2D_TOOLTIP =
 const BALL_PATTERN_TOOLTIP =
   'The ball with the twelve dark pentagons of a football, rolling along its path ' +
   '(at most a little under half a turn a cycle, so that a fast ball does not seem to turn back).';
+// rcssmonitor's (config_dialog.cpp, the Show tab's Live group).
+const LIVE_DELAY_TOOLTIP =
+  'Draw a live game some seconds behind its newest frame, in 2D and 3D, so that the 3D view ' +
+  "knows the touches ahead, as in log replay. The referee's operations reach the server at " +
+  'once, while the view shows the game some seconds ago. Also in the tool bar and the ' +
+  'Monitor menu (Live Delay).';
+const LIVE_DELAY_SECONDS_TOOLTIP =
+  'How far behind the newest frame. Up to the time the ball takes from the top speed to an ' +
+  "almost stop, so that a kick's end is known before it is drawn.";
 // rcssmonitor's, but for its live delay (W8, a later Phase of
 // docs/plan/2026-12-03-01_ball-flight-live-delay.md).
 const BALL_FLIGHT_TOOLTIP =

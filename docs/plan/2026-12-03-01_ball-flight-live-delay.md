@@ -8,14 +8,14 @@
 | ブランチ | 計画書は develop から切った `docs/ball-flight-live-delay-plan` で作り、PR で develop に取り込む。実装は develop から切った `feature/ball-flight-live-delay` で、Phase ごとに行う |
 | 計画 ID | RMW-03 |
 | 計画 Issue | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/36 (総合の計画の計画 Issue https://github.com/hidehisaakiyama/rcssmonitor-web/issues/9 のサブ Issue) |
-| 関連 | 総合の計画 [`2026-12-02-00_desktop-port.md`](2026-12-02-00_desktop-port.md) §6.2 (範囲と課題)、U5 (W7 と W8 を入れる)、§F (ライブの時計。F.2、F.7)、E.7 (Live Delay のアイコン)。総合の計画の計画 Issue https://github.com/hidehisaakiyama/rcssmonitor-web/issues/9 。[`docs/todo.md`](../todo.md) §4.2 の W7、W8、§4.3 の W24、W29、§3 の 2.5 次元の項目。rcssmonitor の 3D の計画 [`2026-11-11_3d-view.md`](https://github.com/rcsoccersim/rcssmonitor/blob/develop/docs/plan/2026-11-11_3d-view.md) §0.2 (W7、W8)、§5.10 (ライブの遅延再生)、D15、§14 の記録 (2026-11-22)。rcssmonitor の [`docs/dev/3d-view.md`](https://github.com/rcsoccersim/rcssmonitor/blob/develop/docs/dev/3d-view.md) §11.3。rcssmonitor への追従 Issue https://github.com/rcsoccersim/rcssmonitor/issues/81 (TODO の W の状態)、https://github.com/rcsoccersim/rcssmonitor/issues/86 (D4。遅延ライブの Change Playmode のボールの位置) |
+| 関連 | 総合の計画 [`2026-12-02-00_desktop-port.md`](2026-12-02-00_desktop-port.md) §6.2 (範囲と課題)、U5 (W7 と W8 を入れる)、§F (ライブの時計。F.2、F.7)、E.7 (Live Delay のアイコン)。総合の計画の計画 Issue https://github.com/hidehisaakiyama/rcssmonitor-web/issues/9 。[`docs/todo.md`](../todo.md) §4.2 の W7、W8、§4.3 の W24、W29、§3 の 2.5 次元の項目。rcssmonitor の 3D の計画 [`2026-11-11_3d-view.md`](https://github.com/rcsoccersim/rcssmonitor/blob/develop/docs/plan/2026-11-11_3d-view.md) §0.2 (W7、W8)、§5.10 (ライブの遅延再生)、D15、§14 の記録 (2026-11-22)。rcssmonitor の [`docs/dev/3d-view.md`](https://github.com/rcsoccersim/rcssmonitor/blob/develop/docs/dev/3d-view.md) §11.3。rcssmonitor への追従 Issue https://github.com/rcsoccersim/rcssmonitor/issues/81 (TODO の W の状態)、https://github.com/rcsoccersim/rcssmonitor/issues/86 (D4。遅延ライブの Change Playmode のボールの位置)、https://github.com/rcsoccersim/rcssmonitor/issues/87 (D8。遅延ライブでフレームが途切れて届き直したときの 3D) |
 
 ## Phase と Issue
 
 | Phase | 内容 | 実装の記録 | Issue |
 |---|---|---|---|
 | 1 | 宙を飛ぶボール (ログの再生) (§4.1。D1、D5、S1〜S6、S15、S16) | 4.1.2 (2026-12-03) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/37 |
-| 2 | 遅延ライブ (§4.2。D3、D4、D6、S7〜S13) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/38 |
+| 2 | 遅延ライブ (§4.2。D3、D4、D6〜D8、S7〜S13、S17) | 4.2.2 (2026-12-03) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/38 |
 | 3 | 遅延ライブで飛ぶボール (§4.3。S3、S14) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/39 |
 
 ## 1. 目的と方針
@@ -130,6 +130,8 @@ rcssmonitor 20 の 3D 表示にある 2 つの機能を Web 版に移す。ど�
 | D4 | Referee メニューの Change Playmode は、点を指定しないとき (3D で地平線より上を右クリックしたときも)、ボールの位置から始める。遅延ライブの間は、最新のフレームのボールの位置を使う。rcssmonitor は、表示しているフレーム (数秒前) のボールを使う。`docs/parity.md` に書く。rcssmonitor への Issue の案は、計画の確定時に示す。→ 計画の確定時に、rcssmonitor に https://github.com/rcsoccersim/rcssmonitor/issues/86 を作った | 2026-12-03 (計画の作成時) |
 | D5 | キーパーの高低のキャッチは、人型の動きの計画 (W29) で入れる。rcssmonitor の高低のキャッチは、キャッチしたボールの高さで、低い姿勢と高い姿勢を混ぜる。この計画では、キャッチしたときのボールの高さを返す関数 (rcssmonitor の `heightAtFrame()`) と、そのテストまでを作る。`docs/todo.md` の W29 に書いた | 2026-12-03 (計画の作成時) |
 | D6 | URL の引数 `live_delay` は、rcssmonitor のコマンドライン `--live-delay` と同じく、秒数も受ける。0 はオフ。0 より大きければオンにし、その秒数を `live_delay_seconds` と同じ規則 (0.5 刻みに丸め、1〜7 に収める) で読む。`on`、`off` などの真偽の語も受ける (秒数は変えない)。`live_delay=1` は 1 秒で、ほかの真偽の設定と読み方が違う。`live_delay_seconds` も使える | 2026-12-03 (計画の作成時) |
+| D7 | D3 の知らせは、今の文の後ろに括弧で添える (例: `Kick off (sent now; the view is 3.0 s behind)`。秒数は設定の秒数)。遅延ライブの間は、知らせを 3 秒以上出す (今は Drop Ball と Free Kick が 1 秒) | 2026-12-03 (Phase 2 の初め) |
+| D8 | 遅延ライブの間に、フレームが途切れて届き直したとき、3D は後ろへ跳ばず、2D と同じく、目標が追いつく (遅れの分だけ後ろに戻る) まで止まる。遅れの設定を変えたときと Live Mode では、今までどおり跳ぶ。rcssmonitor は、3D が最大で遅れの分だけ戻り、同じ動きを描き直す (2D は止まり、その間 2D と 3D がずれる)。rcssmonitor にも Issue で知らせる。→ https://github.com/rcsoccersim/rcssmonitor/issues/87 を作った | 2026-12-03 (Phase 2 の初め。擬似サーバで確かめた後) |
 
 ### 3.2 設計上の判断 (Claude)
 
@@ -144,21 +146,22 @@ rcssmonitor 20 の 3D 表示にある 2 つの機能を Web 版に移す。ど�
 | S7 | 遅延ライブの 2D の時刻は、画面のフレームごと (`App.tick()`) に進める。rcssmonitor の 25 ms のタイマーの代わり。rcssmonitor の `liveIndex()` で決め、前へだけ進める (遅れたフレームの後に、まとめて届いても戻らない) | Web 版は、描くのも画面のフレームごとで、タイマーより細かい。届いた時刻も、同じ画面のフレームの時刻で測る (総合の計画 S22) |
 | S8 | 遅延ライブの「表示しているフレーム」は、`Playback` の番号 1 つで、遅れた時刻を指す。2D、ツールバーの時刻とスライダ、2D のスコアボード、審判の操作は、この番号を読む。3D は、§F の時計の目標を遅れの分だけずらす (`liveTime()` の遅れを `max(LIVE_DELAY, 遅れのフレーム数)` にする)。3D のスコアボードは、今のまま 3D の描くフレームを読む | 1 か所を遅らせれば、それを読むものがすべてそろって遅れる (rcssmonitor も `DispHolder` の番号を遅らせる)。2D と 3D の差は 1 フレーム未満になる。rcssmonitor では、2D は 30 フレーム、3D は 29.46 ± 0.29 フレームの遅れだった |
 | S9 | 遅れのフレーム数は、rcssmonitor と同じく `round(秒 × 1000 / simulator_step)` にする。届いたフレームがそれ以下の間 (待ち) は、最初のフレームを描く。3D は時計を止める (`waitingLive()`)。待っていることの知らせは出さない | rcssmonitor と同じ。待ちの間も時刻の欄に `LIVE -3.0 s` が出ていて、待ちは数秒で終わる |
-| S10 | 遅延ライブの時刻の計算 (`liveDelayFrames()`、`liveIndex()`、`waitingLive()`) は、DOM に依存しない `src/playback/live-delay.ts` に置く。3D の `liveTime()` と合わせて、`liveIndex()` が `floor(liveTime())` と同じことを単体テストで確かめる | 2D と 3D で共通の計算は、共有のモジュールに置く (CLAUDE.md)。rcssmonitor のテストも、同じことを確かめている |
+| S10 | 遅延ライブの時刻の計算 (`liveDelayFrames()`、`liveIndex()`、`waitingLive()`) は、DOM に依存しない `src/playback/live-delay.ts` に置く。3D の `liveTime()` と合わせて、`liveIndex()` が `floor(liveTime())` と同じことを単体テストで確かめる。→ 2026-12-03 (Phase 2) に変えた: 初めは、rcssmonitor と同じく、`waitingLive()` を `interpolate.ts` の `liveTime()` の隣に置いた。ユーザが、`liveIndex()` と `liveTime()` がほぼ同じ計算だと指摘した。そこで、`LIVE_DELAY`、`liveTime()`、`waitingLive()` も `live-delay.ts` に移し、`liveIndex()` を `liveTime()` から作ることにした (遅らせているときはその整数部、遅らせないときは最新のフレーム)。`interpolate.ts` には、補間、`positionAt()`、時計 (`LiveClock`) が残る | 2D と 3D で共通の計算は、共有のモジュールに置く (CLAUDE.md)。式を 1 か所にすれば、2D と 3D がずれない (rcssmonitor は `LogPlayer::liveIndex()` と `Interpolate::liveTime()` に別々に書き、テストで同じことを確かめている)。`liveTime()` などを使うのは App と `Playback` で、3D の描画そのものは使わない |
 | S11 | 遅延ライブの間に接続が切れたら、遅れの分を最後まで描いてから、ライブを終える | rcssmonitor と同じ。切れた所で最新へ跳ぶと、最後の数秒が見られない。今の Web 版は、切断ですぐライブを終える (2.1) |
 | S12 | 遅れの秒数の 0.5 秒の刻みは、設定の表の数の範囲に、刻み (`step`) を足して扱う。保存した値、URL、設定ダイアログの値を、同じ規則で読む: 刻みに丸め、範囲に収め、数でなければ前の値のまま | rcssmonitor の `setLiveDelaySeconds()` と同じ規則を、1 か所に書く |
 | S13 | 設定の名前、既定、範囲、置き場所、ボタン、メニュー、文言は、rcssmonitor と同じにする。キーは割り当てない | 総合の計画 S8。rcssmonitor の Live Delay にもキーはない (Live Mode は Ctrl+L) |
 | S14 | 遅らせないライブ (今の 1 サイクル遅れ) では、ボールを飛ばさない | rcssmonitor と同じ。1〜2 サイクルの遅れでは、ほとんどのキックが、終わりのわかる前に描かれる |
 | S15 | rcssmonitor が 32 ビットの float で持つ値 (ボールと選手の位置、区間の始まりの高さ、上向きの初速、届く高さ、最高点、好みとの差など) は、`Math.fround` で同じ丸めをする。float の定数 (例: 0.3 m、0.6) も `Math.fround` した値にする (2026-12-03、Phase 1) | 上向きの初速は、1,500 の候補を float の大小で比べて選ぶ。丸めが違うと、まれに別の初速が選ばれる。丸めをそろえて、手元の 8 本のログで、rcssmonitor のコードとビットまで同じ結果になった (4.1.2) |
 | S16 | 「ライブ」は、接続しているかではなく、ライブのモード (`Playback.live`。最新を追っている) で見る。描くフレームの情報 (`SceneSnapshot`) に `live` を足して 3D に渡す。接続中でも、コマ送りなどで過去を見ているときは、ログの再生と同じく飛ばす (2026-12-03、Phase 1) | rcssmonitor も、ライブのモード (`LogPlayer` の live mode) で決める (`FrameBuilder3D::setLive()`) |
+| S17 | 点を指定しない Change Playmode (Referee メニュー、3D で地平線より上の右クリック) は、メニューを開いたときではなく、選んだときのボールの位置から始める (2026-12-03、Phase 2) | rcssmonitor と同じ (`MainWindow::changePlayMode( int )` は選んだときに読む)。遅延ライブでは、メニューを開いている間にも最新のボールが動く (D4) |
 
 ### 3.3 Phase の初めに決めること
 
 - **Phase 1:** (2026-12-03 に決めた。4.1.2)
   - **E2E テストのログ:** サンプルのログ (`json-sample.rcg.gz`) に、宙に飛ぶ区間があるかを確かめる。なければ、長いボールを含む短いログを作る (テストの中で作るか、`test/fixtures/` に置く)。このログは、Phase 3 の擬似サーバのテストでも使う。→ サンプルのログに、長いボールが 3 本 (どれもバウンドする)、少し浮かせるパスが 9 本あった。新しいログは作らず、サンプルのログを使う。
-- **Phase 2:**
-  - **知らせの文:** D3 で、ステータスバーの知らせに添える文 (案: `Kick off (the view is 3.0 s behind)`)。
-  - **フレームが途切れたとき:** サーバが送るのを止めたときの扱い。rcssmonitor は扱っていない。2D は最新まで進み、3D は、フレームが届き直したときに時計が跳ぶ。擬似サーバの pause で確かめ、扱うかを決める。
+- **Phase 2:** (2026-12-03 に決めた。D7、D8、4.2.2)
+  - **知らせの文:** D3 で、ステータスバーの知らせに添える文 (案: `Kick off (the view is 3.0 s behind)`)。→ 括弧で後ろに添え、遅延ライブの間は 3 秒以上出す (D7)。
+  - **フレームが途切れたとき:** サーバが送るのを止めたときの扱い。rcssmonitor は扱っていない。2D は最新まで進み、3D は、フレームが届き直したときに時計が跳ぶ。擬似サーバの pause で確かめ、扱うかを決める。→ 擬似サーバを止めて確かめると、3D が最大で遅れの分だけ戻り、同じ動きを描き直した。3D も戻らずに止まるようにし、rcssmonitor にも知らせる (D8)。
 - **Phase 3:** (2026-12-03、Phase 1 で足した)
   - **作り直しの時間:** ライブでフレームが届くたびに区間を作り直す時間を、ブラウザで測る。Phase 1 で Node.js で測ると、1 回 1.3〜2.7 ms で、rcssmonitor (C++) の 0.14〜0.2 ms より 1 桁遅かった (4.1.2)。描画の妨げになるなら、触れた所を、増えたフレームの近くだけ見直すなど、速くする方法を決める。
 
@@ -328,6 +331,87 @@ rcssmonitor 20 の 3D 表示にある 2 つの機能を Web 版に移す。ど�
     - ツールバーと URL の行に足す。
   - README。
 
+#### 4.2.2 実装 (2026-12-03)
+
+- **Phase の初めに決めたこと (3.3):**
+  - 審判の操作の知らせ: 括弧で後ろに添え、遅延ライブの間は 3 秒以上出す (D7)。
+  - フレームが途切れたとき: rcssmonitor と同じ作りを入れてから、擬似サーバを止めて確かめた。遅れ 1 秒 (10 フレーム) で 2 秒止めると、次のように動いた。
+    - 止めている間: 2D と 3D は最新まで進み、そこで止まった。
+    - 届き直したとき: 3D は 9 フレーム戻り、同じ 1 秒を描き直した。2D は約 1 秒止まった。その間、2D と 3D がずれた。
+    - 0.5 秒止めたときも、3D は約 5 フレーム戻った。
+  - D8 に決めた: 3D も戻らずに止まる。rcssmonitor にも知らせる。直した後は、3D も戻らず、2D と一緒に止まってから進んだ。
+- **入れたもの:**
+  - `src/playback/live-delay.ts` (S10): ライブで、最新のフレームからどれだけ後ろを描くか。2D と 3D の計算を 1 か所に置いた。
+    - `LIVE_DELAY_SECONDS`: 既定 3、範囲 1〜7、刻み 0.5。
+    - `liveDelaySeconds()`: 刻みに丸め、範囲に収める。数でなければ前の値 (rcssmonitor の `Options::setLiveDelaySeconds()`)。
+    - `liveDelayFrames()`: rcssmonitor の `LogPlayer` と同じ。
+    - `LIVE_DELAY`、`liveTime()`: `interpolate.ts` から移した。`liveTime()` は、待ちの間は 0 を返す (rcssmonitor と同じ)。
+    - `waitingLive()`: rcssmonitor の `Interpolate::waitingLive()`。
+    - `liveIndex()`: `liveTime()` から作る。遅らせているときは、遅れ (`LIVE_DELAY` 以上) の `liveTime()` の整数部。遅らせないときは最新のフレーム。rcssmonitor の `LogPlayer::liveIndex()` と同じ値になる。
+  - `src/playback/playback.ts`:
+    - `liveDelay`: 遅れのフレーム数。App が、設定とサーバの刻みから画面のフレームごとに入れる。
+    - `delayedLive`: ライブで、遅らせているか。
+    - `setLive(sinceNewest)`: 遅れた所へ跳ぶ。
+    - `applyLiveDelay()`: 設定が変わったとき、ライブなら跳ぶ。
+    - `followLive()`: 前へだけ進む (S7)。
+    - `framesAdded()`: 遅延ライブでは最新へ跳ばない。
+  - `src/view/render3d/interpolate.ts`:
+    - `LIVE_DELAY` と `liveTime()` を `live-delay.ts` へ移した (S10)。
+    - `LiveClock.advance()`: 後ろへ跳ぶかを選べる (`back`)。遅延ライブでは跳ばない (D8)。
+  - `src/ui/app.ts`:
+    - 画面のフレームごと (`tick()`): 遅れのフレーム数を入れ、`followLive()` で進める。
+    - 3D の時刻 (`scenePosition()`):
+      - 時計の目標を、遅れの分だけ後ろにする (`max(LIVE_DELAY, 遅れ)`)。
+      - 待ちの間は、時計を止めて最初のフレームを描く。
+      - 遅延ライブでは、時計を後ろへ跳ばさない (D8)。
+    - Live Mode と遅れの設定の変更 (`applyLiveDelay()`): 時計を `reset()` して、3D も跳ぶ。
+    - 切断: 遅延ライブなら、最後まで描いてからライブを終える (S11)。
+    - Live Delay の切り替え: ステータスバーに知らせ、設定を保存する。
+    - Monitor メニューの Live Delay (チェックつき)。ツールチップは rcssmonitor のステータスのヒント。
+    - 審判の操作に、遅延ライブの情報 (秒数と最新のフレーム) を渡す。
+  - `src/ui/toolbar.ts`、`index.html`:
+    - Live Delay のボタン (Live Mode の後、いつも使える、ツールチップ `Live delay (3.0 s)`)。
+    - 速さの欄の `LIVE -3.0 s` とツールチップ (rcssmonitor と同じ)。欄の幅は 6.5em にした。
+  - `src/ui/referee.ts`:
+    - 知らせに遅れを添え、3 秒以上出す (`operationMessage()`。D3、D7)。
+    - 点のない Change Playmode は、遅延ライブなら最新のボールから始める (D4)。ボールの位置は、選んだときに読む (S17)。
+  - `src/options/settings.ts`:
+    - `live_delay`、`live_delay_seconds`。
+    - 数の範囲に、刻み (`step`) と、範囲に収める指定 (`clamp`) を足した (S12)。使うのは `live_delay_seconds` だけ。
+    - URL の `live_delay` は秒数も受ける (D6)。
+  - `src/ui/dialogs/config-dialog.ts`: Show タブの Ball Info の後に Live のグループ (Delay、Seconds)。ツールチップは rcssmonitor の文。Seconds は 3.3 を 3.5 に直して見せる。
+- **計画から決めたこと:**
+  - D7、D8、S17 を足した。
+  - S10 を変えた。ユーザの指摘で、2D の `liveIndex()` を 3D の `liveTime()` から作り、計算を `live-delay.ts` の 1 か所にまとめた。
+- **テスト:**
+  - 単体テスト `test/unit/live-delay.test.ts` (16 件):
+    - rcssmonitor の `test_log_player` の場面: `options`、`liveIndex`、`delayFrames`、`following`、`switching`、`drawnToTheEnd`、`notLive`。`Playback` は時刻を持たないので、最新のフレームが届いてからのサイクル数を渡して確かめる。
+    - rcssmonitor の `test_interpolate` の `positionOfLive` の、遅れの場面。Web 版の遅れは 1 サイクル。
+    - `liveIndex()` が `floor(liveTime())` と同じこと (格子)。`liveIndex()` を `liveTime()` から作った後も、2 つの関係を示すものとして残した。遅らせないときの違い (2D は最新、3D は 1 サイクル前) と、数でない時刻も確かめる。
+    - 設定の丸め (保存した値と URL も)、URL の `live_delay` (D6)。
+    - 途切れて届き直したとき、3D の時計が戻らずに止まること (D8)。前へと、`reset()` の後は跳ぶこと。
+  - E2E テスト:
+    - `test/e2e/live.spec.ts` に 4 件:
+      - URL (`live_delay=1`)、ボタン、Monitor メニュー、コマ送りと Ctrl+L、速さの欄、2D のスコアボードとツールバーの時刻、Ctrl+K の知らせ。
+      - 待ち (擬似サーバを 70 フレームの前で止めても最初のフレーム)、設定ダイアログの Live (3.3 が 3.5)、オフ。
+      - 接続が切れた後に、最後まで描くこと (S11)。
+      - 点のない Change Playmode が、最新のボールから始まること (D4)。
+    - `test/e2e/view3d.spec.ts` に 1 件: 3D の描く時刻が遅れの分だけ後ろにあり、2D とそろい、戻らないこと。待ちの間は最初のフレーム。途切れて届き直しても戻らないこと (D8)。
+  - テストの直し: 初めは、テストが読むフレームの数に、画面のフレームの後に届いたフレームが入り、遅れが 1 多く見えることがあった (画面のフレームが遅いとき)。同じ画面のフレームで書いたツールバーの `(i / n)` で数えるように直した。
+- **文書:**
+  - `docs/parity.md`:
+    - §1 に遅延ライブの行を足した (rcssmonitor と違う 3 つの点も書いた)。
+    - §2 の Change Playmode の行に、D4 と S17 を書いた。
+    - ツールバーのアイコンとコマンドラインオプションの行を直した。
+  - README の Live。
+  - `docs/todo.md` の W8。
+- **コミットの前に確かめたこと:**
+  - lint、format:check、typecheck: 通った。
+  - 単体テスト: 44 ファイル 548 件が通った (`live-delay.test.ts` の 16 件を含む)。
+  - build、build:single: 通った。
+  - E2E テスト (Chromium): 99 件が通った。ライブのテストは、並べて 4 回ずつ動かして通った。
+  - まだ確かめていないこと: ユーザが、擬似サーバのライブで、2D、3D、スコア、時刻がそろって遅れることと、ボタン、メニュー、設定、審判の操作の知らせを確かめる (§5 の完了条件)。Firefox の E2E テスト。
+
 ### 4.3 Phase 3: 遅延ライブで飛ぶボール
 
 #### 4.3.1 設計
@@ -436,7 +520,7 @@ rcssmonitor 20 の 3D 表示にある 2 つの機能を Web 版に移す。ど�
 | `src/view/render3d/render3d.ts`、`ball-aids.ts` | ボール、影、軌跡の高さ (Phase 1、3) |
 | `src/view/renderer.ts`、`src/ui/field-view.ts` | 描くフレームの情報の `live` (Phase 1。2026-12-03 に足した。4.1.2) |
 | `src/playback/live-delay.ts` (新規)、`src/playback/playback.ts` | 遅延ライブの時刻 (Phase 2) |
-| `src/view/render3d/interpolate.ts` | 3D の時計の目標の遅れ (Phase 2) |
+| `src/view/render3d/interpolate.ts` | 3D の時計の目標の遅れ (Phase 2)。→ 時計を後ろへ跳ばさない指定を足し (D8)、`liveTime()` を `live-delay.ts` へ移した (S10。2026-12-03) |
 | `src/options/settings.ts` | `ball_flight_3d` (Phase 1)。`live_delay`、`live_delay_seconds`、刻み、URL (Phase 2) |
 | `src/ui/dialogs/config-dialog.ts` | Flight (Phase 1)、Live のグループ (Phase 2) |
 | `src/ui/app.ts` | 設定の当てはめ (Phase 1)。時刻、メニュー、切断、審判の操作のつなぎ (Phase 2)。ライブで飛ばす (Phase 3) |
@@ -501,3 +585,18 @@ rcssmonitor 20 の 3D 表示にある 2 つの機能を Web 版に移す。ど�
 - この後:
   - コミットしてプッシュし、CI を見る。
   - Phase 2 は、ユーザの確認を受けてから始める。
+
+### 2026-12-03: Phase 2 遅延ライブ
+
+- 作業の環境を別のマシンに移した。CI と同じ確認が通ることを確かめてから始めた。全長の試合ログは、ユーザが置いた 7 本 (前のマシンと同じではない) と `test/fixtures/full/` の 2 本。
+- ユーザの確認を受けて、`feature/ball-flight-live-delay` で Phase 2 に着手した。
+- 3.3 の Phase 2 の項目を決めた。ユーザが、知らせの文と時間 (D7) を決めた。フレームが途切れたときは、擬似サーバで確かめた結果を見て、ユーザが、3D も戻らずに止まり、rcssmonitor にも知らせると決めた (D8)。
+- 遅延ライブの時刻の計算、`Playback`、3D の時計、ツールバーのボタンと速さの欄、Monitor メニュー、設定と設定ダイアログ、URL、審判の操作を入れた (4.2.2)。S17 を足した。
+- ユーザが、2D の `liveIndex()` と 3D の `liveTime()` がほぼ同じ計算だと指摘した。`liveTime()`、`waitingLive()`、`LIVE_DELAY` を `src/playback/live-delay.ts` に移し、`liveIndex()` を `liveTime()` から作るようにまとめた (S10 を変えた)。振る舞いは変わらない。テストは、読み込む場所を直し、格子のテストに遅らせないときの違いを足した。単体テストは同じ 548 件がすべて通った。
+- `docs/parity.md`、README、`docs/todo.md` を直した。
+- 確かめたこと: lint、format:check、typecheck、単体テスト (44 ファイル 548 件)、build、build:single、E2E テスト (Chromium、99 件) が通った。
+- rcssmonitor への Issue (D8): ユーザの確認を受けて https://github.com/rcsoccersim/rcssmonitor/issues/87 を作った。英語だけで書いた (前の追従 Issue と同じ)。追従は独立しているので、Phase 2 の Issue https://github.com/hidehisaakiyama/rcssmonitor-web/issues/38 を blocked by にし、Project に加えて Todo にした。計画書への URL は作業ブランチのパスで書いた。取り込みの後、develop のパスへ直す。
+- この後:
+  - コミットしてプッシュし、CI を見る。
+  - ユーザが、擬似サーバのライブで確かめ、Firefox の E2E テストを動かす。
+  - Phase 3 は、ユーザの確認を受けてから始める。

@@ -23,6 +23,7 @@ import {
   SettingsStore,
   type AppSettings,
 } from '../options/settings';
+import { LIVE_DELAY, liveDelayFrames, liveTime, waitingLive } from '../playback/live-delay';
 import { Playback } from '../playback/playback';
 import {
   CAMERA_LABELS,
@@ -34,7 +35,7 @@ import {
   type CameraMode,
   type Viewpoint,
 } from '../view/render3d/cameras';
-import { LiveClock, liveTime, positionAt, type FramePosition } from '../view/render3d/interpolate';
+import { LiveClock, positionAt, type FramePosition } from '../view/render3d/interpolate';
 import type { Render3D } from '../view/render3d/render3d';
 import { ViewState, ZOOM_RATIO } from '../view/view-state';
 import {
@@ -114,6 +115,12 @@ export class App {
   private lastLiveDraw: number | null = null;
   /** The time of the screen frame being drawn (requestAnimationFrame's), null before the first. */
   private tickAt: number | null = null;
+  /**
+   * The connection ended while live and delayed: the frames behind are
+   * drawn to the end, then live mode ends
+   * (docs/plan/2026-12-03-01_ball-flight-live-delay.md S11).
+   */
+  private drainingLive = false;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -123,8 +130,15 @@ export class App {
       game: (store) => this.liveGame(store),
       message: (text, timeout) => this.status.showMessage(text, timeout),
     });
-    this.referee = new Referee(this.live, this.status, root, () =>
-      this.store?.frame(this.playback.index),
+    this.referee = new Referee(
+      this.live,
+      this.status,
+      root,
+      () => this.store?.frame(this.playback.index),
+      () =>
+        this.playback.delayedLive
+          ? { seconds: this.settings.liveDelaySeconds, newest: this.store?.lastFrame }
+          : null,
     );
 
     const p = this.playback;
@@ -134,6 +148,7 @@ export class App {
       disconnect: () => this.disconnect(),
       kickOff: () => this.referee.kickOff(),
       live: () => this.goLive(),
+      toggleLiveDelay: () => this.toggleLiveDelay(),
       togglePlay: () => p.togglePlay(),
       stepBackward: () => p.stepBackward(),
       stepForward: () => p.stepForward(),
@@ -199,6 +214,10 @@ export class App {
       },
       applyView3d: () => {
         this.applyView3d();
+        this.settingsChanged();
+      },
+      applyLiveDelay: () => {
+        this.applyLiveDelay();
         this.settingsChanged();
       },
     });
@@ -529,7 +548,10 @@ export class App {
    * simulation step from when it came: one cycle late, but smooth (§4.3).
    * The time drawn goes on by a clock that only leans toward that, so that
    * it does not jump when a frame is seen early or late
-   * (docs/plan/2026-12-02-00_desktop-port.md §F, W24).
+   * (docs/plan/2026-12-02-00_desktop-port.md §F, W24). Delayed (Live Delay),
+   * the clock's target is the delay behind the newest instead, and the
+   * first frame waits until more frames than the delay have come
+   * (docs/plan/2026-12-03-01_ball-flight-live-delay.md 4.2, S8, S9).
    */
   private scenePosition(): FramePosition {
     const p = this.playback;
@@ -537,17 +559,31 @@ export class App {
     // The screen frame's time, as the newest frame's: when the frame drawn
     // is shown, not when its drawing (slow in software) gets here.
     const now = this.tickAt ?? performance.now();
-    const step = store?.serverParam.simulator_step || 100;
-    const elapsed = this.lastLiveDraw === null ? 0 : (now - this.lastLiveDraw) / step;
+    const elapsed = this.lastLiveDraw === null ? 0 : this.stepsSince(this.lastLiveDraw, now);
     if (!store) {
       this.stopLiveClock();
       return { index: 0, alpha: 0 };
     }
+    const delay = p.delayedLive ? p.liveDelay : 0;
+    if (p.live && waitingLive(store.frameCount, delay)) {
+      // Not on toward a target that does not move (rcssmonitor's FieldView3D).
+      this.liveClock.reset();
+      this.lastLiveDraw = now;
+      return positionAt(store.frameCount, 0);
+    }
     if (p.live && store.frameCount >= 2) {
       this.lastLiveDraw = now;
       const latest = store.frameCount - 1;
-      const target = liveTime(store.frameCount, (now - this.lastFrameAt) / step);
-      return positionAt(store.frameCount, this.liveClock.advance(target, elapsed, latest));
+      const target = liveTime(
+        store.frameCount,
+        this.stepsSince(this.lastFrameAt, now),
+        Math.max(LIVE_DELAY, delay),
+      );
+      // Delayed, not back when the frames come again after a stop (D8).
+      return positionAt(
+        store.frameCount,
+        this.liveClock.advance(target, elapsed, latest, delay === 0),
+      );
     }
     this.stopLiveClock();
     return p.position();
@@ -557,6 +593,51 @@ export class App {
   private stopLiveClock(): void {
     this.liveClock.reset();
     this.lastLiveDraw = null;
+  }
+
+  /** The simulation steps (server's simulator_step) from `from` to `now` (ms). */
+  private stepsSince(from: number, now: number = this.tickAt ?? performance.now()): number {
+    const step = this.store?.serverParam.simulator_step || 100;
+    return (now - from) / step;
+  }
+
+  /** The frames a live game is drawn behind its newest (Live Delay; 0: off). */
+  private liveDelayFrames(): number {
+    const s = this.settings;
+    return liveDelayFrames(
+      s.liveDelay,
+      s.liveDelaySeconds,
+      this.store?.serverParam.simulator_step ?? 100,
+    );
+  }
+
+  /**
+   * The settings of Live Delay changed: live, the view jumps to where they
+   * put it (back by the delay, or on to the newest; rcssmonitor's
+   * MainWindow::applyLiveDelay()).
+   */
+  private applyLiveDelay(): void {
+    const p = this.playback;
+    p.liveDelay = this.liveDelayFrames();
+    p.applyLiveDelay(this.stepsSince(this.lastFrameAt));
+    // The 3D view jumps with it, back too (D8).
+    this.liveClock.reset();
+    this.updateToolbar();
+  }
+
+  /** Live Delay on or off from the tool bar or the Monitor menu (MainWindow::toggleLiveDelay). */
+  private toggleLiveDelay(): void {
+    const s = this.settings;
+    s.liveDelay = !s.liveDelay;
+    this.applyLiveDelay();
+    this.settingsChanged();
+    if (this.config.panel.isOpen) {
+      this.config.refresh();
+    }
+    this.status.showMessage(
+      s.liveDelay ? `Live delay: ${s.liveDelaySeconds.toFixed(1)} s` : 'Live delay: off',
+      3000,
+    );
   }
 
   // ---- menus (MainWindow::createMenus)
@@ -616,6 +697,17 @@ export class App {
         shortcut: `${CTRL_LABEL}L`,
         disabled: this.live.state !== 'connected',
         action: () => this.goLive(),
+      },
+      {
+        // Set at any time, used when live (rcssmonitor's status tip as the tooltip).
+        id: 'monitor-live-delay',
+        label: 'Live Delay',
+        checked: this.settings.liveDelay,
+        title:
+          `Draw a live game ${this.settings.liveDelaySeconds.toFixed(1)} s behind its newest ` +
+          'frame, so that the 3D view knows the touches ahead (the seconds in the settings). ' +
+          "The referee's operations reach the server at once.",
+        action: () => this.toggleLiveDelay(),
       },
     ];
   }
@@ -958,10 +1050,17 @@ export class App {
     }
   }
 
-  /** Live mode (Ctrl+L): only while connected, as in rcssmonitor. */
+  /**
+   * Live mode (Ctrl+L): only while connected, as in rcssmonitor. To the
+   * newest frame, or, with Live Delay, the delay behind it.
+   */
   private goLive(): void {
     if (this.live.state === 'connected') {
-      this.playback.setLive();
+      this.drainingLive = false;
+      this.playback.liveDelay = this.liveDelayFrames();
+      this.playback.setLive(this.stepsSince(this.lastFrameAt));
+      // The 3D view jumps with it, back too (D8).
+      this.liveClock.reset();
     }
   }
 
@@ -970,32 +1069,51 @@ export class App {
     this.status.setText(`Live game from ${this.live.url}`);
     document.title = `${this.live.url} - ${TITLE}`;
     this.setStore(store);
+    this.drainingLive = false;
+    this.playback.liveDelay = this.liveDelayFrames();
     this.playback.setLive();
   }
 
   private liveStateChanged(state: LiveState): void {
     this.status.setConnection(state, this.live.url);
     if (state !== 'connected' && this.playback.live) {
-      // No more frames: the game stays to look at, like a log.
-      this.playback.stop();
+      if (this.playback.delayedLive) {
+        // The frames behind drawn to the end first (S11, as rcssmonitor).
+        this.drainingLive = true;
+      } else {
+        // No more frames: the game stays to look at, like a log.
+        this.playback.stop();
+      }
     }
     this.updateToolbar();
   }
 
   private tick(now: number): void {
     this.tickAt = now;
-    const store = this.playback.store;
+    const p = this.playback;
+    const store = p.store;
     if (store && store.frameCount !== this.lastFrameCount) {
       this.lastFrameCount = store.frameCount;
       this.lastFrameAt = now;
     }
     if (store && store.revision !== this.storeRevision) {
       this.storeRevision = store.revision;
-      this.playback.framesAdded();
+      p.framesAdded();
       this.updateToolbar();
       this.updatePlayerTypes();
     }
-    this.playback.tick(now);
+    // Live and delayed: on toward the delay behind the newest frame, at the
+    // screen's frames (rcssmonitor's 25 ms timer; S7).
+    p.liveDelay = this.liveDelayFrames();
+    p.followLive(this.stepsSince(this.lastFrameAt, now));
+    if (this.drainingLive && (!p.live || p.index >= p.frameCount - 1)) {
+      // Drawn to the end after the connection ended: the game stays to look at.
+      this.drainingLive = false;
+      if (p.live) {
+        p.stop();
+      }
+    }
+    p.tick(now);
   }
 
   private updateToolbar(): void {
@@ -1008,6 +1126,9 @@ export class App {
       interval: p.interval,
       loop: p.loop,
       live: p.live,
+      liveDelay: this.settings.liveDelay,
+      liveDelaySeconds: this.settings.liveDelaySeconds,
+      delayedLive: p.delayedLive,
       connection: this.live.state,
       view3d: this.is3d,
       camera: this.settings.camera3d,

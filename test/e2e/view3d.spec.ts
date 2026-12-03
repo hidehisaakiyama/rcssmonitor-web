@@ -608,6 +608,107 @@ test('shows a live game one cycle behind, to move smoothly', async ({ page }) =>
   }
 });
 
+test('shows a delayed live game in 3D the seconds behind, with the 2D view', async ({ page }) => {
+  // docs/plan/2026-12-03-01_ball-flight-live-delay.md 4.2, S8, S9: the
+  // clock's target the delay behind the newest frame. 1 s: 10 frames, a
+  // frame every 100 ms (the server's step).
+  const server = await ReplayServer.fromFile(fixture('json-sample.rcg.gz'), {
+    host: '127.0.0.1',
+    interval: 100,
+    loop: true,
+  });
+  try {
+    const port = await server.listen();
+    await openApp(page, `?connect=1&host=127.0.0.1&port=${port}&live_delay=1&view_3d=on`);
+    await wait3d(page);
+    type Live = { index: number; count: number; drawn: number; time: number };
+    const live = () =>
+      page.evaluate((): Live => {
+        const hook = window.rcssmonitorWeb as {
+          app: { liveClock: { time: number } };
+          playback: { index: number; frameCount: number };
+          field: { renderer: { inspect?(): { frameIndex: number } | null } };
+        };
+        return {
+          index: hook.playback.index,
+          count: hook.playback.frameCount,
+          drawn: hook.field.renderer.inspect?.()?.frameIndex ?? -1,
+          time: hook.app.liveClock.time,
+        };
+      });
+    // On the first frame while waiting for the frames of the delay, also
+    // when they stop coming for a while (the clock does not run on).
+    await expect.poll(async () => (await live()).count, { intervals: [20] }).toBeGreaterThan(2);
+    server.pause();
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 400)));
+    const waiting = await live();
+    expect(waiting.count).toBeLessThanOrEqual(10);
+    expect([waiting.index, waiting.drawn]).toEqual([0, 0]);
+    server.resume();
+
+    // The 3D view the delay behind the newest, with the 2D one (within a frame).
+    await expect
+      .poll(
+        async () => {
+          const l = await live();
+          return l.count > 20 && l.drawn >= l.count - 13 && l.drawn <= l.count - 10;
+        },
+        { intervals: [50] },
+      )
+      .toBe(true);
+    const times: Live[] = [];
+    for (let k = 0; k < 20; ++k) {
+      times.push(await live());
+    }
+    times.forEach((l, k) => {
+      expect(l.time).toBeGreaterThanOrEqual(times[k - 1]?.time ?? 0); // never back
+      expect(l.time).toBeGreaterThanOrEqual(l.count - 14);
+      expect(l.time).toBeLessThanOrEqual(l.count - 9);
+      expect(Math.abs(l.drawn - l.index)).toBeLessThanOrEqual(2);
+    });
+
+    // The frames stop for 1.5 s and come again: the view goes on to the
+    // newest and stands there; then the 3D view does not jump back by the
+    // delay to draw the same frames again, but stands with the 2D one
+    // until the delay is behind the newest again (D8; rcssmonitor jumps back).
+    const recording = page.evaluate(
+      () =>
+        new Promise<[number, number, number][]>((resolve) => {
+          const hook = window.rcssmonitorWeb as {
+            app: { liveClock: { time: number } };
+            playback: { index: number; frameCount: number };
+          };
+          const out: [number, number, number][] = [];
+          const start = performance.now();
+          const frame = (now: number) => {
+            out.push([hook.app.liveClock.time, hook.playback.index, hook.playback.frameCount]);
+            if (now - start < 4500) {
+              requestAnimationFrame(frame);
+            } else {
+              resolve(out);
+            }
+          };
+          requestAnimationFrame(frame);
+        }),
+    );
+    server.pause();
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 1500)));
+    server.resume();
+    const rows = await recording;
+    let reached = false;
+    rows.forEach(([time, index, count], k) => {
+      expect(time, `${k}`).toBeGreaterThanOrEqual(rows[k - 1]?.[0] ?? 0); // never back
+      expect(Math.abs(time - index), `${k}`).toBeLessThan(2.5); // with the 2D view
+      reached ||= index === count - 1;
+    });
+    expect(reached).toBe(true); // on to the newest while the frames stopped
+    const [, index = 0, count = 0] = rows.at(-1) ?? [];
+    expect(count - 1 - index).toBeGreaterThanOrEqual(9); // the delay behind again
+  } finally {
+    await server.close();
+  }
+});
+
 test('chooses the player camera styles in the preference dialog', async ({ page }) => {
   await openApp(page, '?view_3d=on&camera_3d=player');
   await wait3d(page);
