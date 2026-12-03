@@ -73,7 +73,7 @@ interface Renderer {
     ballRing: { visible: boolean; radius: number; width: number };
     ballTrail: number;
     ballTrailTop: number;
-    ballFlight: { on: boolean; active: boolean; lofted: number };
+    ballFlight: { on: boolean; active: boolean; lofted: number; grounded: number };
     shadowOpacity: number;
     cylinders: number;
     figures: {
@@ -704,6 +704,92 @@ test('shows a delayed live game in 3D the seconds behind, with the 2D view', asy
     expect(reached).toBe(true); // on to the newest while the frames stopped
     const [, index = 0, count = 0] = rows.at(-1) ?? [];
     expect(count - 1 - index).toBeGreaterThanOrEqual(9); // the delay behind again
+  } finally {
+    await server.close();
+  }
+});
+
+test('flies the ball in the delayed live view where the next touch came before it is drawn', async ({
+  page,
+}) => {
+  // docs/plan/2026-12-03-01_ball-flight-live-delay.md 4.3, S3, S14. The
+  // sample's long balls: from 98 to 111, and on from 111 to 130 (1.78 m up
+  // at 116 in log replay).
+  const r = 0.085;
+  type Row = { index: number; y: number; active: boolean; grounded: number };
+  const watch = async (seconds: number) => {
+    const server = await ReplayServer.fromFile(fixture('json-sample.rcg.gz'), {
+      host: '127.0.0.1',
+      interval: 20,
+    });
+    const port = await server.listen();
+    await openApp(
+      page,
+      `?connect=1&host=127.0.0.1&port=${port}&live_delay=${seconds}&ball_flight_3d=on&view_3d=on`,
+    );
+    await wait3d(page);
+    // The 3D view at every screen frame, until it has drawn the long balls.
+    const rows = await page.evaluate(
+      () =>
+        new Promise<Row[]>((resolve) => {
+          const hook = window.rcssmonitorWeb as {
+            field: {
+              renderer: {
+                inspect?(): {
+                  frameIndex: number;
+                  ball: { y: number };
+                  ballFlight: { active: boolean; grounded: number };
+                } | null;
+              };
+            };
+          };
+          const out: Row[] = [];
+          const start = performance.now();
+          const frame = (now: number) => {
+            const s = hook.field.renderer.inspect?.();
+            if (s) {
+              out.push({
+                index: s.frameIndex,
+                y: s.ball.y,
+                active: s.ballFlight.active,
+                grounded: s.ballFlight.grounded,
+              });
+            }
+            if ((s?.frameIndex ?? 0) < 135 && now - start < 15_000) {
+              requestAnimationFrame(frame);
+            } else {
+              resolve(out);
+            }
+          };
+          requestAnimationFrame(frame);
+        }),
+    );
+    return { server, rows };
+  };
+  const top = (rows: Row[], from: number, to: number) =>
+    Math.max(...rows.filter((q) => q.index >= from && q.index <= to).map((q) => q.y));
+
+  // 3 s (30 frames): the long balls have ended before they are drawn: in the air.
+  let { server, rows } = await watch(3);
+  try {
+    expect(rows.some((q) => q.active)).toBe(true);
+    expect(top(rows, 112, 120)).toBeGreaterThan(1 + r);
+  } finally {
+    await server.close();
+  }
+
+  // 1 s (10 frames): drawn before their ends are known: on the ground for
+  // good, also looked at again after the live view.
+  ({ server, rows } = await watch(1));
+  try {
+    expect(top(rows, 99, 129)).toBeCloseTo(r, 5);
+    expect(rows.at(-1)?.grounded ?? 0).toBeGreaterThan(0);
+    await page.keyboard.press('ArrowLeft'); // out of live mode
+    await page.evaluate('window.rcssmonitorWeb.showFrame(116)');
+    await expect.poll(async () => (await scene(page))?.frameIndex).toBe(116);
+    const s = await scene(page);
+    expect(s?.ballFlight.active).toBe(true);
+    expect(s?.ball.y).toBeCloseTo(r, 5);
   } finally {
     await server.close();
   }
@@ -2347,7 +2433,7 @@ test('flies the ball in the air in log replay, as set in the Players & Ball tab'
     return scene(page);
   };
   let s = await at(116);
-  expect(s?.ballFlight).toEqual({ on: true, active: true, lofted: 12 });
+  expect(s?.ballFlight).toEqual({ on: true, active: true, lofted: 12, grounded: 0 });
   expect(s?.ball.y).toBeCloseTo(1.78 + r, 1);
   const top = s?.ball.y ?? 0;
   // The shadow on the ground under it, fainter the higher; the trail through

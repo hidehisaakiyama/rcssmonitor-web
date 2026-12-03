@@ -27,6 +27,14 @@
 // Without one, it stays on the ground. A segment starts at the height the
 // one before ended at (a volley), except after a placement.
 //
+// It is found from the frames alone, so that a paused, stepped or rewound
+// view shows the ball at the same height. Not for a live game as it comes
+// (the next touch is not known yet), but for the delayed live view (Live
+// Delay; 4.3): drawn some seconds behind, most segments have ended before
+// they are drawn; one that the view enters before its end is known stays on
+// the ground for good (grounded), so that the ball does not rise when its
+// end comes. Not when the log has heights of its own (a 2.5D server).
+//
 // The idea comes from Hatakeyama et al., a log visualization system for
 // soccer analysis, JSAI SIG technical report SAI-047, 2024 (in Japanese),
 // https://doi.org/10.11517/jsaisigtwo.2023.SAI-047_05. Which kicks fly and
@@ -85,6 +93,8 @@ export interface FlightSegment {
   readonly bounce: boolean;
   /** The highest the ball may be at last (m; the next toucher's reach); negative: anywhere. */
   readonly reach: number;
+  /** Live, the view entered it before its end was known: not lofted (groundDrawn()). */
+  readonly grounded: boolean;
 }
 
 type Segment = { -readonly [K in keyof FlightSegment]: FlightSegment[K] };
@@ -99,7 +109,11 @@ const newSegment = (): Segment => ({
   v: 0,
   bounce: false,
   reach: 0,
+  grounded: false,
 });
+
+/** A frame's game time, the key of a segment grounded live. */
+const timeKey = (f: Frame) => `${f.time}/${f.stime}`;
 
 /** The upward speeds tried for a lofted kick, from 0 to the one reaching CEILING (fine: a window of speeds meeting the constraints may be narrow). */
 const SPEED_STEPS = 1500;
@@ -121,6 +135,11 @@ const GOAL_HALF_WIDTH = GOAL_WIDTH * 0.5;
 /** Farther than the ball can go in a cycle (interpolate.ts MAX_BALL_STEP): placed. */
 const MAX_BALL_STEP = 4;
 const PLAYERS = 22;
+/**
+ * scan(): with more frames, the frames looked at again before the first
+ * added (one would do: the last one's touch needs the frame after it).
+ */
+const SCAN_AGAIN = 3;
 
 const KICK_BITS = PlayerStateBit.Kick | PlayerStateBit.KickFault;
 const CATCH_BITS = PlayerStateBit.Catch | PlayerStateBit.CatchFault;
@@ -206,6 +225,14 @@ export class BallFlight {
   private segmentOf: number[] = [];
   /** By frame: the ball placed there (a play mode change, a jump). */
   private placed: boolean[] = [];
+  /** Live: the segments grounded, by the time and the stopped time of their first frames. */
+  private readonly grounded = new Set<string>();
+  /** scan(): by frame, the touches before the stop cuts, and the ball placed; of how many frames. */
+  private scannedTouch: Touch[] = [];
+  private scannedPlaced: boolean[] = [];
+  private scannedCount = 0;
+  /** scan(): a frame with a height of its own seen (a 2.5D server). */
+  private scannedHeights = false;
   private frameCount = 0;
   /** The first and the last frame read, to see that they are the same. */
   private front: Frame | undefined;
@@ -319,8 +346,17 @@ export class BallFlight {
    * they changed (other frames, more frames, other parameters).
    * @param sp the server parameters (simulator_step, ball_decay, goal_width, the kickable distance)
    * @param ballRadius the ball as drawn (m): under the crossbar
+   * @param liveDrawn the delayed live view: the frame drawn. The kick's
+   *   segment it is in stays on the ground for good if its end is not
+   *   known yet (decided()). Null for log replay
+   *   (docs/plan/2026-12-03-01_ball-flight-live-delay.md 4.3, S3).
    */
-  update(frames: readonly Frame[], sp: ServerParam, ballRadius: number): void {
+  update(
+    frames: readonly Frame[],
+    sp: ServerParam,
+    ballRadius: number,
+    liveDrawn: number | null = null,
+  ): void {
     const step = Math.max(1, sp.simulator_step) * 1e-3; // s
     const g = BallFlight.GRAVITY * step * step; // m/cycle^2
     const decay = sp.ball_decay > 0 ? sp.ball_decay : 0.94;
@@ -338,11 +374,19 @@ export class BallFlight {
       (n === 0 || (frames[0] === this.front && frames[n - 1] === this.back)) &&
       sameParams
     ) {
+      this.groundDrawn(frames, liveDrawn);
       return;
     }
-    // More frames of the same (live): the heights of the segments that stay
-    // the same (all but the last few) are kept.
+    // Other frames (another log or game): the segments grounded live are
+    // theirs. More frames of the same (live): kept, and the heights of the
+    // segments that stay the same (all but the last few).
     const more = n > 0 && frames[0] === this.front && n > this.frameCount && sameParams;
+    if (n === 0 || frames[0] !== this.front) {
+      this.grounded.clear();
+    }
+    if (!more) {
+      this.forgetScan();
+    }
     const previous = more ? this.segmentList : [];
     this.reset();
     this.previous = previous;
@@ -356,11 +400,64 @@ export class BallFlight {
     this.back = frames[n - 1];
     this.build(frames);
     this.previous = [];
+    this.groundDrawn(frames, liveDrawn);
   }
 
-  /** Forgets the frames. */
+  /** Forgets the frames, and the segments grounded live. */
   clear(): void {
     this.reset();
+    this.forgetScan();
+    this.grounded.clear();
+  }
+
+  /** Forgets what scan() kept: other frames, other parameters. */
+  private forgetScan(): void {
+    this.scannedTouch = [];
+    this.scannedPlaced = [];
+    this.scannedCount = 0;
+    this.scannedHeights = false;
+  }
+
+  /**
+   * A segment's end is known, and will not change with more frames: not the
+   * last one, and if it ends at a collision, the touch that may follow it
+   * soon (a trap: its reach) is known too.
+   */
+  decided(i: number): boolean {
+    const s = this.segmentList[i];
+    const after = this.segmentList[i + 1];
+    if (!s || !after) {
+      return false; // the last: its end not known yet
+    }
+    if (s.end !== 'collision') {
+      return true;
+    }
+    // A collision followed soon by a touch is a trap, with the touch's reach
+    // (build()): known when the segment after it has ended, or is too long.
+    return i + 2 < this.segmentList.length || after.last - after.first > BallFlight.TRAP_CYCLES;
+  }
+
+  /**
+   * Live: grounds the kick's segment drawn if its end is not known yet, and
+   * finds the heights again (those before it stay the same). It stays on
+   * the ground when its end comes, so that the ball does not rise then, and
+   * when it is looked at again.
+   */
+  private groundDrawn(frames: readonly Frame[], liveDrawn: number | null): void {
+    if (liveDrawn === null || !this.activeValue || liveDrawn < 0) {
+      return;
+    }
+    const i = this.segmentOf[liveDrawn];
+    const s = i === undefined ? undefined : this.segmentList[i];
+    const first = s && frames[s.first];
+    if (!s || !first || s.start !== 'kick' || s.grounded || this.decided(i ?? -1)) {
+      return;
+    }
+    this.grounded.add(timeKey(first));
+    // The heights again from it on (copies: heights() changes the segments).
+    this.previous = this.segmentList.map((q) => ({ ...q }));
+    this.heights(frames);
+    this.previous = [];
   }
 
   /**
@@ -401,88 +498,15 @@ export class BallFlight {
     if (n === 0) {
       return;
     }
+    this.scan(frames);
     // A log with heights of its own (a 2.5D server): those are used.
-    if (frames.some((f) => (f.ball.z ?? 0) !== 0)) {
+    if (this.scannedHeights) {
       return;
     }
     this.activeValue = true;
-
-    // The touches: at the frame before a bit (its moment).
-    const touch: Touch[] = new Array<Touch>(n).fill('none');
-    const placed: boolean[] = new Array<boolean>(n).fill(false);
-    for (let k = 0; k + 1 < n; ++k) {
-      const now = frames[k] as Frame;
-      const next = frames[k + 1] as Frame;
-      let found: Touch = 'none';
-      for (let p = 0; p < PLAYERS; ++p) {
-        const pl = alive(next, p);
-        if (!pl) {
-          continue;
-        }
-        const s = pl.state;
-        if (s & CATCH_BITS) {
-          found = 'catch';
-          break; // the hands first
-        }
-        if (found === 'none' && s & KICK_BITS) {
-          found = 'kick';
-        }
-        // A tackle at the start of its bit's run (it stays for tackle_cycles).
-        if (found === 'none' && s & TACKLE_BITS && !((now.players[p]?.state ?? 0) & TACKLE_BITS)) {
-          found = 'tackle';
-        }
-      }
-      if (found !== 'none') {
-        touch[k] = found;
-      }
-      // Placed between k and k + 1: the next segment from k + 1, from the
-      // ground. Not a kick taking a set piece, which changes the play mode
-      // itself (a corner kick to play on).
-      const kicked = found === 'kick';
-      if ((now.mode !== next.mode && !kicked) || distance(now.ball, next.ball) > MAX_BALL_STEP) {
-        placed[k + 1] = true;
-        if (touch[k + 1] === 'none') {
-          touch[k + 1] = 'playMode';
-        }
-      }
-    }
-    // The ball hit a player: its bit at the frame after the collision (the
-    // server moves the objects, then resolves the collisions, then writes
-    // the frame), so the frame of the bit is the moment, the ball already
-    // back from the body. A kick after it keeps the touch a kick.
-    for (let k = 1; k < n; ++k) {
-      if (touch[k] !== 'none') {
-        continue;
-      }
-      const f = frames[k] as Frame;
-      for (let p = 0; p < PLAYERS; ++p) {
-        if ((alive(f, p)?.state ?? 0) & PlayerStateBit.BallCollide) {
-          touch[k] = 'collision';
-          break;
-        }
-      }
-    }
-    // The changes of the ball's move that its decay does not explain (a
-    // post, which has no bit; an old log without the bits).
-    const decay = f32(this.decay);
-    for (let k = 1; k + 1 < n; ++k) {
-      if (touch[k] !== 'none' || placed[k] || placed[k + 1]) {
-        continue;
-      }
-      const a = (frames[k - 1] as Frame).ball;
-      const b = (frames[k] as Frame).ball;
-      const c = (frames[k + 1] as Frame).ball;
-      const dx0 = f32(f32(b.x) - f32(a.x));
-      const dy0 = f32(f32(b.y) - f32(a.y));
-      const dx1 = f32(f32(c.x) - f32(b.x));
-      const dy1 = f32(f32(c.y) - f32(b.y));
-      const ex = f32(dx1 - f32(decay * dx0));
-      const ey = f32(dy1 - f32(decay * dy0));
-      const limit = f32(COLLISION_MIN + f32(COLLISION_SHARE * f32(Math.hypot(dx0, dy0))));
-      if (f32(Math.hypot(ex, ey)) > limit) {
-        touch[k] = 'collision';
-      }
-    }
+    // The stop cuts below on a copy: they depend on how many frames there are.
+    const touch = this.scannedTouch.slice();
+    const placed = this.scannedPlaced;
 
     // A kick without a touch until the ball almost stops: its segment ends
     // there, the ball on the ground (reach 0).
@@ -573,6 +597,109 @@ export class BallFlight {
   }
 
   /**
+   * The touches, the placements and the collisions of the frames (before the
+   * stop cuts), kept from the last frames read: with more frames of the
+   * same (live), only those added and the few before them are looked at
+   * again. What a frame k gets depends only on the frames near it (a touch:
+   * frames k and k + 1; a collision without a bit: frames k - 1 to k + 1),
+   * so the result is the same as looking at them all
+   * (docs/plan/2026-12-03-01_ball-flight-live-delay.md D9).
+   */
+  private scan(frames: readonly Frame[]): void {
+    const n = frames.length;
+    const old = this.scannedCount;
+    for (let k = old; k < n; ++k) {
+      if (((frames[k] as Frame).ball.z ?? 0) !== 0) {
+        this.scannedHeights = true;
+      }
+    }
+    const start = Math.max(0, old - SCAN_AGAIN);
+    const touch = this.scannedTouch;
+    const placed = this.scannedPlaced;
+    touch.length = n;
+    placed.length = n;
+    touch.fill('none', start);
+    placed.fill(false, start);
+
+    // The touches: at the frame before a bit (its moment). From the one
+    // before `start` too, which may place the ball at `start`.
+    for (let k = Math.max(0, start - 1); k + 1 < n; ++k) {
+      const now = frames[k] as Frame;
+      const next = frames[k + 1] as Frame;
+      let found: Touch = 'none';
+      for (let p = 0; p < PLAYERS; ++p) {
+        const pl = alive(next, p);
+        if (!pl) {
+          continue;
+        }
+        const s = pl.state;
+        if (s & CATCH_BITS) {
+          found = 'catch';
+          break; // the hands first
+        }
+        if (found === 'none' && s & KICK_BITS) {
+          found = 'kick';
+        }
+        // A tackle at the start of its bit's run (it stays for tackle_cycles).
+        if (found === 'none' && s & TACKLE_BITS && !((now.players[p]?.state ?? 0) & TACKLE_BITS)) {
+          found = 'tackle';
+        }
+      }
+      if (found !== 'none') {
+        touch[k] = found;
+      }
+      // Placed between k and k + 1: the next segment from k + 1, from the
+      // ground. Not a kick taking a set piece, which changes the play mode
+      // itself (a corner kick to play on).
+      const kicked = found === 'kick';
+      if ((now.mode !== next.mode && !kicked) || distance(now.ball, next.ball) > MAX_BALL_STEP) {
+        placed[k + 1] = true;
+        if (touch[k + 1] === 'none') {
+          touch[k + 1] = 'playMode';
+        }
+      }
+    }
+    // The ball hit a player: its bit at the frame after the collision (the
+    // server moves the objects, then resolves the collisions, then writes
+    // the frame), so the frame of the bit is the moment, the ball already
+    // back from the body. A kick after it keeps the touch a kick.
+    for (let k = Math.max(1, start); k < n; ++k) {
+      if (touch[k] !== 'none') {
+        continue;
+      }
+      const f = frames[k] as Frame;
+      for (let p = 0; p < PLAYERS; ++p) {
+        if ((alive(f, p)?.state ?? 0) & PlayerStateBit.BallCollide) {
+          touch[k] = 'collision';
+          break;
+        }
+      }
+    }
+    // The changes of the ball's move that its decay does not explain (a
+    // post, which has no bit; an old log without the bits).
+    const decay = f32(this.decay);
+    for (let k = Math.max(1, start); k + 1 < n; ++k) {
+      if (touch[k] !== 'none' || placed[k] || placed[k + 1]) {
+        continue;
+      }
+      const a = (frames[k - 1] as Frame).ball;
+      const b = (frames[k] as Frame).ball;
+      const c = (frames[k + 1] as Frame).ball;
+      const dx0 = f32(f32(b.x) - f32(a.x));
+      const dy0 = f32(f32(b.y) - f32(a.y));
+      const dx1 = f32(f32(c.x) - f32(b.x));
+      const dy1 = f32(f32(c.y) - f32(b.y));
+      const ex = f32(dx1 - f32(decay * dx0));
+      const ey = f32(dy1 - f32(decay * dy0));
+      const limit = f32(COLLISION_MIN + f32(COLLISION_SHARE * f32(Math.hypot(dx0, dy0))));
+      if (f32(Math.hypot(ex, ey)) > limit) {
+        touch[k] = 'collision';
+      }
+    }
+    this.scannedCount = n;
+  }
+
+  /**
    * The heights of the segments, in order, each from where the one before
    * ended. With more frames of the same, a segment the same as before (its
    * frames, its ends, its reach, where it starts) keeps its height: loft()
@@ -582,6 +709,8 @@ export class BallFlight {
     let h = 0;
     let before = 0;
     for (const s of this.segmentList) {
+      const first = frames[s.first];
+      s.grounded = first !== undefined && this.grounded.has(timeKey(first));
       s.h0 = this.placed[s.first] || s.first === 0 ? 0 : h;
       s.v = 0;
       s.loft = 'none';
@@ -597,12 +726,13 @@ export class BallFlight {
         same.start === s.start &&
         same.end === s.end &&
         same.reach === s.reach &&
-        same.h0 === s.h0
+        same.h0 === s.h0 &&
+        same.grounded === s.grounded
       ) {
         s.v = same.v;
         s.loft = same.loft;
         s.bounce = same.bounce;
-      } else if (s.start === 'kick') {
+      } else if (s.start === 'kick' && !s.grounded) {
         this.loft(frames, s);
       }
       h = BallFlight.height(s, s.last - s.first, this.g);
@@ -802,13 +932,18 @@ const flights = new WeakMap<GameStore, BallFlight>();
 /**
  * The ball flying for the frames of a store, found once and again only for
  * more frames (live) or other parameters (the ball's radius).
+ * @param liveDrawn the delayed live view: the frame drawn (update())
  */
-export function ballFlightOf(store: GameStore, radius: number): BallFlight {
+export function ballFlightOf(
+  store: GameStore,
+  radius: number,
+  liveDrawn: number | null = null,
+): BallFlight {
   let flight = flights.get(store);
   if (!flight) {
     flight = new BallFlight();
     flights.set(store, flight);
   }
-  flight.update(store.frames, store.serverParam, radius);
+  flight.update(store.frames, store.serverParam, radius, liveDrawn);
   return flight;
 }

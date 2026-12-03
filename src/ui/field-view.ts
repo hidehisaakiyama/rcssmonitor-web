@@ -88,6 +88,8 @@ export class FieldView {
   animate: (() => boolean) | null = null;
   /** True while a live game is drawn as its frames come (live mode): SceneSnapshot.live. */
   live: (() => boolean) | null = null;
+  /** True while it is drawn some seconds behind (Live Delay): SceneSnapshot.delayedLive. */
+  delayedLive: (() => boolean) | null = null;
 
   constructor(readonly view: ViewState) {
     this.element = document.createElement('div');
@@ -249,6 +251,7 @@ export class FieldView {
       next: store.frame(i + 1),
       alpha: pos.alpha,
       live: this.live?.() ?? false,
+      delayedLive: this.delayedLive?.() ?? false,
     };
   }
 

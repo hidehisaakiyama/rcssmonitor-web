@@ -15,8 +15,9 @@ import {
   settingsFromUrl,
 } from '../../src/options/settings';
 import { ballTrailPoints } from '../../src/view/render3d/ball-aids';
+import { liveDelayFrames, liveIndex } from '../../src/playback/live-delay';
 import { BallFlight, ballFlightOf, type FlightSegment } from '../../src/view/render3d/ball-flight';
-import { fixturePath, loadBytes } from './helpers';
+import { fixturePath, loadBytes, loadFixture } from './helpers';
 
 const f32 = Math.fround;
 const RADIUS = f32(0.11);
@@ -598,6 +599,94 @@ describe('the ball flying in log replay (rcssmonitor test_ball_flight_3d)', () =
     update(flight, coming);
     expect(segmentFrom(flight, 0).last).toBe(coming.last());
     expect(segmentFrom(flight, 0).end).toBe('none');
+    expect(flight.decided(0)).toBe(false);
+  });
+
+  it('grounds a kick that the delayed live view enters before its end is known (liveGrounded)', () => {
+    const full = longBall(); // kicked at 0, touched at 15
+    const coming = full.frames.slice(0, 11); // up to 10: the touch not yet
+    const live = (flight: BallFlight, frames: LogFrame[], drawn: number | null) =>
+      flight.update(frames, params, RADIUS, drawn);
+    const replay = new BallFlight();
+    update(replay, full);
+    expect(replay.heightAtFrame(6)).toBeGreaterThan(0.5);
+
+    // Entered while open: grounded.
+    const flight = new BallFlight();
+    live(flight, coming, 5);
+    expect(segmentFrom(flight, 0).grounded).toBe(true);
+    expect(segmentFrom(flight, 0).loft).toBe('none');
+    expect(flight.heightAtFrame(5)).toBe(0);
+    // The touch came: still on the ground.
+    live(flight, full.frames, 6);
+    expect(flight.decided(0)).toBe(true);
+    expect(segmentFrom(flight, 0).grounded).toBe(true);
+    for (let f = 0; f <= 15; ++f) {
+      expect(flight.heightAtFrame(f)).toBe(0);
+    }
+    // And when the view is no longer live (looked back at).
+    update(flight, full);
+    expect(flight.heightAtFrame(6)).toBe(0);
+
+    // The same frames, the view drawn on into the open segment.
+    const later = new BallFlight();
+    live(later, coming, null);
+    expect(segmentFrom(later, 0).grounded).toBe(false);
+    live(later, coming, 2);
+    expect(segmentFrom(later, 0).grounded).toBe(true);
+    expect(later.heightAtFrame(6)).toBe(0);
+
+    // Ended before it is drawn: as in log replay.
+    const ahead = new BallFlight();
+    live(ahead, full.frames, 3);
+    expect(segmentFrom(ahead, 0).grounded).toBe(false);
+    for (let f = 0; f <= full.last(); ++f) {
+      expect(ahead.heightAtFrame(f)).toBe(replay.heightAtFrame(f));
+    }
+
+    // Forgotten with the frames.
+    flight.clear();
+    live(flight, full.frames, 6);
+    expect(segmentFrom(flight, 0).grounded).toBe(false);
+    live(flight, coming, 5); // the same game: grounded again
+    expect(segmentFrom(flight, 0).grounded).toBe(true);
+    const other = longBall();
+    live(flight, other.frames, 6); // another game
+    expect(segmentFrom(flight, 0).grounded).toBe(false);
+    expect(flight.heightAtFrame(6)).toBe(replay.heightAtFrame(6));
+  });
+
+  it('knows a segment’s end when the trap after a collision is known (decidedEnds)', () => {
+    const body = longBall();
+    body.player(10, 8).state |= PlayerStateBit.BallCollide; // the kick at 15: no trap
+    const flight = new BallFlight();
+    flight.update(body.frames.slice(0, 13), params, RADIUS); // 2 frames after the collision
+    expect(segmentFrom(flight, 0).end).toBe('collision');
+    expect(flight.decided(0)).toBe(false); // a kick may come soon
+    expect(flight.decided(1)).toBe(false);
+    flight.update(body.frames.slice(0, 15), params, RADIUS); // 4 after: too long for a trap
+    expect(flight.decided(0)).toBe(true);
+    expect(flight.decided(1)).toBe(false);
+    update(flight, body);
+    expect(flight.decided(0)).toBe(true);
+    expect(flight.decided(1)).toBe(true);
+    expect(flight.decided(flight.segments.length - 1)).toBe(false);
+  });
+
+  it('finds the same with the frames one by one as with them all (D9)', async () => {
+    const { store } = await loadFixture('json-sample.rcg.gz');
+    const frames = store.frames;
+    const all = new BallFlight();
+    all.update(frames, store.serverParam, RADIUS);
+    const oneByOne = new BallFlight();
+    for (let n = 1; n <= frames.length; ++n) {
+      oneByOne.update(frames.slice(0, n), store.serverParam, RADIUS);
+    }
+    expect(oneByOne.segments).toEqual(all.segments);
+    for (let i = 0; i < frames.length; ++i) {
+      expect(oneByOne.heightAt(i, 0.5)).toBe(all.heightAt(i, 0.5));
+    }
+    expect(all.segments.filter((s) => s.loft !== 'none')).toHaveLength(12);
   });
 
   it('is found again only for other or more frames, and not for a log with heights (frames)', () => {
@@ -678,6 +767,50 @@ for (const name of ['1-json.rcg.gz', '202207160432-HELIOS2022_1-vs-CYRUS_0.rcg.g
           `in ${ms.toFixed(1)} ms`,
       );
     });
+
+    it(
+      'flies the ball in the delayed live view nearly as in log replay, a frame in a moment',
+      { timeout: 120_000 },
+      async () => {
+        // docs/plan/2026-12-03-01_ball-flight-live-delay.md 4.3.1: the frames
+        // one by one, the frame drawn the delay behind the newest.
+        const { store } = await loadBytes(new Uint8Array(readFileSync(path)));
+        const frames = store.frames;
+        const sp = store.serverParam;
+        const inAir = (f: BallFlight) =>
+          frames.reduce((c, _, i) => c + (f.heightAtFrame(i) > 0 ? 1 : 0), 0);
+        const replay = new BallFlight();
+        replay.update(frames, sp, 0.085);
+        const shares: number[] = [];
+        let slowest = 0;
+        for (const seconds of [1, 2, 3]) {
+          const delay = liveDelayFrames(true, seconds, sp.simulator_step);
+          const live = new BallFlight();
+          for (let n = 1; n <= frames.length; ++n) {
+            const part = frames.slice(0, n);
+            const started = performance.now();
+            live.update(part, sp, 0.085, liveIndex(n, delay, 0));
+            slowest = n > 1000 ? Math.max(slowest, performance.now() - started) : slowest;
+          }
+          live.update(frames, sp, 0.085);
+          shares.push(inAir(live) / inAir(replay));
+        }
+        // rcssmonitor's 4 games: 62-82 % at 1 s, 90-98 % at 2 s, 99.3-100 % at 3 s.
+        const [one = 0, two = 0, three = 0] = shares;
+        expect(one).toBeGreaterThan(0.55);
+        expect(two).toBeGreaterThan(0.9);
+        expect(three).toBeGreaterThan(0.99);
+        expect(one).toBeLessThanOrEqual(two);
+        expect(two).toBeLessThanOrEqual(three);
+        // Looked at again only near the frames added (D9): far less than a frame's time.
+        expect(slowest).toBeLessThan(10);
+        console.log(
+          `${name}: in the air in the delayed live view, of log replay: ` +
+            shares.map((s, k) => `${k + 1} s ${(100 * s).toFixed(1)}%`).join(', ') +
+            `; the slowest update ${slowest.toFixed(2)} ms`,
+        );
+      },
+    );
   });
 }
 

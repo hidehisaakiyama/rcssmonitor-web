@@ -1550,14 +1550,14 @@ const LIVE_DELAY_TOOLTIP =
 const LIVE_DELAY_SECONDS_TOOLTIP =
   'How far behind the newest frame. Up to the time the ball takes from the top speed to an ' +
   "almost stop, so that a kick's end is known before it is drawn.";
-// rcssmonitor's, but for its live delay (W8, a later Phase of
-// docs/plan/2026-12-03-01_ball-flight-live-delay.md).
+// rcssmonitor's (docs/plan/2026-12-03-01_ball-flight-live-delay.md 4.3).
 const BALL_FLIGHT_TOOLTIP =
   "In log replay, the ball flies in the air, virtually: today's server has no height. A kick " +
   'is lofted when the log gives a reason (a long ball, a corner or a goal kick, a cross, ' +
   'opponents near its way that did not touch it), low enough for the next player to touch it ' +
-  'and under the crossbar into a goal, then it bounces. A guess from the log. Not in a live ' +
-  'game as it comes: the next touches are not known yet.';
+  'and under the crossbar into a goal, then it bounces. A guess from the log. In a live game ' +
+  'only with the live delay (the Show tab): a kick whose next touch has not come when it is ' +
+  'drawn stays on the ground.';
 const STANDS_TOOLTIP =
   'Stands of one tier along both touch lines and behind both goals, the corners open. The fans ' +
   "in the team colors toward their team's end, behind a goal mostly the team that keeps it. A " +

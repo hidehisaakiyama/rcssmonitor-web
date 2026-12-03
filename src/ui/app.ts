@@ -244,6 +244,7 @@ export class App {
     this.field.position = () => this.scenePosition();
     this.field.animate = () => this.playback.playing || this.playback.live;
     this.field.live = () => this.playback.live;
+    this.field.delayedLive = () => this.playback.delayedLive;
     this.field.onPointerField = (pos) => {
       this.status.setMousePos(pos ? `(${pos.x.toFixed(2)}, ${pos.y.toFixed(2)})` : '');
     };

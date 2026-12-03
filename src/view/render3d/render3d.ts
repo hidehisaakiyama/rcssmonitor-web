@@ -257,9 +257,15 @@ export interface Render3DState {
   readonly shadowOpacity: number;
   /**
    * The ball flying (ball_flight_3d): the setting, whether it flies in the
-   * frames drawn, and how many kicks of them are lofted.
+   * frames drawn, how many kicks of them are lofted, and how many were
+   * grounded in the delayed live view.
    */
-  readonly ballFlight: { readonly on: boolean; readonly active: boolean; readonly lofted: number };
+  readonly ballFlight: {
+    readonly on: boolean;
+    readonly active: boolean;
+    readonly lofted: number;
+    readonly grounded: number;
+  };
   /** The highest center of the ball's trail drawn (m). */
   readonly ballTrailTop: number;
   readonly players: number;
@@ -1074,12 +1080,16 @@ export class Render3D implements FieldRenderer {
   }
 
   /**
-   * The frame drawn with the ball at the height of its flight (in log
-   * replay, with ball_flight_3d; not live, the next touches not known yet):
-   * the ball and its shadow drawn there. Moving between two frames as the
-   * interpolation moves it, else at the frame's height (rcssmonitor's
-   * FrameBuilder3D::build). As it is without a flight: the ball on the
-   * ground, or a log with heights of its own (a 2.5D server).
+   * The frame drawn with the ball at the height of its flight (with
+   * ball_flight_3d, in log replay and in the delayed live view; not live
+   * as the frames come, the next touches not known yet): the ball and its
+   * shadow drawn there. Moving between two frames as the interpolation
+   * moves it, else at the frame's height (rcssmonitor's
+   * FrameBuilder3D::build). Delayed, the frame drawn grounds the kick it is
+   * in if its end is not known yet (ball-flight.ts groundDrawn();
+   * docs/plan/2026-12-03-01_ball-flight-live-delay.md 4.3, S3, S14). As it
+   * is without a flight: the ball on the ground, or a log with heights of
+   * its own (a 2.5D server).
    */
   private withFlight(
     frame: Frame | null,
@@ -1087,10 +1097,14 @@ export class Render3D implements FieldRenderer {
     sp: ServerParam,
   ): Frame | null {
     this.flight = null;
-    if (!frame || !scene || !this.ballFlightOn || scene.live) {
+    if (!frame || !scene || !this.ballFlightOn || (scene.live && !scene.delayedLive)) {
       return frame;
     }
-    const flight = ballFlightOf(scene.store, ballRadius(this.ballSize, sp));
+    const flight = ballFlightOf(
+      scene.store,
+      ballRadius(this.ballSize, sp),
+      scene.live ? scene.frameIndex : null,
+    );
     if (!flight.active) {
       return frame;
     }
@@ -1377,6 +1391,7 @@ export class Render3D implements FieldRenderer {
         on: this.ballFlightOn,
         active: this.flight !== null,
         lofted: this.flight?.segments.filter((s) => s.loft !== 'none').length ?? 0,
+        grounded: this.flight?.segments.filter((s) => s.grounded).length ?? 0,
       },
       ballTrailTop: this.trailTop,
       ...this.counts,
