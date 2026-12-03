@@ -704,9 +704,21 @@
         border-radius: 8px;
         box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
       }
+      /* The error of a log that cannot be opened: the text and the URL wrap anywhere. */
+      .error-message,
+      .error-detail {
+        margin: 0 0 8px;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .error-detail {
+        color: var(--muted);
+        font-size: 12px;
+      }
       /* Room for a long URL. */
       #open-url-dialog,
-      #add-source-dialog {
+      #add-source-dialog,
+      #error-dialog {
         width: 100%;
         max-width: min(640px, calc(100vw - 32px));
       }

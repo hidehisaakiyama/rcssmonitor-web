@@ -277,6 +277,17 @@ describe('loadRcgBytes errors', () => {
     await expect(promise).rejects.toThrow(message);
   });
 
+  it('tells the formats it reads, and where a binary log is read (§G, U38)', async () => {
+    await expect(loadBytes(new Uint8Array([0x55, 0x4c, 0x47, 3, 0]))).rejects.toThrow(
+      'unsupported log format: binary v3. This monitor reads JSON and text (v4 to v6) game ' +
+        'logs; rcssmonitor reads the binary ones.',
+    );
+    await expect(loadBytes(ascii('ULG7\n'))).rejects.toThrow(
+      'unsupported log format: unknown format. This monitor reads JSON and text (v4 to v6) ' +
+        'game logs.',
+    );
+  });
+
   it('reads an uncompressed JSON log with a BOM', async () => {
     const show = JSON.stringify({
       show: { time: 3, ball: { x: 0, y: 0, vx: 0, vy: 0 }, players: [] },

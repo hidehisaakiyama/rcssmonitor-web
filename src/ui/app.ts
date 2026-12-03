@@ -47,6 +47,7 @@ import {
 import { ContextMenu, type MenuItem } from './context-menu';
 import { ConfigDialog } from './dialogs/config-dialog';
 import { showConnectDialog } from './dialogs/connect-dialog';
+import { showErrorDialog } from './dialogs/error-dialog';
 import { createShortcutDialog, showAboutDialog } from './dialogs/help-dialogs';
 import { LogBrowserDialog } from './dialogs/log-browser-dialog';
 import { showOpenUrlDialog } from './dialogs/open-url-dialog';
@@ -62,10 +63,12 @@ import {
   handleViewKey,
   handleWindowKey,
 } from './shortcuts';
-import { StatusBar } from './statusbar';
+import { StatusBar, type StatusLink } from './statusbar';
 import { Toolbar } from './toolbar';
 
 const TITLE = 'rcssmonitor-web';
+/** The title of rcssmonitor's message box of a URL that cannot be opened. */
+const URL_ERROR_TITLE = 'Open Game Log from URL';
 
 export class App {
   readonly view = new ViewState();
@@ -737,7 +740,7 @@ export class App {
       url = parseLogUrl(text, location.href);
     } catch (error) {
       this.status.clearMessage();
-      this.status.setText(`Cannot open the log: ${errorMessage(error)}`);
+      this.loadFailed(URL_ERROR_TITLE, `Cannot open the log: ${errorMessage(error)}`);
       return;
     }
     const name = logNameFromUrl(url);
@@ -829,18 +832,35 @@ export class App {
    */
   private downloadFailed(name: string, url: URL, error: unknown): void {
     if (error instanceof HttpError) {
-      this.status.setText(`${name}: ${error.message}`, url.href);
+      this.loadFailed(URL_ERROR_TITLE, `${name}: ${error.message}`, url.href);
       return;
     }
     // The browser does not tell a refusal (CORS) from a network failure.
     const reason = isMixedContent(url, location.href)
       ? 'a page served over https may not read http:// URLs'
       : 'the server may not let other sites read it, or it cannot be reached';
-    this.status.setText(
+    this.loadFailed(
+      URL_ERROR_TITLE,
       `Cannot read ${name}: ${reason}. Download it and open the file.`,
-      `${url.href}\n${errorMessage(error)}`,
+      url.href,
       { text: 'Download', href: url.href, title: `Open ${url.href} in a new tab` },
+      errorMessage(error),
     );
+  }
+
+  /**
+   * Tells that a log cannot be opened (docs/plan/2026-12-02-00_desktop-port.md
+   * §G): in the status bar, which keeps it (U36), and in an error dialog,
+   * as rcssmonitor's message box (U35, S23). `url` (the log's) and
+   * `reason` go to the status bar's tip; the dialog shows the URL under
+   * the text, and the link too (U37).
+   */
+  private loadFailed(title: string, text: string, url = '', link?: StatusLink, reason = ''): void {
+    this.status.setText(text, [url, reason].filter((s) => s !== '').join('\n'), link);
+    void showErrorDialog(this.root, title, text, {
+      ...(url ? { detail: url } : {}),
+      ...(link ? { link } : {}),
+    });
   }
 
   /** Shows the progress bar from 0 with a text. */
@@ -875,7 +895,8 @@ export class App {
         log.warnings.map((w) => `line ${w.line}: ${w.message}`).join('\n'),
       );
     } catch (error) {
-      this.status.setText(`${name}: ${errorMessage(error)}`);
+      // rcssmonitor's title of the message box ("Failed to read ...").
+      this.loadFailed('Error', `${name}: ${errorMessage(error)}`);
     } finally {
       this.loading = false;
       this.status.progress.hidden = true;
