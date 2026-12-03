@@ -622,20 +622,28 @@ test('shows a delayed live game in 3D the seconds behind, with the 2D view', asy
     await openApp(page, `?connect=1&host=127.0.0.1&port=${port}&live_delay=1&view_3d=on`);
     await wait3d(page);
     type Live = { index: number; count: number; drawn: number; time: number };
+    // Read at a screen frame, after the app has drawn it: the frames counted
+    // are those the drawing saw (none come in between), however long the
+    // screen takes to the next.
     const live = () =>
-      page.evaluate((): Live => {
-        const hook = window.rcssmonitorWeb as {
-          app: { liveClock: { time: number } };
-          playback: { index: number; frameCount: number };
-          field: { renderer: { inspect?(): { frameIndex: number } | null } };
-        };
-        return {
-          index: hook.playback.index,
-          count: hook.playback.frameCount,
-          drawn: hook.field.renderer.inspect?.()?.frameIndex ?? -1,
-          time: hook.app.liveClock.time,
-        };
-      });
+      page.evaluate(
+        () =>
+          new Promise<Live>((resolve) => {
+            requestAnimationFrame(() => {
+              const hook = window.rcssmonitorWeb as {
+                app: { liveClock: { time: number } };
+                playback: { index: number; frameCount: number };
+                field: { renderer: { inspect?(): { frameIndex: number } | null } };
+              };
+              resolve({
+                index: hook.playback.index,
+                count: hook.playback.frameCount,
+                drawn: hook.field.renderer.inspect?.()?.frameIndex ?? -1,
+                time: hook.app.liveClock.time,
+              });
+            });
+          }),
+      );
     // On the first frame while waiting for the frames of the delay, also
     // when they stop coming for a while (the clock does not run on).
     await expect.poll(async () => (await live()).count, { intervals: [20] }).toBeGreaterThan(2);
@@ -660,10 +668,15 @@ test('shows a delayed live game in 3D the seconds behind, with the 2D view', asy
     for (let k = 0; k < 20; ++k) {
       times.push(await live());
     }
+    // Behind the newest by the delay (10 frames) less the time since the
+    // newest came, and at most 2 frames more (LiveClock.SNAP). The frames
+    // come every step, but late now and then on a busy machine: the clock
+    // then goes on toward the newest (8.4-9.9 frames behind on a quiet
+    // machine, 7.5-10.3 with 16 tests at once).
     times.forEach((l, k) => {
       expect(l.time).toBeGreaterThanOrEqual(times[k - 1]?.time ?? 0); // never back
-      expect(l.time).toBeGreaterThanOrEqual(l.count - 14);
-      expect(l.time).toBeLessThanOrEqual(l.count - 9);
+      expect(l.time).toBeGreaterThanOrEqual(l.count - 1 - 12);
+      expect(l.time).toBeLessThanOrEqual(l.count - 1 - 6);
       expect(Math.abs(l.drawn - l.index)).toBeLessThanOrEqual(2);
     });
 
@@ -703,7 +716,8 @@ test('shows a delayed live game in 3D the seconds behind, with the 2D view', asy
     });
     expect(reached).toBe(true); // on to the newest while the frames stopped
     const [, index = 0, count = 0] = rows.at(-1) ?? [];
-    expect(count - 1 - index).toBeGreaterThanOrEqual(9); // the delay behind again
+    // The delay behind again (less a late frame's time, as above).
+    expect(count - 1 - index).toBeGreaterThanOrEqual(6);
   } finally {
     await server.close();
   }
