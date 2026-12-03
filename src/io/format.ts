@@ -59,7 +59,7 @@ export function describeFormat(format: RcgFormat): string {
     case 'text':
       return `text v${format.version}`;
     case 'binary':
-      return `binary v${format.version} (not supported)`;
+      return `binary v${format.version}`;
     case 'unknown':
       return 'unknown format';
   }

@@ -673,3 +673,30 @@ test('filters the games by a team, its side, opponent and result, and the days',
   await team.press('Enter');
   await expect(result(page)).toContainText('Open a game log');
 });
+
+// ---- RMW-01 §G: a log that cannot be opened from the list
+
+test('tells a log of the list that cannot be opened in an error dialog', async ({ page }) => {
+  await openApp(page);
+  const gh = await routeGitHub(page);
+  // A log the raw host does not have.
+  const missing = 'logs/202607010000-A_1-vs-B_0.rcg.gz';
+  gh.answer = {
+    ...TREE_ANSWER,
+    body: JSON.stringify({ tree: [{ path: missing, type: 'blob', size: 10 }], truncated: false }),
+  };
+  await browse(page);
+  await expect(status(page)).toHaveText('1 game log.');
+  await row(page, missing).dblclick();
+
+  const text = '202607010000-A_1-vs-B_0.rcg.gz: HTTP 404';
+  await expect(page.locator('#error-dialog')).toBeVisible();
+  await expect(page.locator('#error-dialog-title')).toHaveText('Open Game Log from URL');
+  await expect(page.locator('#error-message')).toHaveText(new RegExp(`^${text}`));
+  await expect(page.locator('#error-detail')).toHaveText(RAW + missing);
+  await expect(result(page)).toHaveText(new RegExp(`^${text}`));
+  await page.locator('#error-dialog-ok').click();
+  await expect(page.locator('#error-dialog')).toHaveCount(0);
+  // The list stays open, for the next one.
+  await expect(dialog(page)).toBeVisible();
+});

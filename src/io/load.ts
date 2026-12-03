@@ -39,6 +39,19 @@ export class LogFormatError extends Error {
   override name = 'LogFormatError';
 }
 
+/**
+ * Why a log of a format this monitor does not read cannot be opened, with
+ * the formats it reads; a binary log is read by rcssmonitor
+ * (docs/plan/2026-12-02-00_desktop-port.md §G, U38).
+ */
+export function unsupportedFormatMessage(format: RcgFormat): string {
+  const reads = 'This monitor reads JSON and text (v4 to v6) game logs';
+  return (
+    `unsupported log format: ${describeFormat(format)}. ${reads}` +
+    (format.kind === 'binary' ? '; rcssmonitor reads the binary ones.' : '.')
+  );
+}
+
 export async function loadRcgBytes(
   raw: Uint8Array<ArrayBuffer>,
   cb: LoadCallbacks,
@@ -55,7 +68,7 @@ export async function loadRcgBytes(
   }
   const format = detectRcgFormat(bytes.subarray(0, 16));
   if (!isSupportedFormat(format)) {
-    throw new LogFormatError(`unsupported log format: ${describeFormat(format)}`);
+    throw new LogFormatError(unsupportedFormatMessage(format));
   }
   const info: LogInfo = { format, gzip, size: bytes.length };
   cb.info?.(info);

@@ -132,22 +132,41 @@ test('opens the log of ?log= at start-up instead of connecting', async ({ page }
   await expect(page.locator('#open-url')).toHaveValue(url);
 });
 
+/** The error dialog of a log that cannot be opened (docs/plan/2026-12-02-00_desktop-port.md §G). */
+const errorDialog = (page: Page) => page.locator('#error-dialog');
+
 test('asks to download a log the server does not let the page read', async ({ page }) => {
   const logs = await startServer(false);
   const url = logs.url('/logs/json-sample.rcg.gz');
   await openApp(page, `?log=${encodeURIComponent(url)}`);
-  await expect(result(page)).toHaveText(
+  const text =
     'Cannot read json-sample.rcg.gz: the server may not let other sites read it, ' +
-      'or it cannot be reached. Download it and open the file.',
-  );
+    'or it cannot be reached. Download it and open the file.';
+  await expect(result(page)).toHaveText(text);
+  await expect(page.locator('#load-progress')).toBeHidden();
+  expect(logs.requests).toEqual(['/logs/json-sample.rcg.gz']);
+
+  // The error dialog: rcssmonitor's title, the text, the URL and the link (U37).
+  await expect(errorDialog(page)).toBeVisible();
+  await expect(page.locator('#error-dialog-title')).toHaveText('Open Game Log from URL');
+  await expect(page.locator('#error-message')).toHaveText(text);
+  await expect(page.locator('#error-detail')).toHaveText(url);
+  const dialogLink = page.locator('#error-link');
+  await expect(dialogLink).toHaveText('Download');
+  await expect(dialogLink).toHaveAttribute('href', url);
+  await expect(dialogLink).toHaveAttribute('target', '_blank');
+  // The link opens the URL in a new tab, where the browser saves the file.
+  const [fromDialog] = await Promise.all([page.waitForEvent('download'), dialogLink.click()]);
+  expect(fromDialog.url()).toBe(url);
+  await fromDialog.cancel();
+  await page.locator('#error-dialog-ok').click();
+  await expect(errorDialog(page)).toHaveCount(0);
+
+  // The status bar keeps the text and the link (U36).
   await expect(link(page)).toBeVisible();
   await expect(link(page)).toHaveText('Download');
   await expect(link(page)).toHaveAttribute('href', url);
   await expect(link(page)).toHaveAttribute('target', '_blank');
-  await expect(page.locator('#load-progress')).toBeHidden();
-  expect(logs.requests).toEqual(['/logs/json-sample.rcg.gz']);
-
-  // The link opens the URL in a new tab, where the browser saves the file.
   const [download] = await Promise.all([page.waitForEvent('download'), link(page).click()]);
   expect(download.url()).toBe(url);
   await download.cancel();
@@ -160,9 +179,39 @@ test('asks to download a log the server does not let the page read', async ({ pa
 
 test('tells the HTTP status of a log the server does not have', async ({ page }) => {
   const logs = await startServer();
-  await openApp(page, `?log=${encodeURIComponent(logs.url('/logs/missing.rcg'))}`);
+  const url = logs.url('/logs/missing.rcg');
+  await openApp(page, `?log=${encodeURIComponent(url)}`);
   await expect(result(page)).toHaveText('missing.rcg: HTTP 404 Not Found');
   await expect(link(page)).toBeHidden();
+  await expect(errorDialog(page)).toBeVisible();
+  await expect(page.locator('#error-dialog-title')).toHaveText('Open Game Log from URL');
+  await expect(page.locator('#error-message')).toHaveText('missing.rcg: HTTP 404 Not Found');
+  await expect(page.locator('#error-detail')).toHaveText(url);
+  // No link: the server does not have it.
+  await expect(page.locator('#error-link')).toHaveCount(0);
+});
+
+test('tells a URL of ?log= that cannot be opened', async ({ page }) => {
+  await openApp(page, `?log=${encodeURIComponent('ftp://example.org/game.rcg')}`);
+  const text = 'Cannot open the log: not an http:// or https:// URL: ftp://example.org/game.rcg';
+  await expect(result(page)).toHaveText(text);
+  await expect(errorDialog(page)).toBeVisible();
+  await expect(page.locator('#error-dialog-title')).toHaveText('Open Game Log from URL');
+  await expect(page.locator('#error-message')).toHaveText(text);
+  await expect(page.locator('#error-detail')).toHaveCount(0);
+});
+
+test('opens a log that cannot be read, from a URL, with the title of rcssmonitor', async ({
+  page,
+}) => {
+  // A file that is not a log: read, then not parsed ("Error").
+  const logs = await startServer();
+  await openApp(page, `?log=${encodeURIComponent(logs.url('/logs/README.md'))}`);
+  await expect(errorDialog(page)).toBeVisible();
+  await expect(page.locator('#error-dialog-title')).toHaveText('Error');
+  await expect(page.locator('#error-message')).toHaveText(
+    /^README\.md: unsupported log format: binary v1\. /,
+  );
 });
 
 test('shows the download, and gives it up for a file', async ({ page }) => {

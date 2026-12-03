@@ -22,7 +22,7 @@
 | §D | 3D の操作とフォーカス点 (§D。W14、W15。U8、U29〜U31) | D.7 (2026-12-02) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/13 |
 | §E | アイコンと配色 (§E。W1、W3。U3、U4、U32、U33) | E.7 (2026-12-02) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/14 |
 | §F | ライブの時計 (§F。W24。U14) | F.7 (2026-12-02) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/15 |
-| §G | ログを開けないときのエラーのダイアログ (§G。U34〜U37、S23、S24) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/31 |
+| §G | ログを開けないときのエラーのダイアログ (§G。U34〜U38、S23、S24) | G.7 (2026-12-03) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/31 |
 | — | 単独の計画: ログの一覧 (§6.1。W2。U3。RMW-02、[`2026-12-03-00_log-browser.md`](2026-12-03-00_log-browser.md)) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/25 |
 | — | 単独の計画: 宙を飛ぶボールと遅延ライブ (§6.2。W7、W8。U5) | — | (計画書を作るときに作る) |
 | — | 単独の計画: 人型の動き (§6.3。W29。U17) | — | (計画書を作るときに作る) |
@@ -125,6 +125,7 @@ W2 では、ログの一覧とログのファイルを、ブラウザから他�
 | U35 | §G: エラーのダイアログは、ログを開けないときすべてに出す。ファイルの中身を読めないとき (バイナリの rcg、壊れた gzip、空のファイルなど)、URL が正しくないとき、URL から読めないとき (HTTP の誤り、CORS、つながらない)。ログの一覧から開いたときと、URL パラメータ `log` で開いたときも同じ | 2026-12-03 (§G の作成時) |
 | U36 | §G: エラーのダイアログを出しても、ステータスバーの今の文 (と Download のリンク) は残す。rcssmonitor はステータスバーを「Ready」に戻すが、ダイアログを閉じた後も何が起きたかがわかるように残す | 2026-12-03 (§G の作成時) |
 | U37 | §G: URL から読めないときは、エラーのダイアログにも、URL を新しいタブで開くリンク (Download) を置く (ステータスバーに置くときと同じとき)。rcssmonitor のメッセージボックスにはない | 2026-12-03 (§G の作成時) |
+| U38 | §G: 読めない形式のときの文に、読める形式の案内を足す。バイナリ (v1〜v3) では、rcssmonitor なら開けることも書く。ダイアログとステータスバーで同じ文にする | 2026-12-03 (§G の初め) |
 
 各項目の採否は、§4 の表を検討して決めたものから足す。
 
@@ -182,7 +183,7 @@ W2 では、ログの一覧とログのファイルを、ブラウザから他�
   - 2 サイクル遅れにするか。→ 1 サイクルのまま。W29 で決める (F.2 のとおり。F.7 に測った値)。
   - カクつきが見えなかったときも、時計を入れるか。→ 今の作りで、3D の描く時刻の跳びが測れたので、この問いは起きなかった。時計を入れた (F.7)。
 - §G:
-  - 読めない形式 (バイナリの rcg v1〜v3) のときの文に、読める形式の案内を足すか。
+  - 読めない形式 (バイナリの rcg v1〜v3) のときの文に、読める形式の案内を足すか。→ 足す。バイナリでは、rcssmonitor なら開けることも書く (U38)。
 
 ## 4. 機能の一覧
 
@@ -1141,7 +1142,7 @@ W の番号はない (rcssmonitor のメッセージボックス)。U34〜U37。
 
 ### G.3 章の初めに決めること
 
-- **読めない形式の文:** バイナリの rcg (v1〜v3) のときの文 (`unsupported log format: binary v3 (not supported)`) に、読める形式 (JSON と、テキストの v4〜v6) の案内を足すか。足すなら、ステータスバーの文も同じにする。
+- **読めない形式の文:** バイナリの rcg (v1〜v3) のときの文 (`unsupported log format: binary v3 (not supported)`) に、読める形式 (JSON と、テキストの v4〜v6) の案内を足すか。足すなら、ステータスバーの文も同じにする。→ 2026-12-03 に、足すと決めた (U38)。
 
 ### G.4 変更するファイル (見込み)
 
@@ -1167,6 +1168,40 @@ W の番号はない (rcssmonitor のメッセージボックス)。U34〜U37。
 - ログを開けないとき、エラーのダイアログが出る。
 - テストが通る。
 - ユーザが、バイナリの rcg や読めない URL で確かめる。
+
+### G.7 実装 (2026-12-03)
+
+章の初めに、G.3 の項目を決めた: 読めない形式の文に、読める形式の案内を足す (U38)。
+
+- **エラーのダイアログ (`src/ui/dialogs/error-dialog.ts`):** `showErrorDialog(parent, title, message, { detail, link })`。
+  - About と同じ `formDialog` の、OK だけのモーダルの `<dialog>` (S23)。OK に初めからフォーカスを置くので、Enter でも Escape でも閉じる。
+  - 本文の下に、`detail` (URL) と `link` (Download) を置ける。
+  - 1 度に 1 つ (S24): 開いている前のダイアログは、閉じて取り除いてから出す (同じ `id` の要素を 2 つ置かない)。
+- **`src/ui/app.ts`:** ログを開けないときの 3 か所を、`loadFailed(title, text, url, link, reason)` にまとめた。ステータスバーに今と同じ文とリンクを出し (U36)、同じ文でダイアログを出す (U35)。
+  - ファイルの中身を読めないとき (`parse()`): 題名「Error」。URL から読んだファイルも同じ (rcssmonitor も、ダウンロードしたファイルを `openGameLogFile()` で開く)。
+  - URL が正しくないとき (`openUrl()`): 題名「Open Game Log from URL」。
+  - URL から読めないとき (`downloadFailed()`): 題名「Open Game Log from URL」。本文の下に URL を出す。読めない (CORS、mixed content、つながらない) ときは、Download のリンクも置く (U37)。HTTP の誤りでは置かない (サーバにないため)。
+  - ダウンロードを止めたとき (別のログを開いた、接続した) は、今までどおり何も出さない。
+- **読めない形式の文 (U38、`src/io/load.ts` の `unsupportedFormatMessage()`):**
+  - バイナリ: `unsupported log format: binary v3. This monitor reads JSON and text (v4 to v6) game logs; rcssmonitor reads the binary ones.`
+  - 形式がわからない (`ULG` の後が 2〜6 でない): 同じ文の前半まで。
+  - `describeFormat()` のバイナリの文から「(not supported)」を除いた (読めないことは、上の文で言う)。
+  - rcssmonitor と同じ見分け方なので、ログでないファイル (たとえば HTML) も「binary v1」になる。
+- **`index.html`:** ダイアログの本文と URL を、どこででも折り返す。幅は Open Game Log from URL と同じ。
+- **文書:** `docs/parity.md` §5 の「ログを開く」「URL を指定してログを開く」「バイナリ rcg v1〜v3」の行、README の Usage、`docs/todo.md` (§4.2 の項目を片付けた。§6 の CI のフレークの 6 回目)。
+- **確かめたこと:**
+  - lint、format:check、型検査が通った。
+  - 単体テスト (`test/unit/load.test.ts`): 読めない形式の文 (バイナリと、わからない形式)。
+  - E2E テスト:
+    - `load-file.spec.ts`: バイナリのファイルで、題名「Error」のダイアログに、ステータスバーと同じ文が出る。OK に初めからフォーカスがある。続けて失敗してもダイアログは 1 つ。OK と Escape で閉じ、ステータスバーの文は残る。閉じた後にログを開ける。
+    - `open-url.spec.ts`:
+      - CORS で読めない URL: 題名「Open Game Log from URL」、本文、URL、Download のリンク (押すとダウンロードになる)。閉じた後も、ステータスバーにリンクが残る。
+      - HTTP 404: リンクがない。
+      - 正しくない `log` パラメータ。
+      - URL から読んだ、ログでないファイル: 題名「Error」。
+    - `log-browser.spec.ts`: 一覧から開いて 404 のとき。閉じた後も一覧は開いたまま。
+    - 失敗の後にステータスバーのリンクを押す今のテストは、ダイアログを閉じてから押すように直した。
+  - 単体テストと E2E テストの数、ビルドは、記録の章に書いた。
 
 ## 6. 単独の計画書にする機能
 
@@ -1398,3 +1433,12 @@ W の番号はない (rcssmonitor のメッセージボックス)。U34〜U37。
 - ブランチは、develop (`97a0f98`。RMW-02 を取り込んだもの) から切った `feature/load-error-dialog`。この章の計画も、このブランチでコミットする。
 - ユーザが章の案と Issue の案を確かめた。§G の Issue https://github.com/hidehisaakiyama/rcssmonitor-web/issues/31 を、この計画の計画 Issue https://github.com/hidehisaakiyama/rcssmonitor-web/issues/9 のサブ Issue として作り、Project に加えて Todo にした。「Phase と Issue」の表に書いた。Issue の本文の計画書への URL は、作業ブランチのパスで書いた。取り込みの後、develop のパスへ直す。
 - この後: ユーザの確認を受けて §G に着手する。
+
+### 2026-12-03: §G ログを開けないときのエラーのダイアログ
+
+- ユーザの確認を受けて、`feature/load-error-dialog` で §G に着手した。
+- G.3 の項目をユーザが決めた: 読めない形式の文に、読める形式の案内を足す (U38)。
+- エラーのダイアログ (`src/ui/dialogs/error-dialog.ts`) を作り、ログを開けないときの 3 か所 (ファイルの中身、正しくない URL、URL から読めないとき) から出すようにした。読めない形式の文に案内を足した。詳しくは G.7。
+- `docs/parity.md` §5、README、`docs/todo.md` (§4.2 の項目を片付け、§6 に CI のフレークの 6 回目を書いた) を直した。
+- 確かめたこと: lint、format:check、型検査、単体テスト 42 ファイル 514 件、2 つのビルド、Chromium の E2E テスト 93 件 (足した 4 件と、直した 3 件を含む) が通った。
+- この後: コミットして push し、CI を確かめる。ユーザが、バイナリの rcg と読めない URL で確かめ、Firefox の E2E テストを動かす。その後、`feature/load-error-dialog` を PR で develop に取り込む。
