@@ -8,7 +8,7 @@
 | ブランチ | 計画書は develop から切った `docs/ball-flight-live-delay-plan` で作り、PR で develop に取り込む。実装は develop から切った `feature/ball-flight-live-delay` で、Phase ごとに行う |
 | 計画 ID | RMW-03 |
 | 計画 Issue | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/36 (総合の計画の計画 Issue https://github.com/hidehisaakiyama/rcssmonitor-web/issues/9 のサブ Issue) |
-| 関連 | 総合の計画 [`2026-12-02-00_desktop-port.md`](2026-12-02-00_desktop-port.md) §6.2 (範囲と課題)、U5 (W7 と W8 を入れる)、§F (ライブの時計。F.2、F.7)、E.7 (Live Delay のアイコン)。総合の計画の計画 Issue https://github.com/hidehisaakiyama/rcssmonitor-web/issues/9 。[`docs/todo.md`](../todo.md) §4.2 の W7、W8、§4.3 の W24、W29、§3 の 2.5 次元の項目。rcssmonitor の 3D の計画 [`2026-11-11_3d-view.md`](https://github.com/rcsoccersim/rcssmonitor/blob/develop/docs/plan/2026-11-11_3d-view.md) §0.2 (W7、W8)、§5.10 (ライブの遅延再生)、D15、§14 の記録 (2026-11-22)。rcssmonitor の [`docs/dev/3d-view.md`](https://github.com/rcsoccersim/rcssmonitor/blob/develop/docs/dev/3d-view.md) §11.3。rcssmonitor への追従 Issue https://github.com/rcsoccersim/rcssmonitor/issues/81 (TODO の W の状態)、https://github.com/rcsoccersim/rcssmonitor/issues/86 (D4。遅延ライブの Change Playmode のボールの位置)、https://github.com/rcsoccersim/rcssmonitor/issues/87 (D8。遅延ライブでフレームが途切れて届き直したときの 3D) |
+| 関連 | 総合の計画 [`2026-12-02-00_desktop-port.md`](2026-12-02-00_desktop-port.md) §6.2 (範囲と課題)、U5 (W7 と W8 を入れる)、§F (ライブの時計。F.2、F.7)、E.7 (Live Delay のアイコン)。総合の計画の計画 Issue https://github.com/hidehisaakiyama/rcssmonitor-web/issues/9 。[`docs/todo.md`](../todo.md) §4.2 の W7、W8、§4.3 の W24、W29、§3 の 2.5 次元の項目。rcssmonitor の 3D の計画 [`2026-11-11_3d-view.md`](https://github.com/rcsoccersim/rcssmonitor/blob/develop/docs/plan/2026-11-11_3d-view.md) §0.2 (W7、W8)、§5.10 (ライブの遅延再生)、D15、§14 の記録 (2026-11-22)。rcssmonitor の [`docs/dev/3d-view.md`](https://github.com/rcsoccersim/rcssmonitor/blob/develop/docs/dev/3d-view.md) §11.3。rcssmonitor への追従 Issue https://github.com/rcsoccersim/rcssmonitor/issues/81 (TODO の W の状態)、https://github.com/rcsoccersim/rcssmonitor/issues/86 (D4。遅延ライブの Change Playmode のボールの位置)、https://github.com/rcsoccersim/rcssmonitor/issues/87 (D8。遅延ライブでフレームが途切れて届き直したときの 3D)、https://github.com/rcsoccersim/rcssmonitor/issues/88 (D9。ライブでの飛ぶボールの作り直しで、増えたフレームの近くだけ見直す) |
 
 ## Phase と Issue
 
@@ -132,7 +132,7 @@ rcssmonitor 20 の 3D 表示にある 2 つの機能を Web 版に移す。ど�
 | D6 | URL の引数 `live_delay` は、rcssmonitor のコマンドライン `--live-delay` と同じく、秒数も受ける。0 はオフ。0 より大きければオンにし、その秒数を `live_delay_seconds` と同じ規則 (0.5 刻みに丸め、1〜7 に収める) で読む。`on`、`off` などの真偽の語も受ける (秒数は変えない)。`live_delay=1` は 1 秒で、ほかの真偽の設定と読み方が違う。`live_delay_seconds` も使える | 2026-12-03 (計画の作成時) |
 | D7 | D3 の知らせは、今の文の後ろに括弧で添える (例: `Kick off (sent now; the view is 3.0 s behind)`。秒数は設定の秒数)。遅延ライブの間は、知らせを 3 秒以上出す (今は Drop Ball と Free Kick が 1 秒) | 2026-12-03 (Phase 2 の初め) |
 | D8 | 遅延ライブの間に、フレームが途切れて届き直したとき、3D は後ろへ跳ばず、2D と同じく、目標が追いつく (遅れの分だけ後ろに戻る) まで止まる。遅れの設定を変えたときと Live Mode では、今までどおり跳ぶ。rcssmonitor は、3D が最大で遅れの分だけ戻り、同じ動きを描き直す (2D は止まり、その間 2D と 3D がずれる)。rcssmonitor にも Issue で知らせる。→ https://github.com/rcsoccersim/rcssmonitor/issues/87 を作った | 2026-12-03 (Phase 2 の初め。擬似サーバで確かめた後) |
-| D9 | 遅延ライブでフレームが届くたびの、飛ぶボールの区間の作り直しを速くする。触れた所、置き直し、ぶつかりの結果を持ち続け、増えたフレームとその手前の数フレームだけを見直す。結果は全部を見直したときと同じにし、rcssmonitor とビットまで同じことを照らし合わせの道具で確かめる。全部を見直すと、試合の終盤で 1 回 4〜9 ms (最大 13 ms) かかった (rcssmonitor は 0.14〜0.2 ms) | 2026-12-03 (Phase 3 の初め) |
+| D9 | 遅延ライブでフレームが届くたびの、飛ぶボールの区間の作り直しを速くする。触れた所、置き直し、ぶつかりの結果を持ち続け、増えたフレームとその手前の数フレームだけを見直す。結果は全部を見直したときと同じにし、rcssmonitor とビットまで同じことを照らし合わせの道具で確かめる。全部を見直すと、試合の終盤で 1 回 4〜9 ms (最大 13 ms) かかった (rcssmonitor は 0.14〜0.2 ms) → 0.14〜0.2 ms は rcssmonitor の文書の値だった。手元で rcssmonitor のコードを同じ条件で測ると、試合の終盤で平均 0.27〜0.61 ms で、フレームの数に比例して延びた (4.3.2)。ユーザの確認を受けて、rcssmonitor にも https://github.com/rcsoccersim/rcssmonitor/issues/88 で知らせた | 2026-12-03 (Phase 3 の初め) |
 
 ### 3.2 設計上の判断 (Claude)
 
@@ -459,6 +459,15 @@ rcssmonitor 20 の 3D 表示にある 2 つの機能を Web 版に移す。ど�
   - 結果: ログの再生、37 ずつ増やしたとき、遅延ライブ (遅れ 1、1.5、2、3 秒) のどれも、区間、上向きの初速、地面に置いた区間、各フレームの高さがビットまで同じだった。増えた所だけ見直す形 (D9) でも同じ。
 - **測ったこと:**
   - 作り直しの時間 (D9 の後): 試合の終盤で 1 回平均 0.23〜0.30 ms、最大 0.8 ms。
+  - rcssmonitor のコードの作り直しの時間 (2026-12-04): 照らし合わせの道具で `ball_flight_3d.cpp` (rcssmonitor の develop `d68ce41`) を Qt の外でコンパイルし、フレームを 1 本ずつ増やし、描くフレームを 30 フレーム (3 秒) 後ろにして、試合の最後の 1000 回を測った。
+
+    | 試合 | フレーム | 平均 | 95 % 点 | 最大 |
+    |---|---|---|---|---|
+    | 1-json | 6,209 | 0.27 ms | 0.30 ms | 0.36 ms |
+    | HELIOS2022 と CYRUS | 8,406 | 0.37 ms | 0.42 ms | 0.52 ms |
+    | CYRUS と HELIOS2024 | 10,557 | 0.61 ms | 0.76 ms | 1.66 ms |
+
+    rcssmonitor の文書の 0.14〜0.2 ms (§2) より長く、フレームの数に比例して延びる。ライブで持つフレームの上限 (`DispHolder` の 65,535) の近くでは、1 回 4 ms ほどになる見込み。今の 1 秒に 10 回なら差し支えないので、急ぎではない改善として rcssmonitor に知らせた (D9)。
   - ログの再生で宙にあるフレームのうち、遅延ライブでも宙に描けた割合 (全長の試合 7 本):
 
     | 遅れ | 割合 | rcssmonitor の 4 本 |
@@ -685,3 +694,13 @@ rcssmonitor 20 の 3D 表示にある 2 つの機能を Web 版に移す。ど�
 - この後:
   - 直しをコミットしてプッシュし、CI を見る。
   - その後、`feature/ball-flight-live-delay` を PR で develop に取り込む。取り込みの後、rcssmonitor への Issue (https://github.com/rcsoccersim/rcssmonitor/issues/87) の本文の計画書への URL を、develop のパスへ直す。
+
+### 2026-12-04: rcssmonitor への Issue (D9)
+
+- rcssmonitor のコードの作り直しの時間を、照らし合わせの道具で測り直した。試合の終盤で平均 0.27〜0.61 ms で、フレームの数に比例して延びた (4.3.2)。D9 の行と `docs/parity.md` の 0.14〜0.2 ms は rcssmonitor の文書の値だったので、測った値を書き足した。
+- ユーザの確認を受けて、D9 を rcssmonitor に https://github.com/rcsoccersim/rcssmonitor/issues/88 で知らせた。英語だけで書いた (前の追従 Issue と同じ)。追従は独立しているので、Phase 3 の Issue https://github.com/hidehisaakiyama/rcssmonitor-web/issues/39 を blocked by にし、Project に加えて Todo にした。
+- 計画書への URL は、作業ブランチを消した後も切れないよう、develop のパスで書いた。develop には計画の確定時の計画書がすでにあるので、取り込みの前もリンクは切れない。https://github.com/rcsoccersim/rcssmonitor/issues/87 の本文の URL も、取り込みを待たずに develop のパスへ直した。
+- 計画書、`docs/parity.md` (宙を飛ぶボールの行)、`docs/todo.md` (W7) に #88 を書いた。
+- この後:
+  - コミットしてプッシュし、CI を見る。
+  - ユーザが Phase 3 の完了を確かめたら、`feature/ball-flight-live-delay` を PR で develop に取り込む。
