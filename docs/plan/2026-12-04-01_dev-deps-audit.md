@@ -6,16 +6,16 @@
 | 最終更新日 | 2026-12-04 |
 | 対象 | develop (`5220fda`。計画 RMW-04 を取り込んだもの)。`package.json`、`package-lock.json`。npm 11.21.3 (Node 24.23.0) |
 | ブランチ | 計画書は develop から切った `docs/dev-deps-audit-plan` で作り、PR で develop に取り込む。Phase 1 は develop から切った `feature/dev-deps-audit` で行い、PR で取り込む。Phase 2 は、2026-12-14 以降に develop から切った `feature/dev-deps-cross-spawn` で行い、PR で取り込む (D1) |
-| 計画 ID | (計画の確定時に振る) |
-| 計画 Issue | (計画の確定時に作る) |
+| 計画 ID | RMW-05 |
+| 計画 Issue | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/47 |
 | 関連 | [`docs/todo.md`](../todo.md) §6 (開発用の依存パッケージの脆弱性を直す)。計画 RMW-04 の計画書 [`2026-12-04-00_ci-speedup.md`](2026-12-04-00_ci-speedup.md) §8 と、記録「2026-12-04: 開発用の依存パッケージの脆弱性」(その計画の CI の `npm ci` の出力で気づいた)。総合の計画 RMW-01 の計画 Issue https://github.com/hidehisaakiyama/rcssmonitor-web/issues/9 (残りの 20.0.0-beta.7 の判断と W29 の前に行う。そのサブ Issue にはしない) |
 
 ## Phase と Issue
 
 | Phase | 内容 | 実装の記録 | Issue |
 |---|---|---|---|
-| 1 | `.npmrc` で 2 週間の規則を npm に守らせ、2 週間たった版で 10 件を直す (§4.1。D1、D2、S1〜S6) | — | — |
-| 2 | 2026-12-14 以降に、cross-spawn を上げる (§4.2。D1、S7) | — | — |
+| 1 | `.npmrc` で 2 週間の規則を npm に守らせ、2 週間たった版で 10 件を直す (§4.1。D1、D2、S1〜S6) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/48 |
+| 2 | 2026-12-14 以降に、cross-spawn を上げる (§4.2。D1、S7) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/49 |
 
 ## 1. 目的と方針
 
@@ -217,3 +217,10 @@
 - ユーザが、Phase を 2 つに分けること (D1) と、`.npmrc` を置くこと (D2) を決めた。
 - `docs/todo.md` §6 の項目にこの計画書を書き足し、対象外にした 2 つ (§8) を書いた。その項目の ESLint の周りの件数 (moderate 8 件) は、内訳を足すと 11 件にならないので、9 件に直した。
 - この後: 計画書の確認を受け、計画 ID を振り、計画 Issue と Phase のサブ Issue の案を示す。
+
+### 2026-12-04: 計画の確定
+
+- ユーザが計画書を確認した。計画 ID を RMW-05 にした。
+- 計画 Issue https://github.com/hidehisaakiyama/rcssmonitor-web/issues/47 (ラベル `plan`) と、Phase のサブ Issue https://github.com/hidehisaakiyama/rcssmonitor-web/issues/48 (Phase 1)、https://github.com/hidehisaakiyama/rcssmonitor-web/issues/49 (Phase 2) を作り、Project に加えた。総合の計画 RMW-01 のサブ Issue にはしない。
+- Issue の本文の計画書の URL は、作業ブランチ (`docs/dev-deps-audit-plan`) のパスで書いた。取り込んだ後に、develop のパスへ直す。
+- この後: 計画書を PR で develop に取り込む。その後、ユーザの確認を受けて、develop から切った `feature/dev-deps-audit` で Phase 1 を始める。
