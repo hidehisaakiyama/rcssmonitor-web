@@ -60,6 +60,10 @@ jobs:
       # Chromium; --init: a PID 1 that reaps the processes left behind (both
       # as in Playwright's docs, Docker).
       options: --user 1001 --ipc=host --init
+    defaults:
+      run:
+        # In a container, the steps run in sh unless told otherwise.
+        shell: bash
     strategy:
       # Finish the other browser even when one fails.
       fail-fast: false
