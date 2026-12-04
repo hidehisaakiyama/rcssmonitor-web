@@ -142,15 +142,21 @@ const NOT_AVAILABLE = 'The 3D view is not available';
  * Headless Firefox on the CI's software rendering now and then fails to
  * create a WebGL context, and the app stays 2D. Only then, it tries once
  * more with the 3D button (noted in the report); a second failure fails.
+ *
+ * Opening may take more than the 5 s of expect.poll on the CI, where each
+ * browser's tests run 2 at once in software (2 workers, fullyParallel;
+ * docs/plan/2026-12-04-00_ci-speedup.md D3).
  */
 async function wait3d(page: Page): Promise<void> {
   const status = page.locator('#status-message');
+  const timeout = 15_000;
   const open = async (): Promise<string | null> => {
     try {
       await expect
         .poll(
           async () =>
             (await kind(page)) === '3d' || (await status.textContent())?.includes(NOT_AVAILABLE),
+          { timeout },
         )
         .toBe(true);
     } catch {
@@ -167,7 +173,9 @@ async function wait3d(page: Page): Promise<void> {
   if (failed !== null) {
     throw new Error(`the 3D view did not open: ${failed}`);
   }
-  await expect.poll(async () => (await scene(page))?.drawCalls ?? 0).toBeGreaterThan(0);
+  await expect
+    .poll(async () => (await scene(page))?.drawCalls ?? 0, { timeout })
+    .toBeGreaterThan(0);
 }
 
 /** A JSON log with the ball 3 m up in frame 1 and on the ground in frame 2. */
@@ -619,7 +627,9 @@ test('shows a delayed live game in 3D the seconds behind, with the 2D view', asy
   });
   try {
     const port = await server.listen();
-    await openApp(page, `?connect=1&host=127.0.0.1&port=${port}&live_delay=1&view_3d=on`);
+    // The 3D view opens first, then connects: the frames come only after it
+    // is open, however long it takes on a busy machine.
+    await openApp(page, `?host=127.0.0.1&port=${port}&live_delay=1&view_3d=on`);
     await wait3d(page);
     type Live = { index: number; count: number; drawn: number; time: number };
     // Read at a screen frame, after the app has drawn it: the frames counted
@@ -645,9 +655,16 @@ test('shows a delayed live game in 3D the seconds behind, with the 2D view', asy
           }),
       );
     // On the first frame while waiting for the frames of the delay, also
-    // when they stop coming for a while (the clock does not run on).
-    await expect.poll(async () => (await live()).count, { intervals: [20] }).toBeGreaterThan(2);
+    // when they stop coming for a while (the clock does not run on). The
+    // server stops 0.35 s after the monitor connected, by its own clock: a
+    // few frames, fewer than the delay's 10, however slow the page is to
+    // take them (it took 11 and 14 when the server stopped by the page's count).
+    await page.locator('#connect-button').click();
+    await page.locator('#connect-dialog-ok').click();
+    await expect.poll(() => server.monitorCount, { intervals: [10] }).toBeGreaterThan(0);
+    await new Promise((resolve) => setTimeout(resolve, 350));
     server.pause();
+    await expect.poll(async () => (await live()).count, { intervals: [20] }).toBeGreaterThan(0);
     await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 400)));
     const waiting = await live();
     expect(waiting.count).toBeLessThanOrEqual(10);
@@ -1374,12 +1391,23 @@ test('sends the referee commands aimed in 3D', async ({ page }) => {
   try {
     const port = await server.listen();
     // Without the shadows, which make each frame slower in software (CI).
+    // The 3D view opens first, then connects: opening it while 50 frames
+    // a second come took more than 5 s in Firefox on the CI.
     await openApp(
       page,
-      `?connect=1&host=127.0.0.1&port=${port}&view_3d=on&camera_3d=broadcast&shadows_3d=off`,
+      `?host=127.0.0.1&port=${port}&view_3d=on&camera_3d=broadcast&shadows_3d=off`,
     );
-    await expect(page.locator('#connection-status')).toContainText('Connected');
     await wait3d(page);
+    await page.locator('#connect-button').click();
+    await page.locator('#connect-dialog-ok').click();
+    await expect(page.locator('#connection-status')).toContainText('Connected');
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => (window.rcssmonitorWeb as { playback: { frameCount: number } }).playback.frameCount,
+        ),
+      )
+      .toBeGreaterThan(5);
     await page.keyboard.press('ArrowLeft'); // stay on one frame
     await cameraStill(page);
     const commands = () => server.commands.map((c) => c.text);
