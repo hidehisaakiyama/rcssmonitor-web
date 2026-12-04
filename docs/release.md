@@ -23,7 +23,9 @@
 
 - `feature/*` を develop に、`hotfix/*` を main に取り込むときは、内容が機能のまとまりとして適切なら Squash Merge を使う。作業の段階ごとのコミットを残したいときは、通常の merge (マージコミットを作る) にする。
 - main と develop のあいだの取り込み (リリースのための develop → main、hotfix の後の main → develop) は、通常の merge で行う。Squash Merge にすると、取り込んだ側の履歴が元のブランチとつながらず、次に取り込むときに同じ変更がぶつかることがあるため。
-- CI は main、develop、`feature/**`、`hotfix/**` への push と、PR で動く。
+- CI は main、develop、`feature/**`、`hotfix/**` への push と、PR で動く。手でも動かせる (Actions の画面か `gh workflow run ci.yml --ref <ブランチ>`)。手で動かすときは、E2E テストのワーカーの数を選べる (`-f workers=3` など)。
+- CI のジョブは 3 つで、並べて動く。ブラウザを使わない確認 (`check`) と、ブラウザごとの E2E テスト (`e2e (chromium)`、`e2e (firefox)`)。片方のブラウザが落ちたときは、そのジョブだけを動かし直せる。
+- E2E のジョブは、Playwright のコンテナ (`mcr.microsoft.com/playwright:v<版>-resolute`) の中で動かす。ブラウザと、それが要るパッケージは、イメージに入っている。`@playwright/test` を上げるときは、`.github/workflows/ci.yml` のイメージの版も、同じコミットで上げる。版が違うと、E2E のジョブはテストの前に止まる。Release ワークフローは、今までどおり runner にブラウザを入れて動かす。
 - GitHub で PR を作るときは、宛先が既定で main になる。feature ブランチの PR は develop に向ける。
 
 ## 初回だけ必要な設定 (GitHub の Web 画面)

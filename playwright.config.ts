@@ -19,6 +19,10 @@ const softwareGl: Record<string, string> = {
 
 export default defineConfig({
   testDir: 'test/e2e',
+  // Hand out the tests one by one, not a file to a worker: test/e2e/view3d.spec.ts
+  // alone takes 2/3 of the time, and the CI runs each browser in a job of
+  // its own with 2 workers (docs/plan/2026-12-04-00_ci-speedup.md S4).
+  fullyParallel: true,
   forbidOnly: !!process.env['CI'],
   reporter: process.env['CI'] ? 'github' : 'list',
   projects: [
