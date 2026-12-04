@@ -28,6 +28,16 @@
 - E2E のジョブは、Playwright のコンテナ (`mcr.microsoft.com/playwright:v<版>-resolute`) の中で動かす。ブラウザと、それが要るパッケージは、イメージに入っている。`@playwright/test` を上げるときは、`.github/workflows/ci.yml` のイメージの版も、同じコミットで上げる。版が違うと、E2E のジョブはテストの前に止まる。Release ワークフローは、今までどおり runner にブラウザを入れて動かす。
 - GitHub で PR を作るときは、宛先が既定で main になる。feature ブランチの PR は develop に向ける。
 
+## 依存パッケージ
+
+- 依存パッケージは、公開から 2 週間 (14 日) たった版だけを使う。プロジェクトの直下の `.npmrc` の `min-release-age=14` で、`npm install`、`npm update`、`npm audit fix` は、間接の依存も含めて、14 日たった版だけを選ぶ。
+- `npm ci` は `package-lock.json` のとおりに入れるので、この設定の影響を受けない。CI も同じ。
+- 直接の依存を上げるときは、版を名指しする (`npm install <名前>@<版>`)。`package.json` の範囲の下限も、その版に上がる。`npm audit fix` は lock だけを変え、範囲を上げない。
+- 14 日たっていない版を名指しすると、`npm install` は `ETARGET` (`No matching version found for <名前>@<版> with a date before ...`) で止まる。ただし、その版がほかのパッケージの peer 依存にも当たるとき (eslint など) は、誤りを出さずに終わらないことがある (npm 11.21.3。計画書 `docs/plan/2026-12-04-01_dev-deps-audit.md` §2.4)。止まらないときは中断し、名指しした版の公開日を `npm view <名前> time` で確かめる。
+- 14 日たっていない版がどうしても要るとき (急ぎの脆弱性の修正など) は、ユーザが決め、そのコマンドだけ `--min-release-age=0` を付ける。
+- 上げた後は、`npm audit` の結果と、変わったパッケージと版を確かめる。
+- `@playwright/test` を上げるときは、CI のイメージの版も同じコミットで上げる (上の「ブランチ」の節)。
+
 ## 初回だけ必要な設定 (GitHub の Web 画面)
 
 1. Settings > Pages > Build and deployment の Source を「GitHub Actions」にする。

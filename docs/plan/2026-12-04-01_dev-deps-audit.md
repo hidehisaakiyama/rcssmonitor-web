@@ -14,7 +14,7 @@
 
 | Phase | 内容 | 実装の記録 | Issue |
 |---|---|---|---|
-| 1 | `.npmrc` で 2 週間の規則を npm に守らせ、2 週間たった版で 10 件を直す (§4.1。D1、D2、S1〜S6) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/48 |
+| 1 | `.npmrc` で 2 週間の規則を npm に守らせ、2 週間たった版で 10 件を直す (§4.1。D1、D2、S1〜S6) | 4.1.2 (2026-12-04) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/48 |
 | 2 | 2026-12-14 以降に、cross-spawn を上げる (§4.2。D1、S7) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/49 |
 
 ## 1. 目的と方針
@@ -114,7 +114,7 @@
 
 ### 3.3 Phase の初めに決めること
 
-- **Phase 1:** 新しい ESLint と typescript-eslint で、lint に新しい指摘が出たときの扱い。出たら、指摘と直し方の案をユーザに示して決める。ソースを直すと、ビルドの出力が上げる前と同じにならないことがある。
+- **Phase 1:** 新しい ESLint と typescript-eslint で、lint に新しい指摘が出たときの扱い。出たら、指摘と直し方の案をユーザに示して決める。ソースを直すと、ビルドの出力が上げる前と同じにならないことがある。→ 新しい指摘は出なかった (4.1.2)。
 - **Phase 2:** cross-spawn の版。7.1.2 の後に 7.1 系の新しい版が出て、2 週間たっていれば、その中身を見て決める。
 
 ## 4. 設計
@@ -162,6 +162,25 @@
   - 単体テスト (擬似サーバを含む) と、Chromium の E2E テスト (ライブを含む) が通る。
   - build と build:single の出力が、上げる前と同じ (§2.5)。
   - `package-lock.json` の変化を、上の表と比べる。違えば記録する (S4)。
+
+#### 4.1.2 実装 (2026-12-04)
+
+- **`.npmrc`:** 設計 (4.1.1) のとおりに置いた。`npm config get min-release-age` が `14` を返し、npm がプロジェクトの設定として読むことを確かめた。
+- **上げ方:** `npm install eslint@10.15.0 typescript-eslint@8.73.0 ws@8.23.0`。3 秒で終わり、1 個を加え、18 個を変えた。
+- **変わったパッケージ:** 4.1.1 の表のとおりの 19 個で、ほかは変わらなかった。すべて開発用で、three.js は変わらない。
+  - 公開日をレジストリで確かめた。いちばん新しいのは `ignore` 7.0.16 (2026-11-17) で、公開から 17.3 日。ほかは `@typescript-eslint/*` 8.73.0 と typescript-eslint 8.73.0 (2026-11-16、17.9 日)、minimatch 11.0.9 (2026-11-16、17.7 日)、ws 8.23.0 (2026-11-12)、eslint 10.15.0 と `@eslint/config-array` 0.23.6 (2026-11-13)、`brace-expansion` 5.0.13 (2026-11-11)、`@isaacs/nonrecursive-glob-match` 1.1.0 (2026-11-05)、`semver` 7.8.6 (2026-11-02)。
+- **`package.json`:** 範囲の下限だけが変わった (eslint `^10.13.0` → `^10.15.0`、typescript-eslint `^8.72.0` → `^8.73.0`、ws `^8.22.0` → `^8.23.0`)。
+- **`npm audit`:** 11 件 (moderate 9、high 1、critical 1) から、cross-spawn の 1 件 (critical) だけになった。
+- **`npm update` と `.npmrc`:** `docs/release.md` に書くため、写しの lock で `npm update cross-spawn` を試した。`.npmrc` のもとでは何も変わらず (7.1.x はまだ 14 日たっていない)、`--min-release-age=0` を付けると cross-spawn だけが 7.0.6 から 7.1.2 になった。`npm update` も規則に従う。Phase 2 の lock の変化が cross-spawn だけという見込み (4.2.1) とも合う。
+- **`docs/release.md`:** 「依存パッケージ」の節を足した (S6)。2 週間の規則と `.npmrc`、`npm ci` が影響を受けないこと、版を名指しして上げること、14 日未満の版を名指ししたときの振る舞い (§2.4)、急ぎのときに `--min-release-age=0` で外すこと (ユーザが決める)、上げた後に確かめること、`@playwright/test` とイメージの版。
+- **README:** Development に、`.npmrc` が 14 日たった版だけを選ばせることと、`npm ci` は lock のとおりに入れること、上げ方は `docs/release.md` にあることを書いた (S6)。
+- **擬似サーバ:** 変えていない (S5)。
+- **`docs/todo.md`:** §6 の脆弱性の項目に Phase 1 の結果を書いた。CI の揺らぎの項目に、計画書を取り込んだ後の develop の CI で落ちた Firefox のテスト (3D の人型を開いたままのログの読み込みが、5 秒のうちに終わらなかった) を書き足した。WebGL の揺らぎとは別のもので、このテストでは初めて。
+- **コミットの前に確かめたこと:**
+  - lint (新しい指摘はなかった)、format:check、typecheck、単体テスト (44 ファイル 553 件。擬似サーバの `replay-server.test.ts`、`live-client.test.ts` を含む)、build、build:single が通った。
+  - Chromium の E2E テスト (100 件。ライブを含む) が通った (22 秒)。
+  - build と build:single の出力の 6 個のファイル (`dist/` と `dist-single/`) が、上げる前とバイトまで同じだった (§2.5)。
+  - Firefox の E2E テストは、CI で確かめる。
 
 ### 4.2 Phase 2: cross-spawn を上げる
 
@@ -224,3 +243,11 @@
 - 計画 Issue https://github.com/hidehisaakiyama/rcssmonitor-web/issues/47 (ラベル `plan`) と、Phase のサブ Issue https://github.com/hidehisaakiyama/rcssmonitor-web/issues/48 (Phase 1)、https://github.com/hidehisaakiyama/rcssmonitor-web/issues/49 (Phase 2) を作り、Project に加えた。総合の計画 RMW-01 のサブ Issue にはしない。
 - Issue の本文の計画書の URL は、作業ブランチ (`docs/dev-deps-audit-plan`) のパスで書いた。取り込んだ後に、develop のパスへ直す。
 - この後: 計画書を PR で develop に取り込む。その後、ユーザの確認を受けて、develop から切った `feature/dev-deps-audit` で Phase 1 を始める。
+
+### 2026-12-04: Phase 1 `.npmrc` と、2 週間たった版での直し
+
+- `.npmrc` に `min-release-age=14` を置き、eslint を 10.15.0 に、typescript-eslint を 8.73.0 に、ws を 8.23.0 に上げた (4.1.2)。変わったパッケージは見込みどおりの 19 個で、どれも公開から 17 日以上たっていた。`npm audit` は、11 件から cross-spawn の 1 件だけになった。
+- `docs/release.md` に依存パッケージの上げ方を、README に `.npmrc` のことを書いた。
+- `docs/todo.md` §6 に、Phase 1 の結果と、計画書を取り込んだ後の develop の CI で落ちた Firefox のテスト (新しい揺らぎ) を書いた。
+- 確かめたこと: lint、format:check、typecheck、単体テスト 553 件、2 つのビルド、Chromium の E2E テスト 100 件。ビルドの出力は、上げる前とバイトまで同じだった。
+- この後: プッシュして CI を確かめる (Firefox の E2E テストを含む)。ユーザの確認を受けて Phase 1 を閉じ、`feature/dev-deps-audit` を PR で develop に取り込む。Phase 2 は、2026-12-14 以降に `feature/dev-deps-cross-spawn` で行う。

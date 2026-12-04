@@ -56,7 +56,7 @@ Values given in the URL apply to that page; they are not saved unless changed af
 
 ## Development
 
-Requires Node.js 24 (see `.nvmrc`).
+Requires Node.js 24 (see `.nvmrc`). The `.npmrc` makes npm pick only versions published at least 14 days ago (`min-release-age`); `npm ci` installs the lock file as it is. See [docs/release.md](docs/release.md) (Japanese) for upgrading the dependencies.
 
 ```sh
 npm ci                # install dependencies
