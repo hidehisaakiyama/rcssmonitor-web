@@ -127,11 +127,14 @@ rcssmonitor の 3D の計画で決めたこと。詳しくは 3D の計画 §0.2
   - ブラウザに依存しない 2D や UI のテスト (`settings`、`open-url`、`log-browser` など) を、Chromium だけで動かす。Firefox で確かめる範囲が減る。
   - 実時間を待つテスト (遅延ライブなど) の待ち時間を縮める。揺らぎやすくなるので、慎重に行う。
 - [ ] 開発用の依存パッケージの脆弱性を直す。2026-12-04 に、計画 RMW-04 の CI の `npm ci` の出力で気づいた (前からの出力で、その計画では増えていない)。`npm audit` は 11 件 (moderate 9、high 1、critical 1) を挙げる。どれも開発用で、アプリに入るもの (three.js) ではないので、配布物には影響しない。どれも、メジャー版を上げずに直せる (計画書 [`2026-12-04-00_ci-speedup.md`](plan/2026-12-04-00_ci-speedup.md) §8)。
-  - ESLint と typescript-eslint の周り (`minimatch` の DoS、moderate 8 件)。
+  - ESLint と typescript-eslint の周り (`minimatch` の DoS、moderate 9 件)。
   - `cross-spawn` (Windows でのコマンドの注入、critical)。ESLint などが間接に使う。
   - `ws` (自動の pong の応答でメモリを使い尽くす DoS、`>=8.0.0 <8.23.0`、high)。擬似サーバと E2E テストで使う。
   - 上げるときは、公開から 2 週間以上たった版を選ぶ (CLAUDE.md の設計の規則)。
   - Claude Code のサンドボックスの中で、Firefox の WebGL が毎回作れないこと (Unix ドメインソケットが止められている) とは別の問題。
+  - → 2026-12-04 に、計画書 [`2026-12-04-01_dev-deps-audit.md`](plan/2026-12-04-01_dev-deps-audit.md) を作った。Phase 1 で、2 週間たった版で直せる 10 件を直す。cross-spawn は、直った版 (7.1.0〜7.1.2、2026-11-28〜29 公開) がまだ 2 週間たっていないので、Phase 2 (2026-12-14 以降) で直す (計画書 D1)。
+- [ ] 依存パッケージの脆弱性に気づく仕組みを考える。今は、CI の `npm ci` の出力に `npm audit` の件数が出るだけで、CI は落ちない。案は、CI で `npm audit` を検査する (配布物に入る依存だけなら `npm audit --omit=dev`)、GitHub の Dependabot alerts を有効にする (2026-12-04 の時点で無効)。2026-12-04 に、脆弱性の計画で対象外にした (計画書 [`2026-12-04-01_dev-deps-audit.md`](plan/2026-12-04-01_dev-deps-audit.md) §8)。
+- [ ] 依存パッケージを、公開から 2 週間たった新しい版にまとめて上げる。脆弱性の計画では、直すのに要るものだけを上げる (計画書 [`2026-12-04-01_dev-deps-audit.md`](plan/2026-12-04-01_dev-deps-audit.md) S3、§8)。`@playwright/test` を上げるときは、CI のイメージの版も同じコミットで上げる (`docs/release.md`)。
 
 ## 7. 対象外としたもの
 
