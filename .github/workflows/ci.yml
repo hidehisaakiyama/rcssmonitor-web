@@ -47,6 +47,19 @@ jobs:
 
   e2e:
     runs-on: ubuntu-26.04
+    # Playwright's image for Ubuntu 26.04, with the browsers, the system
+    # packages they need and xvfb: nothing to fetch from the Ubuntu mirror,
+    # which took up to half an hour now and then
+    # (docs/plan/2026-12-04-00_ci-speedup.md §2.2, S6). Raise its version
+    # together with @playwright/test in package.json, in the same commit:
+    # a step below stops when they differ.
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-resolute
+      # As the runner's user, who owns the workspace and the home directory
+      # (as in Playwright's docs, CI); --ipc=host: shared memory for
+      # Chromium; --init: a PID 1 that reaps the processes left behind (both
+      # as in Playwright's docs, Docker).
+      options: --user 1001 --ipc=host --init
     strategy:
       # Finish the other browser even when one fails.
       fail-fast: false
@@ -59,13 +72,23 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      - name: Check that the image is for this Playwright
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const image = JSON.parse(fs.readFileSync("/ms-playwright/.docker-info", "utf8"));
+            const project = require("@playwright/test/package.json").version;
+            if (image.driverVersion !== project) {
+              console.error(
+                `::error::the image ${image.dockerImageName} is for Playwright ${image.driverVersion}, ` +
+                  `the project has ${project}: change the image in .github/workflows/ci.yml`,
+              );
+              process.exit(1);
+            }
+            console.log(`Playwright ${project} in ${image.dockerImageName}`);
+          '
       # The E2E tests open the single-file build (about a second to build).
       - run: npm run build:single
-      # Only this job's browser and the system packages it needs.
-      - name: Install ${{ matrix.browser }}
-        run: npx playwright install --with-deps "$BROWSER"
-        env:
-          BROWSER: ${{ matrix.browser }}
       # On a virtual display: without one, headless Firefox has no WebGL (the
       # 3D view). Chromium does not need it, but the step is the same.
       - name: E2E tests in ${{ matrix.browser }}
