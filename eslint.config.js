@@ -12,6 +12,8 @@ export default tseslint.config(
       'test-results/',
       'playwright-report/',
       'spike/',
+      // Local work files, out of Git (.gitignore).
+      '.tmp/',
     ],
   },
   js.configs.recommended,
