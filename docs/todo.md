@@ -126,6 +126,11 @@ rcssmonitor の 3D の計画で決めたこと。詳しくは 3D の計画 §0.2
   - 準備 (ページを開く、ログを読む、3D を開く) が同じ小さいテストを、1 つにまとめる。
   - ブラウザに依存しない 2D や UI のテスト (`settings`、`open-url`、`log-browser` など) を、Chromium だけで動かす。Firefox で確かめる範囲が減る。
   - 実時間を待つテスト (遅延ライブなど) の待ち時間を縮める。揺らぎやすくなるので、慎重に行う。
+- [ ] 開発用の依存パッケージの脆弱性を直す。2026-12-04 に、計画 RMW-04 の CI の `npm ci` の出力で気づいた (前からの出力で、その計画では増えていない)。`npm audit` は 11 件 (moderate 9、high 1、critical 1) を挙げる。どれも開発用で、アプリに入るもの (three.js) ではないので、配布物には影響しない。どれも、メジャー版を上げずに直せる (計画書 [`2026-12-04-00_ci-speedup.md`](plan/2026-12-04-00_ci-speedup.md) §8)。
+  - ESLint と typescript-eslint の周り (`minimatch` の DoS、moderate 8 件)。
+  - `cross-spawn` (Windows でのコマンドの注入、critical)。ESLint などが間接に使う。
+  - `ws` (自動の pong の応答でメモリを使い尽くす DoS、`>=8.0.0 <8.23.0`、high)。擬似サーバと E2E テストで使う。
+  - 上げるときは、公開から 2 週間以上たった版を選ぶ (CLAUDE.md の設計の規則)。
   - Claude Code のサンドボックスの中で、Firefox の WebGL が毎回作れないこと (Unix ドメインソケットが止められている) とは別の問題。
 
 ## 7. 対象外としたもの
