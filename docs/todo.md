@@ -8,7 +8,7 @@
 ## 1. 次のリリースで行うこと
 
 - [x] 再生中に再生ボタンが効かない不具合の直し (`a5d1605`、develop にある) を出し、リリースノートに書く。20.0.0-beta.4 はタグを付けた後だったので、次の版に回した (開発計画 §9「再生中に再生ボタンが効かない」)。→ 2026-12-02 に、20.0.0-beta.5 のリリースノート (`docs/release-notes/v20.0.0-beta.5.md`) に書いた (計画書 `docs/plan/2026-12-02-00_desktop-port.md` 5.3.1)。
-- [ ] Release ワークフロー (`.github/workflows/release.yml`) の E2E テストも、CI と同じく Playwright のコンテナで動かすかを、次のリリースの準備のときに決める。今は runner にブラウザとパッケージを入れるので、Ubuntu のミラーが遅いと 20〜30 分かかり得る。Release ワークフローは、公開せずには確かめられないので、計画 RMW-04 では変えなかった (計画書 [`2026-12-04-00_ci-speedup.md`](plan/2026-12-04-00_ci-speedup.md) S11、D6)。
+- [x] Release ワークフロー (`.github/workflows/release.yml`) の E2E テストも、CI と同じく Playwright のコンテナで動かすかを、次のリリースの準備のときに決める。今は runner にブラウザとパッケージを入れるので、Ubuntu のミラーが遅いと 20〜30 分かかり得る。Release ワークフローは、公開せずには確かめられないので、計画 RMW-04 では変えなかった (計画書 [`2026-12-04-00_ci-speedup.md`](plan/2026-12-04-00_ci-speedup.md) S11、D6)。→ 2026-12-05 に、20.0.0-beta.7 では変えないと決めた (計画書 [`2026-12-02-00_desktop-port.md`](plan/2026-12-02-00_desktop-port.md) U42、5.3.3)。これまでの 5 回 (beta.2〜beta.6) は 2.7〜5.3 分で終わり、ミラーが遅くても待ち時間が延びるだけで失敗はしない。正式リリース 20.0.0 の前に、もう一度決める (§2)。
 
 ## 2. 正式リリース 20.0.0 の前に行うこと
 
@@ -17,6 +17,7 @@
 - [ ] ふだん使うブラウザ (Chrome、Firefox。可能なら Safari も) で、ブラウザの機能と重なるキーを横取りできるか確かめる。対象は Ctrl+1〜0、Ctrl+-、Ctrl+L / K / H / M / S / P / F、F11、Ctrl+Shift+B (`docs/parity.md` §8)。Ctrl+Shift+B (ログの一覧。ブラウザではブックマークバーの表示切替) は、2026-12-03 に足した (計画書 [`2026-12-03-00_log-browser.md`](plan/2026-12-03-00_log-browser.md) D7)。
 - [ ] LAN 内の別のマシンから、単一 HTML で接続できるか確かめる。
 - [ ] Pages 版から localhost のサーバに接続できるか確かめる (Chrome のローカルネットワークの許可を含む)。
+- [ ] Release ワークフローの E2E テストを、CI と同じく Playwright のコンテナで動かすか、もう一度決める。20.0.0-beta.7 では変えないと決めた (§1、計画書 [`2026-12-02-00_desktop-port.md`](plan/2026-12-02-00_desktop-port.md) U42)。案は、コンテナにする、Release ワークフローでは E2E テストを動かさない (タグは main にあり、main の CI が同じコミットで通している) のどちらか。ベータの間にリリースで遅くなったら、そのときに決めてもよい。
 - [ ] 3D を GPU で長く描くと、GPU が止まり、デスクトップのセッションが落ちることがある。原因を突き止める (計画書 `docs/plan/2026-12-02-00_desktop-port.md` の記録「2026-12-02: §F ライブの時計」)。通常の使い方でも起きうるので、正式リリースの前に調べる。
   - 起きたこと (2026-12-02): AMD Raphael の内蔵 GPU (カーネル 7.0.0-44-generic、GNOME の Wayland) のマシンの Chrome で、擬似サーバ (`npm run replay-server`、全長の試合ログ) につないだライブの 3D を、しばらく見ていると起きた。設定は、Smooth Edges オン、影 Simple、芝 Stripes、人型 Figure。同じマシンで、ほかの負荷の高い処理も動いていた。
   - カーネルのログ: amdgpu が、Chrome (`thread chrome:cs0`) のジョブで GPU が止まったと報告した。キュー `gfx_0.1.0` のリセットに失敗し、GPU 全体をリセットした (`MODE2 reset`、`device wedged, but recovered through reset`)。そのとき GPU を使っていた gnome-shell が異常終了し (`core-dump`、ABRT)、ログイン画面に戻った。PC は落ちなかった。メモリが尽きた様子 (OOM) はなかった。
