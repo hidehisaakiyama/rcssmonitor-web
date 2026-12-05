@@ -202,10 +202,10 @@ test("has the 3D view's tabs of rcssmonitor, the details in tooltips", async ({ 
   await page.locator('#config-player-model-3d-figure').check();
   await expect(scale).toBeEnabled();
   await expect(scale).toHaveValue('1');
-  await expect(credits).toHaveText('Credits: Quaternius (CC0 1.0)');
+  await expect(credits).toHaveText('Credits: Quaternius (CC0 1.0); Ian Mason (CC BY 4.0)');
   await expect(credits).toHaveAttribute(
     'title',
-    /Universal Animation Library \[Standard\] by Quaternius/,
+    /Universal Animation Library \[Standard\] by Quaternius.*\n.*\nThe 100STYLE Dataset .* by Ian Mason \(CC BY 4\.0\)\n {2}https:\/\/www\.ianxmason\.com\/100style\//,
   );
   await expect(page.locator('label[for="config-figure-scale-3d"]')).toHaveAttribute(
     'title',
@@ -404,9 +404,18 @@ test('shows the shortcut keys and the version', async ({ page }) => {
   await expect(credits).toContainText(
     'Universal Animation Library [Standard] by Quaternius (CC0 1.0)',
   );
-  await expect(credits.locator('a')).toHaveAttribute(
+  await expect(credits).toContainText(
+    'The 100STYLE Dataset (Neutral: a cycle each of walking and jogging backward and sideways, ' +
+      'cut, looped and thinned to 30 fps) by Ian Mason (CC BY 4.0)',
+  );
+  await expect(credits.locator('a')).toHaveCount(2);
+  await expect(credits.locator('a').first()).toHaveAttribute(
     'href',
     'https://quaternius.com/packs/universalanimationlibrary.html',
+  );
+  await expect(credits.locator('a').nth(1)).toHaveAttribute(
+    'href',
+    'https://www.ianxmason.com/100style/',
   );
   await page.locator('#about-dialog-ok').click();
   await expect(page.locator('#about-dialog')).toHaveCount(0);

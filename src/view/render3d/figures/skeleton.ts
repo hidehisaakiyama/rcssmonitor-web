@@ -82,6 +82,8 @@ export interface SkeletonModel {
   /** The lowest and highest points of the skinned mesh at rest (m); 0 without a mesh. */
   readonly minY: number;
   readonly maxY: number;
+  /** A motion capture (a BVH file): its root placed in the room it was taken in (settleCapture()). */
+  readonly capture?: boolean;
 }
 
 /** The height of the skinned mesh at rest (m). */

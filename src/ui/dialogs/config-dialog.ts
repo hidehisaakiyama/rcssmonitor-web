@@ -1515,9 +1515,10 @@ const PLAYER_MODELS_3D: Choice<AppSettings['playerModel3d']>[] = [
   [
     'figure',
     'Figure',
-    'Human figures (the CC0 Mannequin by Quaternius): they walk and run by the speed, and ' +
-      'kick, tackle, catch and point by the log. Cylinders from the top camera, and for ' +
-      'players whose directions the player camera does not see.',
+    'Human figures (the CC0 Mannequin by Quaternius): they walk and run by the speed, any ' +
+      'way they go, step as they turn on the spot, and kick, tackle, catch and point by the ' +
+      'log. Cylinders from the top camera, and for players whose directions the player camera ' +
+      'does not see.',
   ],
 ];
 const FIGURE_SCALE_TOOLTIP =

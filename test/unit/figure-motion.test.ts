@@ -1,10 +1,13 @@
 // The motion of the human figures (docs/plan/2026-12-05-00_figure-motion.md
-// 4.1, 4.2): the scenes and values of rcssmonitor's
+// 4.1, 4.2, 4.3): the scenes and values of rcssmonitor's
 // test/test_figures_3d.cpp that Phase 1 and 2 port (placed, pose,
 // gaitClips, mixAt, mixed, feetStay, feetStayOnTheLog, twist, lean; curve,
 // weights, neck, kick, downs, arms, footToBall), on the bundled Mannequin
 // with its forward clips and no clips of the actions (rcssmonitor's
-// forwardOnly(): the classic way, the actions' poses made by the code).
+// forwardOnly(): the classic way, the actions' poses made by the code);
+// and those of Phase 3 (ways, reversed, feetStayWays, feetStayWaysOnTheLog,
+// waysMixed, turning), with the clips of walking and jogging backward and
+// sideways as the 3D view loads them.
 import { type Matrix4, Vector3 } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { MAX_PLAYER } from '../../src/core/constants';
@@ -27,6 +30,8 @@ import {
   curve,
   type FigureInstance,
   type FigureMotionModel,
+  type GaitClip,
+  gaitOf,
   IDLE_OFFSET,
   KICK_TAP_WEIGHT,
   kickTarget,
@@ -43,11 +48,15 @@ import {
   strideOf,
   TILT_MAX,
   timeAt,
+  TURN_RATE_FULL,
+  TURN_TWIST_MAX,
+  turnStepOf,
   TWIST_MAX,
   twistOf,
+  wayClips,
   weightsOf,
 } from '../../src/view/render3d/figures/figure-motion';
-import { GaitTable, type FigureMotion } from '../../src/view/render3d/figures/gait-table';
+import { GaitTable, type FigureMotion, Way } from '../../src/view/render3d/figures/gait-table';
 import { HumanoidRig, quaterniusBoneNames } from '../../src/view/render3d/figures/humanoid';
 import {
   type Channel,
@@ -60,7 +69,7 @@ import {
   type SkeletonModel,
 } from '../../src/view/render3d/figures/skeleton';
 import { PERSON_HEIGHT } from '../../src/view/render3d/scene-math';
-import { loadMotion, must } from './figure-assets';
+import { loadMotion, loadWaysMotion, must } from './figure-assets';
 
 const DEG = Math.PI / 180;
 
@@ -172,14 +181,15 @@ describe('the motion of the figures', () => {
     expect(sprintGait).toBeLessThan(10);
     expect(must(walkGait)).toBeLessThan(must(jogGait));
     expect(must(jogGait)).toBeLessThan(must(sprintGait));
-    expect(m.strides).toHaveLength(gaits.length);
+    const forward = m.strides.strides[Way.Forward] ?? [];
+    expect(forward).toHaveLength(gaits.length);
     gaits.forEach((g, k) => {
       expect(g.duration).toBe(model.clips[g.clip]?.duration);
       expect(g.contact).toBeGreaterThanOrEqual(0);
       expect(g.contact).toBeLessThan(g.duration);
       expect(g.down).toBeGreaterThan(0);
       expect(g.down).toBeLessThan(g.duration);
-      expect(m.strides[k]).toEqual({ speed: g.speed, stride: strideOf(g) });
+      expect(forward[k]).toEqual({ speed: g.speed, stride: strideOf(g) });
       // in the middle of its time down, the left foot is lower than the
       // right one; half a cycle later, the other way
       for (const half of [0, 0.5]) {
@@ -691,5 +701,379 @@ describe('the actions of the figures', () => {
       target,
     );
     expect(reached).toBeLessThan(0.9 * hardly);
+  });
+});
+
+/** Player 0 going steadily at (vx, vy) m/s, facing +x, 0.1 s a cycle. */
+function goingFrames(count: number, vx: number, vy: number): GameStore {
+  const frames = Array.from({ length: count }, (_, i) => {
+    const players = Array.from({ length: 2 * MAX_PLAYER }, (_, k) => disabledPlayer(k));
+    players[0] = { ...disabledPlayer(0), state: 1, x: vx * 0.1 * i, y: vy * 0.1 * i, body: 0 };
+    return {
+      time: i,
+      stime: 0,
+      mode: 2,
+      ball: { x: 0, y: 0, vx: 0, vy: 0 },
+      players,
+    } as unknown as Frame;
+  });
+  return { frame: (i: number) => frames[i], frameCount: frames.length } as unknown as GameStore;
+}
+
+// Phase 3 (docs/plan/2026-12-05-00_figure-motion.md 4.3): rcssmonitor's
+// ways, reversed, feetStayWays, feetStayWaysOnTheLog, waysMixed, turning;
+// on the Mannequin as the 3D view loads it (with the clips of walking and
+// jogging backward and sideways), and with its forward clips only.
+describe('the motion of the figures by the ways', () => {
+  let w: FigureMotionModel;
+  let forward: FigureMotionModel;
+  beforeAll(async () => {
+    w = await loadWaysMotion();
+    forward = await loadMotion();
+  });
+
+  it('reads the clips of each way, slowest first; backward, the forward ones played backward after its own', () => {
+    const names = (way: Way) =>
+      wayClips(w, way).map((g) => `${w.model.clips[g.clip]?.name ?? ''}${g.reverse ? ' <' : ''}`);
+    expect(names(Way.Forward)).toEqual(['Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop']);
+    expect(names(Way.Backward)).toEqual([
+      'WalkBack.bvh',
+      'JogBack.bvh',
+      'Jog_Fwd_Loop <',
+      'Sprint_Loop <',
+    ]);
+    expect(names(Way.Right)).toEqual(['WalkRight.bvh', 'JogLeft.bvh (mirrored)']);
+    expect(names(Way.Left)).toEqual(['WalkRight.bvh (mirrored)', 'JogLeft.bvh']);
+    expect(wayClips(w, 4 as Way)).toHaveLength(0);
+    for (const way of [Way.Forward, Way.Right, Way.Backward, Way.Left]) {
+      const clips = wayClips(w, way);
+      for (let k = 1; k < clips.length; ++k) {
+        expect(must(clips[k - 1]).speed).toBeLessThan(must(clips[k]).speed);
+      }
+      for (const g of clips) {
+        expect(g.contact).toBeGreaterThanOrEqual(0);
+        expect(g.contact).toBeLessThan(g.duration);
+        expect(g.down).toBeGreaterThan(0);
+        expect(g.down).toBeLessThan(g.duration);
+      }
+    }
+    // slow, as people walk and jog backward and sideways (m/s)
+    const back = wayClips(w, Way.Backward);
+    expect(must(back[0]).speed).toBeGreaterThan(0.4);
+    expect(must(back[0]).speed).toBeLessThan(0.8);
+    expect(must(back[1]).speed).toBeGreaterThan(0.8);
+    expect(must(back[1]).speed).toBeLessThan(1.3);
+    for (const way of [Way.Right, Way.Left]) {
+      const side = wayClips(w, way);
+      expect(must(side[0]).speed).toBeGreaterThan(0.3);
+      expect(must(side[0]).speed).toBeLessThan(0.7);
+      expect(must(side[1]).speed).toBeGreaterThan(1);
+      expect(must(side[1]).speed).toBeLessThan(1.8);
+    }
+    // a mirrored clip as fast as the one it mirrors, as long
+    const right = wayClips(w, Way.Right);
+    const left = wayClips(w, Way.Left);
+    expect(Math.abs(must(left[0]).speed / must(right[0]).speed - 1)).toBeLessThan(0.02);
+    expect(Math.abs(must(right[1]).speed / must(left[1]).speed - 1)).toBeLessThan(0.02);
+    expect(must(left[0]).duration).toBe(must(right[0]).duration);
+    // the forward ones played backward: as fast, as long
+    expect(must(back[2]).clip).toBe(must(w.gaits[1]).clip);
+    expect(must(back[2]).speed).toBe(must(w.gaits[1]).speed);
+
+    // the strides for the gait table
+    expect(w.strides.directional).toBe(true);
+    expect(w.strides.sideways).toBe(true);
+    for (const way of [Way.Forward, Way.Right, Way.Backward, Way.Left]) {
+      const clips = wayClips(w, way);
+      expect(w.strides.strides[way]).toEqual(
+        clips.map((g) => ({ speed: g.speed, stride: strideOf(g) })),
+      );
+    }
+    // the forward clips only: the classic way
+    for (const way of [Way.Right, Way.Backward, Way.Left])
+      expect(wayClips(forward, way)).toHaveLength(0);
+    expect(wayClips(forward, Way.Forward)).toHaveLength(3);
+    expect(forward.strides.directional).toBe(false);
+  });
+
+  it('plays a clip backward: the left foot down at the phase 0 where it leaves the ground played forward', () => {
+    const clip: GaitClip = {
+      clip: 0,
+      contact: 0.3,
+      down: 0.5,
+      duration: 1.2,
+      speed: 1,
+      reverse: true,
+    };
+    expect(timeAt(clip, 0)).toBeCloseTo(0.8, 6);
+    expect(timeAt(clip, 0.25)).toBeCloseTo(0.5, 6);
+    expect(timeAt(clip, 1)).toBeCloseTo(0.8 - 1.2, 6);
+    // the bundled jog played backward: its left foot down from the phase 0 to its time down
+    const g = must(wayClips(w, Way.Backward)[2]);
+    expect(g.reverse).toBe(true);
+    const leftLower = (phase: number) => {
+      const local = restCopy(w.model.rest);
+      sampleClip(must(w.model.clips[g.clip]), timeAt(g, phase), local);
+      const global = globals(w.model, local, []);
+      const y = (name: string) =>
+        new Vector3().setFromMatrixPosition(must(global[nodeIndex(w.model, name)])).y;
+      return y('foot_l') < y('foot_r');
+    };
+    expect(leftLower((0.5 * g.down) / g.duration)).toBe(true);
+    expect(leftLower((0.5 * g.down) / g.duration + 0.5)).toBe(false);
+  });
+
+  it('keeps a foot on the ground going each way at its clips speeds; diagonally, mixed, it slides a little', () => {
+    const body = 30;
+    /** How far the left foot goes (along the way or across it) between two phases. */
+    const spread = (toward: number, speed: number, height: number, from: number, to: number) => {
+      const r = (body + toward) * DEG;
+      const way = new Vector3(Math.cos(r), 0, Math.sin(r));
+      const stride = w.strides.mixAt(speed, toward * DEG).stride;
+      const scale = height / PERSON_HEIGHT;
+      let lowA = Infinity;
+      let highA = -Infinity;
+      let lowC = Infinity;
+      let highC = -Infinity;
+      for (let k = 0; k <= 10; ++k) {
+        const phase = from + ((to - from) * k) / 10;
+        const gait = phase * scale;
+        const along = gait * stride;
+        const f = figureAt(0, 3 + along * way.x, -2 + along * way.z, body, height, {
+          gait,
+          vx: way.x * speed,
+          vy: way.z * speed,
+        });
+        const foot = leftFoot(w, f);
+        const a = foot.x * way.x + foot.z * way.z; // along the way
+        const c = foot.z * way.x - foot.x * way.z; // across it
+        lowA = Math.min(lowA, a);
+        highA = Math.max(highA, a);
+        lowC = Math.min(lowC, c);
+        highC = Math.max(highC, c);
+      }
+      return Math.max(highA - lowA, highC - lowC);
+    };
+    const toward = [0, 90, 180, -90];
+    for (const way of [Way.Right, Way.Backward, Way.Left]) {
+      for (const g of wayClips(w, way)) {
+        for (const height of [PERSON_HEIGHT, 2.22]) {
+          const d = spread(
+            toward[way] ?? 0,
+            g.speed,
+            height,
+            (0.25 * g.down) / g.duration,
+            (0.75 * g.down) / g.duration,
+          );
+          expect(d, `${w.model.clips[g.clip]?.name} way ${way} height ${height}`).toBeLessThan(
+            (0.03 * height) / PERSON_HEIGHT,
+          );
+        }
+      }
+    }
+    // diagonally: between the two ways, by the speed; the left foot down
+    // where it is low in the mix (two cycles, the middle of the longest time low)
+    for (const t of [45, 135, -45, -135]) {
+      for (const speed of [0.8, 1.5, 3]) {
+        const r = (body + t) * DEG;
+        const stride = w.strides.mixAt(speed, t * DEG).stride;
+        const y: number[] = [];
+        for (let k = 0; k < 200; ++k) {
+          const gait = (2 * k) / 200;
+          const along = gait * stride;
+          const f = figureAt(0, along * Math.cos(r), along * Math.sin(r), body, PERSON_HEIGHT, {
+            gait,
+            vx: Math.cos(r) * speed,
+            vy: Math.sin(r) * speed,
+          });
+          y.push(leftFoot(w, f).y);
+        }
+        const lowest = Math.min(...y);
+        let best = 0;
+        let first = 0;
+        for (let k = 1; k < 200; ++k) {
+          if ((y[k] ?? 0) >= lowest + 0.015 || (y[k - 1] ?? 0) < lowest + 0.015) continue;
+          let n = 0;
+          while (k + n < 200 && (y[k + n] ?? 0) < lowest + 0.015) ++n;
+          if (k + n < 200 && n > best) {
+            best = n;
+            first = k;
+          }
+        }
+        expect(best, `${t} at ${speed}`).toBeGreaterThan(8);
+        const d = spread(
+          t,
+          speed,
+          PERSON_HEIGHT,
+          (2 * (first + 0.25 * best)) / 200,
+          (2 * (first + 0.75 * best)) / 200,
+        );
+        // (most at 135 degrees at 1.5 m/s, 11 cm in rcssmonitor: the backward
+        // jog and the forward jog played backward mixed, of other times down)
+        expect(d, `${t} at ${speed}`).toBeLessThan(0.12);
+      }
+    }
+  });
+
+  it('keeps a foot on the ground through the gait table going backward and to the left, the gait going on', () => {
+    for (const way of [Way.Backward, Way.Left]) {
+      const g = must(wayClips(w, way)[way === Way.Backward ? 1 : 0]);
+      // facing +x; backward -x, to the left (the field's -y)
+      const vx = way === Way.Backward ? -g.speed : 0;
+      const vy = way === Way.Backward ? 0 : -g.speed;
+      const table = new GaitTable(w.strides, 0.1);
+      table.update(goingFrames(80, vx, vy));
+      expect(table.motion(0, 60, false, 0).gait).toBeGreaterThan(
+        table.motion(0, 20, false, 0).gait + 1,
+      );
+      let low = Infinity;
+      let high = -Infinity;
+      let down = 0;
+      for (let k = 200; k < 1200; ++k) {
+        const index = Math.floor(k / 20);
+        const alpha = (k % 20) / 20;
+        const motion = table.motion(0, index, true, alpha);
+        const f = figureAt(
+          0,
+          vx * 0.1 * (index + alpha),
+          vy * 0.1 * (index + alpha),
+          0,
+          PERSON_HEIGHT,
+          motion,
+        );
+        const phase = (motion.gait - Math.floor(motion.gait)) * g.duration;
+        if (!(phase > 0.3 * g.down && phase < 0.7 * g.down)) {
+          if (down > 0) break;
+          continue;
+        }
+        ++down;
+        const foot = leftFoot(w, f);
+        const along = way === Way.Backward ? foot.x : foot.z;
+        low = Math.min(low, along);
+        high = Math.max(high, along);
+      }
+      expect(down).toBeGreaterThan(3);
+      expect(high - low, `way ${way}`).toBeLessThan(0.04);
+    }
+  });
+
+  it('turns the hips toward the way gone as the gait table takes it, the clips of two ways mixed for the rest', () => {
+    const speed = 1.2;
+    const going = (toward: number, gait = 0.3) => {
+      const r = (20 + toward) * DEG;
+      return figureAt(0, 0, 0, 20, 2.22, {
+        gait,
+        vx: speed * Math.cos(r),
+        vy: speed * Math.sin(r),
+      });
+    };
+    const at = (toward: number, node: string) => nodeAt(w, going(toward), 0, node);
+    for (const toward of [60, -60, 120]) {
+      const f = going(toward, 0);
+      const twist = w.strides.twistAt(toward * DEG) / DEG;
+      expect(Math.abs(twist)).toBeGreaterThan(5);
+      expect(Math.abs(twistOf(w, f) - twist)).toBeLessThan(1e-3);
+      const gait = gaitOf(w, f);
+      const ways = w.strides.mixAt(speed, toward * DEG);
+      // (the way gone through the velocity: the same but for the rounding)
+      expect(gait.ways.a).toBe(ways.a);
+      expect(gait.ways.b).toBe(ways.b);
+      expect(gait.ways.t).toBeCloseTo(ways.t, 9);
+      expect(gait.ways.t).toBeGreaterThan(0.1);
+      expect(gait.ways.t).toBeLessThan(0.9);
+      expect(gait.moving).toBe(1);
+      // the hips turned, the chest keeping the body direction
+      // (the clips turn them a little: compared with straight forward)
+      const hips = facing(at(toward, 'thigh_l'), at(toward, 'thigh_r'));
+      const chest = facing(at(toward, 'upperarm_l'), at(toward, 'upperarm_r'));
+      expect(Math.abs(angleBetween(hips, 20 + twist)), `${toward}: ${hips}`).toBeLessThan(12);
+      expect(Math.abs(angleBetween(chest, 20)), `${toward}: ${chest}`).toBeLessThan(12);
+      // the left foot between the two ways' (each alone)
+      const a = ways.a === Way.Forward ? 0 : toward > 0 ? 90 : -90;
+      const b = ways.b === Way.Backward ? 180 : toward > 0 ? 90 : -90;
+      const mixed = at(toward, 'foot_l');
+      expect(mixed.distanceTo(at(a, 'foot_l'))).toBeGreaterThan(0.01);
+      expect(mixed.distanceTo(at(b, 'foot_l'))).toBeGreaterThan(0.01);
+    }
+    // standing mixed in below the slowest way's walk
+    const backWalk = must(wayClips(w, Way.Backward)[0]).speed;
+    expect(
+      Math.abs(
+        gaitOf(w, figureAt(0, 0, 0, 0, 2.22, { vx: -0.5 * MOVING_FULL * backWalk })).moving - 0.5,
+      ),
+    ).toBeLessThan(1e-4);
+    expect(gaitOf(w, figureAt(0, 0, 0, 0, 2.22, { vx: -backWalk })).moving).toBe(1);
+    // forward only, the forward clips' walk (as mixAt())
+    const slow = figureAt(0, 0, 0, 0, 2.22, { vx: 0.3 });
+    expect(gaitOf(forward, slow).moving).toBe(mixAt(forward.gaits, 0.3).moving);
+    expect(gaitOf(forward, slow).ways.b).toBe(Way.Forward);
+  });
+
+  it('turns on the spot: the hips back toward the legs lagging behind, the legs stepping as they turn', () => {
+    const facings = (f: FigureInstance) => ({
+      hips: facing(nodeAt(forward, f, 0, 'thigh_l'), nodeAt(forward, f, 0, 'thigh_r')),
+      chest: facing(nodeAt(forward, f, 0, 'upperarm_l'), nodeAt(forward, f, 0, 'upperarm_r')),
+    });
+    const f0 = facings(figureAt(0, 0, 0, 20, 1.85));
+    // the legs lagging behind a body turned to the right (or the left)
+    for (const lag of [30, -30, 80]) {
+      const f = facings(figureAt(0, 0, 0, 20, 1.85, { lag }));
+      const expected = Math.max(-TURN_TWIST_MAX, Math.min(TURN_TWIST_MAX, lag));
+      expect(Math.abs(angleBetween(f0.hips, f.hips) - expected), `${lag}: hips`).toBeLessThan(1);
+      expect(Math.abs(angleBetween(f.chest, f0.chest)), `${lag}: chest`).toBeLessThan(1);
+    }
+    // running: the gait's (no lag)
+    const run = { vx: 6 * Math.cos(20 * DEG), vy: 6 * Math.sin(20 * DEG) };
+    const lagging = facings(figureAt(0, 0, 0, 20, 1.85, { ...run, lag: 30 }));
+    const plain = facings(figureAt(0, 0, 0, 20, 1.85, run));
+    expect(Math.abs(angleBetween(lagging.hips, plain.hips))).toBeLessThan(1e-3);
+
+    // stepping: by how fast the legs turn, standing
+    expect(turnStepOf(forward, figureAt(0, 0, 0, 0, 1.85))).toBe(0);
+    expect(
+      Math.abs(
+        turnStepOf(forward, figureAt(0, 0, 0, 0, 1.85, { turnRate: -0.5 * TURN_RATE_FULL })) - 0.5,
+      ),
+    ).toBeLessThan(1e-4);
+    expect(turnStepOf(forward, figureAt(0, 0, 0, 0, 1.85, { turnRate: 2 * TURN_RATE_FULL }))).toBe(
+      1,
+    );
+    expect(
+      turnStepOf(forward, figureAt(0, 0, 0, 0, 1.85, { turnRate: 2 * TURN_RATE_FULL, vx: 3 })),
+    ).toBe(0);
+    // without turning, as before: the steps going on do not step
+    const still = figureAt(0, 0, 0, 0, 1.85);
+    const turned = figureAt(0, 0, 0, 0, 1.85, { steps: 0.5 });
+    expect(
+      nodeAt(forward, still, 0, 'foot_l').distanceTo(nodeAt(forward, turned, 0, 'foot_l')),
+    ).toBeLessThan(1e-5);
+
+    // the walk's steps by the steps taken (a cycle two), smaller than
+    // walking: the left foot's range back and forth over a cycle
+    const walk = must(forward.gaits[0]);
+    const stepping = (steps: number) =>
+      figureAt(0, 0, 0, 0, 1.85, { turnRate: 2 * TURN_RATE_FULL, steps });
+    let stepMin = Infinity;
+    let stepMax = -Infinity;
+    let walkMin = Infinity;
+    let walkMax = -Infinity;
+    for (let k = 0; k < 16; ++k) {
+      const x = leftFoot(forward, stepping((2 * k) / 16)).x;
+      stepMin = Math.min(stepMin, x);
+      stepMax = Math.max(stepMax, x);
+      const wx = leftFoot(forward, figureAt(0, 0, 0, 0, 1.85, { vx: walk.speed, gait: k / 16 })).x;
+      walkMin = Math.min(walkMin, wx);
+      walkMax = Math.max(walkMax, wx);
+    }
+    const ratio = (stepMax - stepMin) / (walkMax - walkMin);
+    expect(ratio, `${ratio} of ${walkMax - walkMin} m`).toBeGreaterThan(0.3);
+    expect(ratio, `${ratio} of ${walkMax - walkMin} m`).toBeLessThan(0.7);
+    // a step on, the other foot; two steps on (a cycle), the same
+    const at0 = leftFoot(forward, stepping(0));
+    expect(leftFoot(forward, stepping(1)).distanceTo(at0)).toBeGreaterThan(0.05);
+    expect(leftFoot(forward, stepping(2)).distanceTo(at0)).toBeLessThan(1e-3);
+    expect(
+      leftFoot(forward, stepping(2.11)).distanceTo(leftFoot(forward, stepping(0.11))),
+    ).toBeLessThan(1e-3);
   });
 });

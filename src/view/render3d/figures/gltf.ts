@@ -4,8 +4,10 @@
 // the motion makes from the log (docs/plan/2026-12-05-00_figure-motion.md
 // 4.1): the clips' keys read as rcssmonitor reads them, through the
 // humanoid layer, without three.js's AnimationMixer, and the actions
-// (pose.ts) over them. So a frame shows the same however it is reached,
-// and stepping back walks back.
+// (figure-actions.ts) over them. So a frame shows the same however it is
+// reached, and stepping back walks back. The clips of walking and jogging
+// backward and sideways are BVH files (100STYLE), read and put on the
+// Mannequin's skeleton when the figures load (4.3).
 // The jersey material is copied for each player, in its color. A figure is
 // as tall as figureHeight() says (FigureInput.height).
 import {
@@ -40,7 +42,11 @@ import { gaitTableOf, STILL } from './gait-table';
 import { boneBox } from './head-center';
 import { HumanBone, HumanoidRig, quaterniusBoneNames } from './humanoid';
 import { modelOf, type NodeTransform } from './skeleton';
+import jogBackBvh from './models/JogBack.bvh?raw';
+import jogLeftBvh from './models/JogLeft.bvh?raw';
 import mannequinUrl from './models/Mannequin.glb?url';
+import walkBackBvh from './models/WalkBack.bvh?raw';
+import walkRightBvh from './models/WalkRight.bvh?raw';
 
 /** What a model offers, by name. */
 export interface ModelRig {
@@ -50,10 +56,21 @@ export interface ModelRig {
   readonly jersey: readonly string[];
 }
 
-/** Quaternius' Mannequin (Universal Animation Library), an Unreal-like rig. */
+/**
+ * Quaternius' Mannequin (Universal Animation Library), an Unreal-like rig,
+ * with the clips of walking and jogging backward and sideways of the
+ * 100STYLE dataset (the other sides mirrored), as rcssmonitor's
+ * figure.json bundles them.
+ */
 export const MANNEQUIN: ModelRig = {
   url: mannequinUrl,
-  clips: MANNEQUIN_CLIPS,
+  clips: {
+    ...MANNEQUIN_CLIPS,
+    walkBack: { name: 'WalkBack.bvh', text: walkBackBvh },
+    jogBack: { name: 'JogBack.bvh', text: jogBackBvh },
+    walkRight: { name: 'WalkRight.bvh', text: walkRightBvh },
+    jogLeft: { name: 'JogLeft.bvh', text: jogLeftBvh },
+  },
   jersey: ['M_Main'],
 };
 

@@ -12,13 +12,24 @@ export interface FigureCredit {
   readonly url: string;
 }
 
-/** The Mannequin and its motion (rcssmonitor's resources/figures/mannequin/figure.json). */
+/**
+ * The Mannequin and its motion (rcssmonitor's
+ * resources/figures/mannequin/figure.json, as far as the clips bundled so
+ * far: walking and jogging backward and sideways from Phase 3).
+ */
 export const MANNEQUIN_CREDITS: readonly FigureCredit[] = [
   {
     title: 'Universal Animation Library [Standard]',
     author: 'Quaternius',
     license: 'CC0 1.0',
     url: 'https://quaternius.com/packs/universalanimationlibrary.html',
+  },
+  {
+    title:
+      'The 100STYLE Dataset (Neutral: a cycle each of walking and jogging backward and sideways, cut, looped and thinned to 30 fps)',
+    author: 'Ian Mason',
+    license: 'CC BY 4.0',
+    url: 'https://www.ianxmason.com/100style/',
   },
 ];
 

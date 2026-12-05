@@ -1,5 +1,5 @@
 // The motion of the human figures (docs/plan/2026-12-05-00_figure-motion.md
-// 4.1): rcssmonitor's Figures3D (src/view3d/figures_3d), what poses a
+// 4.1-4.3): rcssmonitor's Figures3D (src/view3d/figures_3d), what poses a
 // figure. No WebGL: gltf.ts draws the poses, and the unit tests check them.
 //
 // A pose is decided from the log every time it is drawn, from the frame
@@ -12,11 +12,16 @@
 // mixed by the speed between their own speeds (analyzeGait() finds them
 // from the clips); the phase is the gait walked (GaitTable) for the
 // figure's height, so that a foot on the ground does not slide. Standing
-// (the idle clip) is mixed in below a walk. Going sideways, the hips turn
-// toward the way the figure goes, and the chest keeps the body direction;
-// going backward, the clips play backward. The figure leans toward its
-// acceleration, about its feet: forward when speeding up, back when slowing
-// down, in when turning.
+// (the idle clip) is mixed in below a walk. With clips of walking and
+// jogging backward and sideways (BVH files, put on the model's skeleton
+// when it loads), the clips of the two ways around the way the figure goes
+// are mixed (GaitWays), the hips turned toward it near forward and
+// backward. With the forward clips only (the classic way), going sideways
+// the hips turn toward the way the figure goes, the chest keeping the body
+// direction, and going backward the clips play backward. The figure leans
+// toward its acceleration, about its feet: forward when speeding up, back
+// when slowing down, in when turning. Standing, it turns on the spot: its
+// legs lag behind the body direction and step as they turn.
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { DEG2RAD } from '../../../core/geometry';
 // A person's height (m): the strides of the clips are for it.
@@ -36,9 +41,21 @@ import {
   TACKLE_LEAD,
   TACKLE_TAIL,
 } from './figure-actions';
-import type { FigureMotion, GaitStride } from './gait-table';
-import { HumanBone, HumanoidPose, type HumanoidRig } from './humanoid';
+import { readBvh } from './bvh';
+import { type FigureMotion, GaitWays, Way, type WaysMix } from './gait-table';
 import {
+  ClipPlace,
+  clipDrift,
+  HumanBone,
+  HumanoidPose,
+  HumanoidRig,
+  mirrorClip,
+  retargetClip,
+  settleCapture,
+  xsensBoneNames,
+} from './humanoid';
+import {
+  type Clip,
   clipIndex,
   globals,
   modelHeight,
@@ -96,6 +113,8 @@ export interface GaitClip {
   readonly duration: number;
   /** m/s, for a figure of a person's height. */
   readonly speed: number;
+  /** Played backward (a forward clip, for going backward). */
+  readonly reverse?: boolean;
 }
 
 /** m per cycle. */
@@ -103,9 +122,13 @@ export function strideOf(g: GaitClip): number {
   return g.speed * g.duration;
 }
 
-/** The clip's time at a phase of the gait (0 to 1, the left foot coming down at 0). */
+/**
+ * The clip's time at a phase of the gait (0 to 1, the left foot coming
+ * down at 0); played backward, the left foot comes down where it leaves the
+ * ground played forward.
+ */
 export function timeAt(g: GaitClip, phase: number): number {
-  return g.contact + phase * g.duration;
+  return g.reverse ? g.contact + g.down - phase * g.duration : g.contact + phase * g.duration;
 }
 
 /** The longest run of true, going round from the end to the start: its first sample and length (0: none; the size: all). */
@@ -254,10 +277,16 @@ export interface GaitMix {
   readonly t: number;
 }
 
-/** How clips of walking and running (slowest first) are mixed at a speed (m/s): rcssmonitor's mixOf(), and the standing mixed in below a walk. */
+/** How clips of walking and running (slowest first) are mixed at a speed (m/s): rcssmonitor's mixAt(), mixOf() and the standing mixed in below a walk. */
 export function mixAt(gaits: readonly GaitClip[], speed: number): GaitMix {
   const first = gaits[0];
   if (!first) return { moving: 0, from: 0, to: 0, t: 0 };
+  return { ...mixOf(gaits, speed), moving: clamp01(speed / (MOVING_FULL * first.speed)) };
+}
+
+/** Between which clips of walking and running (slowest first) a speed (m/s) is (rcssmonitor's mixOf()). */
+function mixOf(gaits: readonly GaitClip[], speed: number): GaitMix {
+  if (gaits.length === 0) return { moving: 0, from: 0, to: 0, t: 0 };
   const last = gaits.length - 1;
   let from = last; // faster than all: the fastest
   let to = last;
@@ -275,7 +304,7 @@ export function mixAt(gaits: readonly GaitClip[], speed: number): GaitMix {
       break;
     }
   }
-  return { moving: clamp01(speed / (MOVING_FULL * first.speed)), from, to, t };
+  return { moving: 0, from, to, t };
 }
 
 /** The motion of the figures: a model with its clips of standing, walking and running. */
@@ -284,21 +313,37 @@ export interface FigureMotionModel {
   readonly rig: HumanoidRig;
   /** The clip of standing. */
   readonly idle: number;
-  /** Walking and running, slowest first. */
+  /** Walking and running forward, slowest first (ways[Way.Forward]). */
   readonly gaits: readonly GaitClip[];
-  /** The clips' strides at their speeds, for the gait table. */
-  readonly strides: readonly GaitStride[];
+  /** Walking and running by the way (Way), slowest first. */
+  readonly ways: readonly (readonly GaitClip[])[];
+  /** The clips' strides at their speeds by the way, for the gait table. */
+  readonly strides: GaitWays;
   /** Each leg and arm (left, right) from its rest to hanging down, in the model. */
   readonly legDown: readonly [Quaternion, Quaternion];
   readonly armDown: readonly [Quaternion, Quaternion];
 }
 
-/** The names of the clips of a motion. */
+/** A clip of another file: a BVH file's text, read and put on the motion's skeleton. */
+export interface ClipFile {
+  /** The file's name (the clip's: rcssmonitor's figure.json writes it so). */
+  readonly name: string;
+  readonly text: string;
+}
+
+/** The clips of a motion: of its model by their names, or of other files. */
 export interface MotionClips {
   readonly idle: string;
   readonly walk: string;
   readonly jog: string;
   readonly sprint: string;
+  /** Walking and jogging backward and sideways, if told (a side not told: the other side's mirrored). */
+  readonly walkBack?: ClipFile;
+  readonly jogBack?: ClipFile;
+  readonly walkLeft?: ClipFile;
+  readonly walkRight?: ClipFile;
+  readonly jogLeft?: ClipFile;
+  readonly jogRight?: ClipFile;
 }
 
 /** The clips of the Mannequin (the Universal Animation Library [Standard]). */
@@ -309,29 +354,104 @@ export const MANNEQUIN_CLIPS: MotionClips = {
   sprint: 'Sprint_Loop',
 };
 
+/** A clip taken as a root motion (not in place) if its hips go this far across it (hip heights). */
+const ROOT_MOTION = 0.05;
+
+/** The way each way goes in the model: forward +z, to the right -x, backward -z, to the left +x. */
+const TRAVEL = [
+  new Vector3(0, 0, 1),
+  new Vector3(-1, 0, 0),
+  new Vector3(0, 0, -1),
+  new Vector3(1, 0, 0),
+];
+
 /**
- * The motion of a model: its clips of standing, walking and running.
- * @throws if a clip is missing or is not of walking or running
+ * The motion of a model: its clips of standing, walking and running, and
+ * of walking and jogging backward and sideways if told, of other files put
+ * on its skeleton (rcssmonitor's Figures3D::motionOf()).
+ * @throws if a clip is missing or is not of walking or running its way
  */
 export function motionOf(
   model: SkeletonModel,
   rig: HumanoidRig,
   clips: MotionClips,
 ): FigureMotionModel {
+  const added: Clip[] = [];
+  const own = model.clips.map((c) => c);
+  const at = () => ({ ...model, clips: [...own, ...added] });
   const index = (name: string) => {
     const i = clipIndex(model, name);
     if (i < 0) throw new Error(`no clip ${name}`);
+    // a root motion taken off (the clip in place)
+    const c = own[i] as Clip;
+    if (clipDrift(model, rig, c) > ROOT_MOTION)
+      own[i] = retargetClip(model, rig, c, model, rig, ClipPlace.InPlace);
     return i;
   };
+  // a clip of another file (a BVH file): its skeleton by its bones (XSens
+  // MVN's), settled from the room it was taken in, and put on the
+  // model's, in place
+  const fileClip = (file: ClipFile) => {
+    let source = readBvh(file.text, file.name);
+    let sourceRig = new HumanoidRig(source, xsensBoneNames());
+    if (source.capture) {
+      source = settleCapture(source, sourceRig);
+      sourceRig = new HumanoidRig(source, xsensBoneNames());
+    }
+    const first = source.clips[0];
+    if (!first) throw new Error(`${file.name}: no clips`);
+    added.push({
+      ...retargetClip(source, sourceRig, first, model, rig, ClipPlace.InPlace),
+      name: file.name,
+    });
+    return own.length + added.length - 1;
+  };
+  const ways: GaitClip[][] = [[], [], [], []];
+  const addGait = (clip: number, way: Way, text: string) => {
+    const g = analyzeGait(at(), rig, clip, TRAVEL[way]);
+    if (!g)
+      throw new Error(
+        `${text} is not of walking or running${['', ' to the right', ' backward', ' to the left'][way]}`,
+      );
+    ways[way]?.push(g);
+  };
   const idle = index(clips.idle);
-  const gaits = [clips.walk, clips.jog, clips.sprint].map((name) => {
-    const g = analyzeGait(model, rig, index(name));
-    if (!g) throw new Error(`${name} is not of walking or running`);
-    return g;
-  });
-  gaits.sort((a, b) => a.speed - b.speed);
+  for (const name of [clips.walk, clips.jog, clips.sprint]) addGait(index(name), Way.Forward, name);
+  // the clips of the other ways, if told: backward; sideways, a side not
+  // told the other side's mirrored
+  for (const file of [clips.walkBack, clips.jogBack]) {
+    if (file) addGait(fileClip(file), Way.Backward, file.name);
+  }
+  const mirrored = (clip: number) => {
+    const c = at().clips[clip] as Clip;
+    added.push({ ...mirrorClip(at(), rig, c), name: `${c.name} (mirrored)` });
+    return own.length + added.length - 1;
+  };
+  for (const [left, right] of [
+    [clips.walkLeft, clips.walkRight],
+    [clips.jogLeft, clips.jogRight],
+  ] as const) {
+    if (!left && !right) continue;
+    let l = left ? fileClip(left) : -1;
+    let r = right ? fileClip(right) : -1;
+    if (l < 0) l = mirrored(r);
+    if (r < 0) r = mirrored(l);
+    addGait(l, Way.Left, left?.name ?? `${right?.name ?? ''} mirrored`);
+    addGait(r, Way.Right, right?.name ?? `${left?.name ?? ''} mirrored`);
+  }
+  for (const w of ways) w.sort((a, b) => a.speed - b.speed);
+  // backward, with clips of other ways: then the forward ones played
+  // backward, faster than the backward ones
+  const back = ways[Way.Backward] as GaitClip[];
+  if (back.length > 0 || (ways[Way.Left]?.length ?? 0) > 0) {
+    const fastest = back.length === 0 ? -1 : (back[back.length - 1] as GaitClip).speed;
+    for (const g of ways[Way.Forward] ?? []) {
+      if (g.speed > fastest) back.push({ ...g, reverse: true });
+    }
+  }
+  const motion = at();
   // each limb from its rest (a T pose) to hanging down
-  const global = globals(model, model.rest, []);
+  const global = globals(motion, motion.rest, []);
   const down = (upper: HumanBone, lower: HumanBone): Quaternion => {
     const u = global[rig.node(upper)];
     const l = global[rig.node(lower)];
@@ -340,11 +460,12 @@ export function motionOf(
     return new Quaternion().setFromUnitVectors(rest.normalize(), new Vector3(0, -1, 0));
   };
   return {
-    model,
+    model: motion,
     rig,
     idle,
-    gaits,
-    strides: gaits.map((g) => ({ speed: g.speed, stride: strideOf(g) })),
+    gaits: ways[Way.Forward] ?? [],
+    ways,
+    strides: new GaitWays(ways.map((w) => w.map((g) => ({ speed: g.speed, stride: strideOf(g) })))),
     legDown: [
       down(HumanBone.LeftUpperLeg, HumanBone.LeftLowerLeg),
       down(HumanBone.RightUpperLeg, HumanBone.RightLowerLeg),
@@ -372,18 +493,76 @@ export interface FigureInstance {
   readonly actions?: FigureActions;
 }
 
+/** How the clips are mixed for a figure, by its velocity and its body direction. */
+export interface Gait {
+  /** Walking or running (1) over standing (0). */
+  readonly moving: number;
+  /** The ways a and b, b by t. */
+  readonly ways: WaysMix;
+  /** The clips of way a and of way b. */
+  readonly a: GaitMix;
+  readonly b: GaitMix;
+}
+
+/** The way a figure goes from its body direction (radian, to the right positive; 0 standing). */
+function towardOf(figure: FigureInstance): number {
+  const v = figure.motion;
+  return Math.hypot(v.vx, v.vy) < 1e-3 ? 0 : Math.atan2(v.vy, v.vx) - figure.body * DEG2RAD;
+}
+
+/** The clips of walking and running of a way, slowest first. */
+export function wayClips(m: FigureMotionModel, way: Way): readonly GaitClip[] {
+  return m.ways[way] ?? [];
+}
+
+/** How the clips are mixed for a figure (rcssmonitor's Figures3D::gaitOf()). */
+export function gaitOf(m: FigureMotionModel, figure: FigureInstance): Gait {
+  const speed = Math.hypot(figure.motion.vx, figure.motion.vy);
+  const ways = m.strides.mixAt(speed, towardOf(figure));
+  const a = wayClips(m, ways.a);
+  const b = wayClips(m, ways.b);
+  const af = a[0];
+  const bf = b[0];
+  if (!af || !bf) return { moving: 0, ways, a: mixOf(a, speed), b: mixOf(b, speed) };
+  // standing mixed in below the slowest of the ways mixed
+  const slowest = af.speed + (bf.speed - af.speed) * ways.t;
+  return {
+    moving: clamp01(speed / (MOVING_FULL * slowest)),
+    ways,
+    a: mixOf(a, speed),
+    b: mixOf(b, speed),
+  };
+}
+
 /**
  * How far the hips turn toward the way the figure goes (degree, as the
- * field's angles): most going diagonally, none going straight forward,
- * backward or sideways (where the gait turns between forward and
- * backward), less when slower than a walk.
+ * field's angles). With sideways clips, up to TWIST_FULL from forward or
+ * backward, the clips mixed for the rest; without them, most going
+ * diagonally, none going straight forward, backward or sideways (where the
+ * gait turns between forward and backward). Less when slower than a walk.
  */
 export function twistOf(m: FigureMotionModel, figure: FigureInstance): number {
   const v = figure.motion;
-  const speed = Math.hypot(v.vx, v.vy);
-  if (speed < 1e-3) return 0;
-  const toward = Math.atan2(v.vy, v.vx) - figure.body * DEG2RAD;
-  return TWIST_MAX * Math.sin(2 * toward) * mixAt(m.gaits, speed).moving;
+  if (Math.hypot(v.vx, v.vy) < 1e-3) return 0;
+  const toward = towardOf(figure);
+  const moving = gaitOf(m, figure).moving;
+  if (m.strides.sideways) {
+    return (m.strides.twistAt(toward) / DEG2RAD) * moving;
+  }
+  return TWIST_MAX * Math.sin(2 * toward) * moving;
+}
+
+/** Turning on the spot, the hips turn back toward the legs by at most this (degree). */
+export const TURN_TWIST_MAX = 45;
+/** The legs turning this fast (degree/s) step all the way, slower less. */
+export const TURN_RATE_FULL = 180;
+/** Stepping by the walk's clip (without a clip of turning), this much of it. */
+export const TURN_STEP = 0.5;
+
+/** How much a figure standing steps as its legs turn (0 to 1): by how fast they turn, while it stands. */
+export function turnStepOf(m: FigureMotionModel, figure: FigureInstance): number {
+  const still = 1 - gaitOf(m, figure).moving;
+  return still * clamp01(Math.abs(figure.motion.turnRate ?? 0) / TURN_RATE_FULL);
 }
 
 const UP = new Vector3(0, 1, 0);
@@ -413,39 +592,55 @@ export interface GaitPose {
 
 /**
  * The pose of a figure by its clips (rcssmonitor's Figures3D::localPose()
- * up to the turns of the hips): standing, walking and running.
+ * up to the neck and the actions): standing, walking and running the way
+ * it goes, and turning on the spot.
  * @param time the game's time (s), with the fraction to the next frame
  */
 export function gaitPose(m: FigureMotionModel, figure: FigureInstance, time: number): GaitPose {
   const motion = figure.motion;
-  const speed = Math.hypot(motion.vx, motion.vy);
-  const mix = mixAt(m.gaits, speed);
+  const gait = gaitOf(m, figure);
 
   // standing: the idle clip at the game's time, each player at its own point of it
   let pose = new HumanoidPose();
   let nodes = restCopy(m.model.rest);
-  if (mix.moving < 1) {
+  if (gait.moving < 1) {
     pose = sample(m, m.idle, time + figure.index * IDLE_OFFSET, nodes);
   }
 
   // walking and running: the gait clips at the phase of the gait walked
   // for the figure's height (a taller one takes longer strides), the left
   // foot coming down at its start
-  if (mix.moving > 0) {
+  if (gait.moving > 0) {
     const cycles = (motion.gait * PERSON_HEIGHT) / Math.max(0.1, figure.height);
     const phase = cycles - Math.floor(cycles);
-    const a = m.gaits[mix.from] as GaitClip;
-    const b = m.gaits[mix.to] as GaitClip;
-    // the bones without a role (the fingers) of the clip that counts most
-    const aNodes = restCopy(m.model.rest);
-    let moving = sample(m, a.clip, timeAt(a, phase), aNodes);
-    if (mix.moving >= 0.5) nodes = aNodes;
-    if (mix.to !== mix.from && mix.t > 0) {
-      const bNodes = restCopy(m.model.rest);
-      moving = HumanoidPose.mix(moving, sample(m, b.clip, timeAt(b, phase), bNodes), mix.t);
-      if (mix.t > 1 - mix.t && mix.moving >= 0.5) nodes = bNodes;
+    // each way's clips mixed by the speed, then the two ways; the bones
+    // without a role (the fingers) of the clip that counts most
+    let most = -1;
+    const wayPose = (way: Way, mix: GaitMix, weight: number) => {
+      const clips = wayClips(m, way);
+      const a = clips[mix.from] as GaitClip;
+      const b = clips[mix.to] as GaitClip;
+      const aNodes = restCopy(m.model.rest);
+      let p = sample(m, a.clip, timeAt(a, phase), aNodes);
+      if (weight * (1 - mix.t) > most) {
+        most = weight * (1 - mix.t);
+        if (gait.moving >= 0.5) nodes = aNodes;
+      }
+      if (mix.to !== mix.from && mix.t > 0) {
+        const bNodes = restCopy(m.model.rest);
+        p = HumanoidPose.mix(p, sample(m, b.clip, timeAt(b, phase), bNodes), mix.t);
+        if (weight * mix.t > most) {
+          most = weight * mix.t;
+          if (gait.moving >= 0.5) nodes = bNodes;
+        }
+      }
+      return p;
+    };
+    let moving = wayPose(gait.ways.a, gait.a, 1 - gait.ways.t);
+    if (gait.ways.b !== gait.ways.a && gait.ways.t > 0) {
+      moving = HumanoidPose.mix(moving, wayPose(gait.ways.b, gait.b, gait.ways.t), gait.ways.t);
     }
-    pose = mix.moving < 1 ? HumanoidPose.mix(pose, moving, mix.moving) : moving;
+    pose = gait.moving < 1 ? HumanoidPose.mix(pose, moving, gait.moving) : moving;
 
     // the hips toward the way the figure goes, the chest keeping the body
     // direction. A field angle is the model's turned the other way about
@@ -456,6 +651,30 @@ export function gaitPose(m: FigureMotionModel, figure: FigureInstance, time: num
       m.rig.turnInModel(pose, HumanBone.Spine, aboutY(0.5 * twist));
       m.rig.turnInModel(pose, HumanBone.Chest, aboutY(0.5 * twist));
     }
+  }
+
+  // turning on the spot: the legs step as they turn (the steps of the gait
+  // table), by the walk's steps, smaller (no clip of turning bundled); and
+  // they lag behind the body direction, the hips turned back toward them,
+  // the chest keeping it
+  const still = 1 - gait.moving;
+  const step = turnStepOf(m, figure);
+  const walk = wayClips(m, Way.Forward)[0];
+  if (step > 0 && walk) {
+    const cycles = 0.5 * (motion.steps ?? 0); // (a cycle of the walk: two steps)
+    const stepping = sample(
+      m,
+      walk.clip,
+      timeAt(walk, cycles - Math.floor(cycles)),
+      restCopy(m.model.rest),
+    );
+    pose = HumanoidPose.mix(pose, stepping, step * TURN_STEP);
+  }
+  const lag = Math.min(TURN_TWIST_MAX, Math.max(-TURN_TWIST_MAX, motion.lag ?? 0)) * still;
+  if (lag !== 0) {
+    m.rig.turnInModel(pose, HumanBone.Hips, aboutY(lag));
+    m.rig.turnInModel(pose, HumanBone.Spine, aboutY(-0.5 * lag));
+    m.rig.turnInModel(pose, HumanBone.Chest, aboutY(-0.5 * lag));
   }
   return { pose, nodes };
 }

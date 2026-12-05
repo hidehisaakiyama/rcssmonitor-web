@@ -16,7 +16,7 @@
 |---|---|---|---|
 | 1 | 土台と歩きと走り (§4.1。D6、D8、D9、S1〜S5、S8、S10〜S12) | 4.1.2 (2026-12-05) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/56 |
 | 2 | 動作とライブの 2 サイクル遅れ (§4.2。D2、D5、S13、S14) | 4.2.2 (2026-12-05) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/57 |
-| 3 | 後ろと横の歩きと走り、その場の向き変え (§4.3。D4、D8、S6) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/58 |
+| 3 | 後ろと横の歩きと走り、その場の向き変え (§4.3。D4、D8、S6、S15) | 4.3.2 (2026-12-05) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/58 |
 | 4 | 動作のクリップ (§4.4。D8、S6) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/59 |
 | 5 | 人の体と個性 (§4.5。D3、D8、S6、S7、S9) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/60 |
 
@@ -185,6 +185,7 @@ Web 版のマネキンと同じ手順 (glTF-Transform 4.5 の `resample` と `me
 | S12 | 人型と円柱の大きさの計算 (`playerHeights()`、`shownHeightRatio()`) と定数 (`PERSON_HEIGHT`、`FIGURE_PICK_SCALE`、`FIGURE_SCALE_3D` など) は、three.js に依存しない `scene-math.ts` に置く。`figure_scale_3d` は、範囲の外の値を読まない (保存した値と URL。rcssmonitor の `Options` と同じ)。設定ダイアログの欄では、範囲に収める (2026-12-05、Phase 1) | 設定 (`settings.ts`) が three.js を読み込まないようにするため (総合の計画 S15 と同じ)。範囲の扱いは rcssmonitor に合わせる |
 | S13 | キックで送ったボールの速さと向きは、フレームのボールの速度 (`vx`、`vy`) で読む。rcssmonitor は、速度のないログでは位置の差で読むが、その道筋は移さない (2026-12-05、Phase 2) | Web 版が読むログ (テキストの v4〜v6、JSON) とライブのプロトコルは、どれもボールの速度を持つ。rcssmonitor でも、これらのログでは速度の道筋を通る |
 | S14 | 点検用の状態 (`inspect()`) の動作の数は、rcssmonitor の `View3DState` と同じく、その動作の姿勢が効いている (重みが 0 より大きい) 人型を数える。前の版の `pose.ts` と `figures.ts` の `actionRun()`、`curve()` は、`figure-actions.ts` と `figure-motion.ts` に替わったので消す (2026-12-05、Phase 2) | E2E テストが、rcssmonitor と同じ時刻で動作を確かめられる。使わなくなったものを残さない |
+| S15 | BVH のテストは、rcssmonitor の `test_bvh_model` のうち、移した道筋のものだけを移す。`mannequin` (マネキンの歩きを mixamo などの名前、cm、回転の順、上の軸を変えて BVH に書いたもの) と `blender` (Blender が書き出した BVH) は移さない。`settled` (撮った部屋からの落ち着け) は、BVH を書く道具 (`test_bvh.h`) を移さず、同梱の 4 本で確かめる。Phase 4 の `inPlace` のうち、クリップをその場に留める部分は、Phase 3 で使うので先に移す (2026-12-05、Phase 3) | 移さないテストは、xsens と quaternius のほかの骨格の既成と、上の軸や向きの補正 (S1。W9) を確かめるもの。同梱の 4 本は y が上で、補正は何もしない (照らし合わせで、rcssmonitor と同じ姿勢になることを確かめた) |
 
 ### 3.3 Phase の初めに決めること
 
@@ -352,6 +353,35 @@ rcssmonitor の 9-4a (同梱の BVH に要る分だけ)、9-4b、9-5b に当た�
 - **出典** (D8): 100STYLE (Ian Mason、CC BY 4.0。Neutral から 1 周期ずつ切り出し、つなぎ、約 30 fps に間引いたこと、反対側は鏡に映すこと)。rcssmonitor の `figure.json` と同じ文。`models/README.md` には、rcssmonitor の `cut_100style.py` と元のデータ (https://zenodo.org/records/8127870) を書く。
 - **文書:** `docs/parity.md`、README、`models/README.md`。
 
+#### 4.3.2 実装 (2026-12-05)
+
+- **Phase の初めに決めること (3.3):** なかった。
+- **計画から決めたこと:** BVH のテストのうち、移さないものと、同梱の 4 本で確かめるもの。Phase 4 の `inPlace` の一部を先に移す (S15)。
+- **入れたもの** (`src/view/render3d/figures/`):
+  - `bvh.ts` (新規): rcssmonitor の `BvhModel`。`readBvh()` が BVH を骨格と 1 つのクリップに読む (クリップの名前はファイルの名前から拡張子を除いたもの)。読めない理由は rcssmonitor と同じ文で投げる。`isBvh()`。
+  - `skeleton.ts`: モデルに、撮った動きであること (`capture`) を足した。
+  - `humanoid.ts`: 骨格の既成 `xsensBoneNames()`、鏡に映した姿勢 (`HumanoidPose.mirrored()`)、骨の名前の接頭辞を除くこと (`boneKey()`)、クリップの腰の移動 (`clipDrift()`)、クリップの焼き直し (`retargetClip()`。腰の移動をその場に留める `ClipPlace.InPlace` と、留めない `AsItIs`。始めに留める `Pinned` も入れたが、使うのは Phase 4)、鏡に映したクリップ (`mirrorClip()`)、撮った部屋からの落ち着け (`settleCapture()`)。どれも rcssmonitor と同じ作り。
+  - `gait-table.ts`: 向き (`Way`) と、向きごとの歩幅 (`GaitWays`。`mixAt()`、`twistAt()`、`clipWay()`、`BACK_BAND`、`TWIST_FULL`)。歩いた周期の表は、向きごとの歩幅を受け取り、混ぜた向きの歩幅で周期を進める (前向きだけなら前のとおり)。脚の向き (体の向きの直前 `TURN_LAG` = 3 サイクルの平均)、遅れ、回る速さ (前後 `TURN_SPAN` = 0.25 サイクル)、足踏みの歩数 (`TURN_STEP_ANGLE` = 90° で 1 歩、1 サイクルに `TURN_STEPS_MAX` = 0.75 歩まで) を足した。2 m を超える移動と試合にいない選手のあとは、脚を体の向きから始め直す。`gaitTableOf()` は、向きごとの歩幅が変わると表を作り直す。
+  - `figure-motion.ts`: 後ろと横のクリップを、BVH のファイル (`ClipFile`) で受け取る。`motionOf()` は、BVH を読み、xsens の骨格として落ち着け、マネキンの骨格へ 30 fps でその場に留めて焼き直す。片側しかない横のクリップは、反対側を鏡に映す。マネキン自身のクリップは、腰が腰の高さの 5% を超えて動けばその場に留める。向きごとに速さの順に並べ、後ろには、後ろのクリップより速い前向きのクリップを逆に流したもの (`GaitClip.reverse`) を足す。逆に流したクリップは、左足が地面を離れる時刻を周期の 0 にする (`timeAt()`)。`gaitOf()` (2 つの向きのクリップとその混ぜ方、止まっている分)、`wayClips()`、`twistOf()` (横のクリップがあれば `GaitWays.twistAt()`)、その場の向き変え (`turnStepOf()`、`TURN_TWIST_MAX` = 45°、`TURN_RATE_FULL` = 180°/s、`TURN_STEP` = 0.5) を足した。`gaitPose()` は、2 つの向きのクリップをそれぞれ速さで混ぜてから、向きの重みで混ぜ、腰をひねり、足踏みを混ぜ、腰を脚の向きへ戻す。
+  - `gltf.ts`: 同梱の BVH 4 本を、Vite の `?raw` で文字列として読み込み、マネキンのクリップに渡す (S6)。
+  - `credits.ts`: 100STYLE の出典を足した。Model の下の行は「Credits: Quaternius (CC0 1.0); Ian Mason (CC BY 4.0)」、About は 2 つの出典とリンク。Model の Figure のツールチップに、どの向きにも歩き、その場で足踏みすることを書いた。
+  - `models/`: `WalkBack.bvh`、`JogBack.bvh`、`WalkRight.bvh`、`JogLeft.bvh` (rcssmonitor のファイルとバイトまで同じ)。`README.md` に出典と、rcssmonitor の `cut_100style.py` と元のデータを書いた。
+- **rcssmonitor との照らし合わせ** (D9。道具に、後ろと横のクリップを持つマネキンで比べる `wclips`、`wposes`、`wmix`、`wlocal`、`wtable` を足した):
+  - 向きごとのクリップの解析 (名前、逆に流すか、左足の接地、地面にある時間、長さ、速さ) と歩幅: 名前と順は同じ。値の差は最大 2.5×10⁻⁵ (左ジョグの速さ。単精度の差)。
+  - BVH を焼き直したクリップと鏡に映したクリップの姿勢 (0.02 秒ごと、314 通り): 役割の回転の差は最大 2.1×10⁻⁶ rad、腰の差は 3.7×10⁻⁷ (腰の高さの単位)。
+  - 向きの混ぜ方 (速さ 8 通り × 進む向き 73 通り): 選ぶ 2 つの向きはどれも同じ。重みの差は最大 7.2×10⁻⁶、歩幅の差は 3.1×10⁻⁵、腰のひねりとクリップの向きの差は 3.7×10⁻⁷ rad。
+  - 姿勢の組み立て (動く 1,200 通り: 速さ 10 × 進む向き 15 × 周期 4 × 身長 2。向き変え 240 通り: 速さ 4 × 歩数 5 × 遅れ 3 × 回る速さ 4): 回転の差は最大 4.4×10⁻⁵ rad、位置の差は 3.2×10⁻⁶ m、配置の行列の差は 4.8×10⁻⁷。
+  - 全長の試合ログ 2 本の歩いた周期の表 (全フレーム、全選手、割合 0 と 0.5): 周期の差は最大 0.0076 と 0.0093 周期 (試合の終わりで 452 と 600 周期)。速度、加速度は Phase 1 と同じ。足踏みの歩数の差は 3.3×10⁻⁶ 歩、遅れの差は 1.5×10⁻⁵°、回る速さの差は 2.1×10⁻⁴ °/s。周期の差が Phase 1 (0.002 周期未満) より大きいのは、ちょうど 0.0001 m の移動を歩いたと数えるかどうかが単精度と倍精度で分かれる所 (S4) で、横の歩幅 (0.48 m) が前の歩幅 (1.28 m) より小さく、1 回の差が大きくなるため。rcssmonitor の歩幅をそのまま使っても 0.0074 と 0.0088 周期で、クリップの解析の差ではない。位相で 3° ほどで、目には見えない。
+  - Phase 1 と 2 の照らし合わせ (前向きのクリップだけ) も、同じ値のまま通った。
+- **テスト:**
+  - 単体テスト: `bvh.test.ts` (新規、7 件。rcssmonitor の `isBvh`、`small`、`shortMotion`、`broken`、`loaded` (ファイルの名前からクリップの名前)、`bundled`、同梱の 4 本での `settled`)。`humanoid.test.ts` に 4 件 (`retargetClips` を同梱の BVH の骨格で、`inPlace` のうちその場に留める部分、`mirrored`、`mirrorClip`)。`gait-table.test.ts` に 4 件 (`waysMixed`、`twist`、`waysWalked`、`legs`。ライブで古いフレームを捨てる部分は S3 で移さない)。`figure-motion.test.ts` に 6 件 (`ways`、`reversed`、`feetStayWays`、`feetStayWaysOnTheLog`、`waysMixed`、`turning`。Phase 1 と 2 のテストは、前向きのクリップだけのモーションのまま)。全長の試合ログがあるときだけ動く `figure-full-logs.test.ts` (新規、ログごとに 1 件。歩いた周期の表を作る時間、22 体の姿勢の時間、足踏みの歩数が 1 サイクルに 0.75 歩を超えず戻らないこと)。
+  - 確かめる箇所を一時的に壊すと失敗することを確かめた (11 通り: 逆に流すクリップの時刻、足踏みが止まっている分だけであること、2 つ目の向きを混ぜること、遅れの向き、横のひねりの大きさ、逆に流すクリップを足す速さ、鏡の回転の軸、落ち着けの向き、BVH の回転の合成の順、`TURN_LAG`、後ろとの混ぜ方の滑らかさ)。
+  - E2E テスト: 設定ダイアログの出典の行とツールチップ、About の出典を、100STYLE を足した文に直した。
+- **計測:**
+  - BVH 4 本を読んでモーションを作るのに、Node.js で 28 ms (人型を読み込むときに 1 回)。
+  - 全長の試合ログ 2 本 (6,209 と 8,406 フレーム) で、後ろと横のクリップの歩幅で歩いた周期の表を作るのに 124 ms と 55 ms。22 体の姿勢 (動作の読み取りを含む) は 1 フレームに 1.06 ms と 0.99 ms。
+- **確かめたこと:** lint、format:check、型検査、単体テスト 50 ファイル 609 件、2 つのビルド、Chromium の E2E テスト 100 件が通った。単一 HTML は 1,573,473 バイト (Phase 2 から 91 kB 増。BVH の文字が 78 kB)。
+
 ### 4.4 Phase 4: 動作のクリップ
 
 #### 4.4.1 設計
@@ -426,13 +456,14 @@ rcssmonitor の 7-4 (人の体) と 7-5 に当たる。初めに 3.3 の項目�
     - `humanoid.test.ts` に `mirrored`、`mirrorClip`、`retargetClips` (同梱の BVH の骨格で) を足す。
     - `gait-table.test.ts` に `waysMixed`、`twist`、`waysWalked`、`legs` を足す。
     - `figure-motion.test.ts` に `ways`、`reversed`、`feetStayWays`、`feetStayWaysOnTheLog`、`waysMixed`、`turning` を足す。
-  - **Phase 4:** `figure-motion.test.ts` に `actionMixed`、`upSchedule`、`bundledActions` を足す。`humanoid.test.ts` に、クリップの移動とクリップを留めること (`inPlace`、`clipTravel()`) を足す。
+    - → 2026-12-05 に足した (4.3.2)。`bvh.test.ts` の `settled` は同梱の 4 本で確かめ、`mannequin` と `blender` は移さなかった (S15)。
+  - **Phase 4:** `figure-motion.test.ts` に `actionMixed`、`upSchedule`、`bundledActions` を足す。`humanoid.test.ts` に、クリップの移動とクリップを留めること (`inPlace`、`clipTravel()`) を足す。→ `inPlace` のうち、クリップをその場に留める部分は Phase 3 で足した (S15)。Phase 4 では、行って戻るクリップ (`clipTravel()`) と、始めに留めること (`Pinned`) を足す。
   - **Phase 5:**
     - `figure-looks.test.ts` (新規): `test_figure_looks` の `standards`、`own`、`blended`。種の値が rcssmonitor と同じこと (S7)。
     - `figure-uniform.test.ts` (新規): `test_figure_uniform` の `plane`、`parts`、`regions`、`scalpSynthetic`、`scalpBodies`、`colors`、`body`。
     - `figure-motion.test.ts` に `humanBody` を足す。差し込む先のシェーダの部品の名前 (S9)。
     - `settings.test.ts` に `player_model_3d` の読み替えと `figure_bodies_3d` を足す。
-  - **全長の試合ログ** (`test/fixtures/full/`) があるときだけ: 歩いた周期の表を作る時間、22 体の姿勢を作る時間、足踏みの歩数。
+  - **全長の試合ログ** (`test/fixtures/full/`) があるときだけ: 歩いた周期の表を作る時間、22 体の姿勢を作る時間、足踏みの歩数。→ 2026-12-05 に `figure-full-logs.test.ts` に足した (Phase 3。4.3.2)。
 - **E2E テスト** (`view3d.spec.ts`):
   - 今の 3 つのテスト (人型と円柱の描き分け、同じ姿勢、人型の後の円柱) を保つ。同じ姿勢のテストは、どの Phase でも通す。
   - Phase 1: Figure Scale (設定ダイアログ、URL、Default) と、描いた大きさ。Model の下の出典の行と About。
@@ -529,3 +560,13 @@ rcssmonitor の 7-4 (人の体) と 7-5 に当たる。初めに 3.3 の項目�
 - `docs/parity.md` の「人型の動き (3D)」と「ライブの 3D の描く時刻」の行、README、`docs/todo.md` の W29 と W24 を直した。
 - 確かめたこと: lint、format:check、型検査、単体テスト 48 ファイル 586 件、2 つのビルド、Chromium の E2E テスト 100 件が通った。単一 HTML は 1,482,436 バイト。
 - この後: コミットして push し、CI を確かめる。ユーザが、全長の試合ログで、キック (振りかぶりと瞬間、足がボールに届く)、タックル、ファウル、キーパーのキャッチ (宙を飛ぶボールで低いものと高いもの)、首、指差しを確かめ、擬似サーバのライブで振りかぶりが見えることを確かめる。
+
+### 2026-12-05: Phase 3 後ろと横の歩きと走り、その場の向き変え
+
+- ユーザが Phase 2 を確かめた (ブラウザでの動き、キャッチの高さ、ライブの振りかぶり、Firefox の E2E テスト)。ユーザの確認を受けて、同じ `feature/figure-motion` で Phase 3 に着手した。
+- Phase の初めに決めることはなかった。
+- rcssmonitor の 9-4a (同梱の BVH に要る分)、9-4b、9-5b を移した。同梱の 100STYLE の BVH 4 本を人型を読み込むときに読み、撮った部屋から落ち着け、マネキンの骨格へ焼き直す。片側の横のクリップは鏡に映す。進む向きの両側の 2 つの向きのクリップを、地面の足が進む向きへ動く重みで混ぜ、その歩幅で周期を進める。前と後ろから 30° までは腰をひねる。止まって向きを変えるときは、脚を体の向きから遅らせ、腰を脚へ戻し、歩きのクリップで足踏みする。出典に 100STYLE を足した。詳しくは 4.3.2。S15 を足した。
+- 照らし合わせの道具で、向きごとのクリップの解析、焼き直したクリップの姿勢、向きの混ぜ方、向きと向き変えの姿勢の組み立て (1,440 通り) が rcssmonitor のコードと同じこと、全長の試合ログ 2 本の歩いた周期の表 (脚の遅れ、回る速さ、足踏みの歩数を含む) の差が 0.01 周期未満であることを確かめた (4.3.2)。
+- `docs/parity.md` の「人型の動き (3D)」の行、README の人型の説明と出典、`models/README.md`、`docs/todo.md` の W29 と W9 を直した。
+- 確かめたこと: lint、format:check、型検査、単体テスト 50 ファイル 609 件、2 つのビルド、Chromium の E2E テスト 100 件が通った。単一 HTML は 1,573,473 バイト。
+- この後: コミットして push し、CI を確かめる。ユーザが、全長の試合ログの 3D で、後ろと横へ動く選手 (足が滑らないこと、腰のひねり) と、止まって向きを変える選手の足踏みと腰の戻りを確かめ、設定ダイアログと About の出典の表示を確かめる。

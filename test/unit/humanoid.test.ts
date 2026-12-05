@@ -1,18 +1,29 @@
-// The humanoid layer (docs/plan/2026-12-05-00_figure-motion.md 4.1): the
-// scenes of rcssmonitor's test/test_humanoid.cpp (roles, rest, roundTrip,
-// retarget, mix, turnInModel), on the bundled Mannequin.
-import { Matrix4, Quaternion, Vector3 } from 'three';
+// The humanoid layer (docs/plan/2026-12-05-00_figure-motion.md 4.1, 4.3):
+// the scenes of rcssmonitor's test/test_humanoid.cpp (roles, rest,
+// roundTrip, retarget, mix, turnInModel; Phase 3: retargetClips on a
+// bundled BVH skeleton, inPlace without a clip's travel, mirrored,
+// mirrorClip), on the bundled Mannequin.
+import { readFileSync } from 'node:fs';
+import { Matrix3, Matrix4, Quaternion, Vector3 } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { readBvh } from '../../src/view/render3d/figures/bvh';
 import {
+  clipDrift,
+  ClipPlace,
   HUMAN_BONE_COUNT,
   HumanBone,
   humanBoneName,
   humanBoneRequired,
   HumanoidPose,
   HumanoidRig,
+  mirrorClip,
   quaterniusBoneNames,
+  retargetClip,
+  settleCapture,
+  xsensBoneNames,
 } from '../../src/view/render3d/figures/humanoid';
 import {
+  type Clip,
   clipIndex,
   globals,
   nodeIndex,
@@ -227,6 +238,154 @@ describe('the humanoid layer', () => {
       expect(same(rig.turnedInModel(pose, r), turnOf(rc, r0, rig.node(r))), humanBoneName(r)).toBe(
         true,
       );
+    }
+  });
+
+  it('puts a clip on another skeleton (a bundled BVH one): keys at the rate, each the pose put on it', () => {
+    // the skeleton of a bundled clip of 100STYLE (XSens MVN's, in cm), settled
+    const taken = readBvh(readFileSync('src/view/render3d/figures/models/WalkBack.bvh', 'utf8'));
+    const box = settleCapture(taken, new HumanoidRig(taken, xsensBoneNames()));
+    const boxRig = new HumanoidRig(box, xsensBoneNames());
+    const walk = must(model.clips[clipIndex(model, 'Walk_Loop')]);
+    const put = retargetClip(model, rig, walk, box, boxRig, ClipPlace.AsItIs);
+    expect(put.duration).toBe(walk.duration);
+    const steps = Math.ceil(walk.duration * 30 - 1e-3);
+    const hips = boxRig.node(HumanBone.Hips);
+    expect(must(put.nodes[hips]?.t).times).toHaveLength(steps + 1);
+    expect(must(put.nodes[hips]?.r).times[steps]).toBe(walk.duration);
+    // no role, no name of the clip's: no keys
+    expect(put.nodes[nodeIndex(box, 'Chest3')]).toBeUndefined();
+    expect(put.nodes[nodeIndex(box, 'Head_End')]).toBeUndefined();
+    const end = walk.duration - 1e-4;
+    for (const k of [0, 7, Math.floor(steps / 2), steps]) {
+      const t = k === steps ? end : (walk.duration * k) / steps;
+      const want = restCopy(box.rest);
+      boxRig.apply(rig.poseOf(sampled(model, 'Walk_Loop', t)), want);
+      const got = restCopy(box.rest);
+      sampleClip(put, t, got);
+      for (let b = 0; b < HUMAN_BONE_COUNT; ++b) {
+        const n = boxRig.node(b);
+        expect(
+          Math.abs(must(got[n]).r.dot(must(want[n]).r)),
+          `${k} ${humanBoneName(b)}`,
+        ).toBeGreaterThan(0.99999);
+      }
+      // (in cm: within 1e-4 hip heights)
+      expect(must(got[hips]).t.distanceTo(must(want[hips]).t)).toBeLessThan(
+        1e-4 * boxRig.hipHeight,
+      );
+    }
+    // on itself: the roles as they were, the fingers too
+    const self = retargetClip(model, rig, walk, model, rig, ClipPlace.AsItIs);
+    const finger = nodeIndex(model, 'index_02_l');
+    expect(finger).toBeGreaterThanOrEqual(0);
+    expect(self.nodes[finger]?.r).toBeDefined();
+    const want = sampled(model, 'Walk_Loop', 0.4);
+    const got = restCopy(model.rest);
+    sampleClip(self, 0.4, got);
+    for (const n of [finger, rig.node(HumanBone.LeftLowerArm), rig.node(HumanBone.RightFoot)]) {
+      expect(Math.abs(must(got[n]).r.dot(must(want[n]).r)), model.names[n]).toBeGreaterThan(0.9999);
+    }
+  });
+
+  it('puts a clip going forward (a root motion) in place, the rest of its motion kept', () => {
+    const walk = must(model.clips[clipIndex(model, 'Walk_Loop')]);
+    expect(clipDrift(model, rig, walk)).toBeLessThan(1e-3);
+    const root = nodeIndex(model, 'root');
+    expect(root).toBeGreaterThanOrEqual(0);
+    // +z of the model in the root's parent's frame
+    const p = model.parent[root] ?? -1;
+    const g = globals(model, model.rest, []);
+    const ahead = new Vector3(0, 0, 1.28);
+    if (p >= 0) ahead.applyMatrix3(new Matrix3().setFromMatrix4(must(g[p]).clone().invert()));
+    // (its keys sampled, the stride added in a line)
+    const times: number[] = [];
+    const values: number[] = [];
+    for (let k = 0; k <= 40; ++k) {
+      const t = (walk.duration * k) / 40;
+      const local = restCopy(model.rest);
+      sampleClip(walk, Math.min(t, walk.duration - 1e-4), local);
+      const at = must(local[root])
+        .t.clone()
+        .addScaledVector(ahead, k / 40);
+      times.push(t);
+      values.push(at.x, at.y, at.z);
+    }
+    const nodes = [...walk.nodes];
+    nodes[root] = { ...walk.nodes[root], t: { times, values, step: false } };
+    const forward: Clip = { ...walk, nodes };
+    const drift = clipDrift(model, rig, forward) * rig.hipHeight;
+    expect(Math.abs(drift - 1.28), `${drift}`).toBeLessThan(0.01);
+
+    const put = retargetClip(model, rig, forward, model, rig, ClipPlace.InPlace);
+    expect(clipDrift(model, rig, put)).toBeLessThan(1e-3);
+    for (const t of [0, 0.4, 0.8, 1.2]) {
+      const local = restCopy(model.rest);
+      sampleClip(put, t, local);
+      const got = rig.poseOf(local);
+      const want = rig.poseOf(sampled(model, 'Walk_Loop', t));
+      expect(got.hips.distanceTo(want.hips), `${t}`).toBeLessThan(1e-3);
+    }
+    const kept = retargetClip(model, rig, forward, model, rig, ClipPlace.AsItIs);
+    expect(Math.abs(clipDrift(model, rig, kept) * rig.hipHeight - 1.28)).toBeLessThan(0.01);
+  });
+
+  it("mirrors a pose left to right: each role the other side's mirrored, the hips the other way", () => {
+    const pose = rig.poseOf(sampled(model, 'Jog_Fwd_Loop', 0.3));
+    pose.hips.set(0.1, -0.05, 0.2);
+    const m = pose.mirrored();
+    const mirror = (q: Quaternion) => new Quaternion(q.x, -q.y, -q.z, q.w);
+    expect(same(m.get(HumanBone.LeftUpperLeg), mirror(pose.get(HumanBone.RightUpperLeg)))).toBe(
+      true,
+    );
+    expect(same(m.get(HumanBone.RightLowerArm), mirror(pose.get(HumanBone.LeftLowerArm)))).toBe(
+      true,
+    );
+    expect(same(m.get(HumanBone.LeftShoulder), mirror(pose.get(HumanBone.RightShoulder)))).toBe(
+      true,
+    );
+    expect(same(m.get(HumanBone.RightToes), mirror(pose.get(HumanBone.LeftToes)))).toBe(true);
+    expect(same(m.get(HumanBone.Spine), mirror(pose.get(HumanBone.Spine)))).toBe(true);
+    expect(same(m.get(HumanBone.Head), mirror(pose.get(HumanBone.Head)))).toBe(true);
+    expect(m.hips.equals(new Vector3(-0.1, -0.05, 0.2))).toBe(true);
+    const back = m.mirrored();
+    for (let b = 0; b < HUMAN_BONE_COUNT; ++b) expect(same(back.get(b), pose.get(b))).toBe(true);
+    expect(back.hips.equals(pose.hips)).toBe(true);
+    // a turn to the left (about +y) mirrored: to the right; a bow (about +x): a bow
+    const turn = new HumanoidPose();
+    turn.get(HumanBone.Hips).copy(axisAngle(0, 1, 0, 30));
+    turn.get(HumanBone.Chest).copy(axisAngle(1, 0, 0, 20));
+    expect(same(turn.mirrored().get(HumanBone.Hips), axisAngle(0, 1, 0, -30))).toBe(true);
+    expect(same(turn.mirrored().get(HumanBone.Chest), axisAngle(1, 0, 0, 20))).toBe(true);
+  });
+
+  it("mirrors a clip: each role's bone where the other side's is, mirrored across x = 0; the fingers as they are", () => {
+    const walk = must(model.clips[clipIndex(model, 'Walk_Loop')]);
+    const m = mirrorClip(model, rig, walk);
+    expect(m.duration).toBe(walk.duration);
+    expect(must(m.nodes[rig.node(HumanBone.Hips)]?.r).times).toHaveLength(
+      Math.ceil(walk.duration * 30 - 1e-3) + 1,
+    );
+    const mirror = (v: Vector3) => new Vector3(-v.x, v.y, v.z);
+    const finger = nodeIndex(model, 'index_02_l');
+    for (const t of [0, 0.37, 0.8, 1.1]) {
+      const a = sampled(model, 'Walk_Loop', t);
+      const b = restCopy(model.rest);
+      sampleClip(m, t, b);
+      for (const [from, to] of [
+        [HumanBone.LeftFoot, HumanBone.RightFoot],
+        [HumanBone.RightFoot, HumanBone.LeftFoot],
+        [HumanBone.LeftHand, HumanBone.RightHand],
+        [HumanBone.LeftLowerLeg, HumanBone.RightLowerLeg],
+        [HumanBone.Head, HumanBone.Head],
+        [HumanBone.Hips, HumanBone.Hips],
+      ] as const) {
+        const was = modelPosition(model, a, rig.node(from));
+        const now = modelPosition(model, b, rig.node(to));
+        expect(now.distanceTo(mirror(was)), `${humanBoneName(to)} at ${t}`).toBeLessThan(0.005);
+      }
+      // the fingers as the clip has them
+      expect(same(must(b[finger]).r, must(a[finger]).r, 1e-3)).toBe(true);
     }
   });
 });

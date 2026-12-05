@@ -8,12 +8,17 @@
 // and the role's rotation is D(the role above)^-1 D. So a pose read on one
 // skeleton (poseOf()) can be put on another of the same rest (apply()), and
 // a role can be turned in the model's directions (turnInModel()).
-import { Matrix4, Quaternion, Vector3 } from 'three';
+import { Matrix3, Matrix4, Quaternion, Vector3 } from 'three';
 import {
+  type Clip,
+  type Channel,
   globals,
   nodeIndex,
+  type NodeChannels,
   type NodeTransform,
   nodeTransform,
+  restCopy,
+  sampleClip,
   type SkeletonModel,
   transformMatrix,
 } from './skeleton';
@@ -88,8 +93,59 @@ export function humanBoneRequired(bone: HumanBone): boolean {
   return ROLES[bone]?.required ?? false;
 }
 
+/** Each role's other side (the middle ones their own). */
+const OTHER_SIDE: readonly HumanBone[] = Array.from({ length: HUMAN_BONE_COUNT }, (_, b) => {
+  const pairs: [HumanBone, HumanBone][] = [
+    [B.LeftShoulder, B.RightShoulder],
+    [B.LeftUpperArm, B.RightUpperArm],
+    [B.LeftLowerArm, B.RightLowerArm],
+    [B.LeftHand, B.RightHand],
+    [B.LeftUpperLeg, B.RightUpperLeg],
+    [B.LeftLowerLeg, B.RightLowerLeg],
+    [B.LeftFoot, B.RightFoot],
+    [B.LeftToes, B.RightToes],
+  ];
+  for (const [l, r] of pairs) {
+    if (b === l) return r;
+    if (b === r) return l;
+  }
+  return b as HumanBone;
+});
+
 /** The names of the bones of each role, by the role ('' : none). */
 export type HumanBoneNames = readonly string[];
+
+/**
+ * The bones of XSens MVN's BVH files (100STYLE's): four bones of the
+ * spine, the collars on the last (Chest3 has no role); the Collar a
+ * shoulder, the Shoulder an upper arm, the Hip an upper leg.
+ */
+export function xsensBoneNames(): HumanBoneNames {
+  return [
+    'Hips',
+    'Chest',
+    'Chest2',
+    'Chest4',
+    'Neck',
+    'Head',
+    'LeftCollar',
+    'LeftShoulder',
+    'LeftElbow',
+    'LeftWrist',
+    'RightCollar',
+    'RightShoulder',
+    'RightElbow',
+    'RightWrist',
+    'LeftHip',
+    'LeftKnee',
+    'LeftAnkle',
+    'LeftToe',
+    'RightHip',
+    'RightKnee',
+    'RightAnkle',
+    'RightToe',
+  ];
+}
 
 /**
  * The bones of the Quaternius rig (the Universal Animation Library, the
@@ -149,6 +205,22 @@ export class HumanoidPose {
 
   clone(): HumanoidPose {
     return new HumanoidPose().copy(this);
+  }
+
+  /**
+   * The pose mirrored left to right (across the model's plane x = 0, a
+   * person at rest being its own mirror): each role takes its other side's
+   * rotation, mirrored (its axis (x, y, z) to (x, -y, -z)), and the hips
+   * move the other way sideways.
+   */
+  mirrored(): HumanoidPose {
+    const pose = new HumanoidPose();
+    for (let b = 0; b < HUMAN_BONE_COUNT; ++b) {
+      const q = this.get(OTHER_SIDE[b] ?? b);
+      pose.get(b).set(q.x, -q.y, -q.z, q.w);
+    }
+    pose.hips.set(-this.hips.x, this.hips.y, this.hips.z);
+    return pose;
   }
 
   /**
@@ -373,4 +445,291 @@ export class HumanoidRig {
     const above = p >= 0 ? this.turnedInModel(pose, p) : new Quaternion();
     pose.get(bone).copy(above.conjugate().multiply(turned)).normalize();
   }
+}
+
+// ---- clips put on skeletons (rcssmonitor's humanoid.cpp; Phase 3)
+
+/** A bone's name without the prefix of its skeleton: after the last ':' (Mixamo's), as it is otherwise. */
+export function boneKey(name: string): string {
+  const colon = name.lastIndexOf(':');
+  return colon >= 0 ? name.slice(colon + 1) : name;
+}
+
+/** A clip's time near its end, not looped back to its start. */
+function endOf(clip: Clip): number {
+  return Math.max(0, clip.duration - Math.min(1e-4, clip.duration * 0.01));
+}
+
+/** The pose of a skeleton in a clip at a time, and the nodes sampled. */
+function poseAt(
+  model: SkeletonModel,
+  rig: HumanoidRig,
+  clip: Clip,
+  time: number,
+): { pose: HumanoidPose; local: NodeTransform[] } {
+  const local = restCopy(model.rest);
+  sampleClip(clip, time, local);
+  return { pose: rig.poseOf(local), local };
+}
+
+/**
+ * How far the hips go across a clip, horizontally, in hip heights: a clip
+ * not in place (a "root motion": a walk going forward), or about 0.
+ */
+export function clipDrift(model: SkeletonModel, rig: HumanoidRig, clip: Clip): number {
+  const start = poseAt(model, rig, clip, 0).pose.hips;
+  const end = poseAt(model, rig, clip, endOf(clip)).pose.hips;
+  return Math.hypot(end.x - start.x, end.z - start.z);
+}
+
+/** Where a clip put on a skeleton goes across the floor. */
+export enum ClipPlace {
+  /** As the clip goes. */
+  AsItIs,
+  /** The hips' horizontal drift across the clip taken off in a line (a root motion: then in place, and loops). */
+  InPlace,
+  /** The hips kept horizontally where they start (an action going somewhere: done where the player is). */
+  Pinned,
+}
+
+/** retargetClip(), and the poses mirrored if told (mirrorClip()): rcssmonitor's putClip(). */
+function putClip(
+  source: SkeletonModel,
+  sourceRig: HumanoidRig,
+  clip: Clip,
+  target: SkeletonModel,
+  targetRig: HumanoidRig,
+  place: ClipPlace,
+  rate: number,
+  mirror: boolean,
+): Clip {
+  const steps = Math.max(1, Math.ceil(clip.duration * rate - 1e-3));
+  // the bones without a role of the same names in both
+  const same = target.names.map((name, j) => {
+    if (targetRig.roleOf(j) >= 0) return -1;
+    const key = boneKey(name);
+    if (key === '') return -1;
+    return source.names.findIndex((n, i) => sourceRig.roleOf(i) < 0 && boneKey(n) === key);
+  });
+  // the poses at the samples (the last one at the clip's end)
+  const poses: HumanoidPose[] = [];
+  const locals: NodeTransform[][] = [];
+  for (let k = 0; k <= steps; ++k) {
+    const { pose, local } = poseAt(
+      source,
+      sourceRig,
+      clip,
+      k === steps ? endOf(clip) : (clip.duration * k) / steps,
+    );
+    poses.push(mirror ? pose.mirrored() : pose);
+    locals.push(local);
+  }
+  // in place: the hips' horizontal drift taken off in a line (so the end
+  // meets the start); pinned: the hips kept where they start
+  const first = poses[0] as HumanoidPose;
+  if (place === ClipPlace.InPlace) {
+    const drift = (poses[steps] as HumanoidPose).hips.clone().sub(first.hips).setY(0);
+    poses.forEach((p, k) => p.hips.addScaledVector(drift, -k / steps));
+  } else if (place === ClipPlace.Pinned) {
+    const { x, z } = first.hips;
+    for (const p of poses) p.hips.set(x, p.hips.y, z);
+  }
+  // on the target: the roles' bones, the hips' place, the bones of the same names
+  const channels = target.names.map(() => ({
+    times: [] as number[],
+    r: [] as number[],
+    t: [] as number[],
+  }));
+  for (let k = 0; k <= steps; ++k) {
+    const local = restCopy(target.rest);
+    same.forEach((s, j) => {
+      if (s < 0) return;
+      const turn = (source.rest[s] as NodeTransform).r
+        .clone()
+        .conjugate()
+        .multiply((locals[k]?.[s] as NodeTransform).r);
+      (local[j] as NodeTransform).r
+        .copy((target.rest[j] as NodeTransform).r)
+        .multiply(turn)
+        .normalize();
+    });
+    targetRig.apply(poses[k] as HumanoidPose, local);
+    const time = (clip.duration * k) / steps;
+    local.forEach((n, j) => {
+      const role = targetRig.roleOf(j);
+      if (role < 0 && (same[j] ?? -1) < 0) return;
+      const c = channels[j];
+      if (!c) return;
+      c.times.push(time);
+      c.r.push(n.r.x, n.r.y, n.r.z, n.r.w);
+      if (role === B.Hips) c.t.push(n.t.x, n.t.y, n.t.z);
+    });
+  }
+  const nodes: (NodeChannels | undefined)[] = channels.map((c) => {
+    if (c.times.length === 0) return undefined;
+    const r: Channel = { times: c.times, values: c.r, step: false };
+    return c.t.length > 0 ? { r, t: { times: c.times, values: c.t, step: false } } : { r };
+  });
+  return { name: clip.name, duration: clip.duration, nodes };
+}
+
+/**
+ * A clip of one skeleton put on another, through the humanoid roles:
+ * sampled at a rate, each pose read on the one and put on the other; the
+ * bones without a role of the same names by their turns from rest.
+ * @param rate samples a second
+ */
+export function retargetClip(
+  source: SkeletonModel,
+  sourceRig: HumanoidRig,
+  clip: Clip,
+  target: SkeletonModel,
+  targetRig: HumanoidRig,
+  place: ClipPlace,
+  rate = 30,
+): Clip {
+  return putClip(source, sourceRig, clip, target, targetRig, place, rate, false);
+}
+
+/**
+ * A clip mirrored left to right (HumanoidPose.mirrored()): a walk to the
+ * right made a walk to the left, sampled at a rate on its own skeleton;
+ * the bones without a role as they are.
+ */
+export function mirrorClip(model: SkeletonModel, rig: HumanoidRig, clip: Clip, rate = 30): Clip {
+  return putClip(model, rig, clip, model, rig, ClipPlace.AsItIs, rate, true);
+}
+
+/**
+ * A motion capture (a BVH file) settled in the figures' space
+ * (rcssmonitor's settleCapture()): its rest standing on y = 0 (the body's
+ * lowest bone at 0, the hips above the origin), and each clip moved and
+ * turned about the vertical so that it starts with the hips above the
+ * origin, faces +z (its mean heading, from the hips' left side), and comes
+ * down to y = 0 (the body's lowest bone across it). The body is the hips
+ * and the bones below them. What is moved is the highest of the hips and
+ * the bones above them that a clip moves, by its translation keys.
+ * Call it with the model upright (+y up), and build the rig again after it.
+ * @returns the model settled, or as it is without the hips and the upper legs
+ */
+export function settleCapture(model: SkeletonModel, rig: HumanoidRig): SkeletonModel {
+  const hips = rig.node(B.Hips);
+  const left = rig.node(B.LeftUpperLeg);
+  const right = rig.node(B.RightUpperLeg);
+  if (hips < 0 || left < 0 || right < 0) return model;
+  // the bone that places the skeleton: the highest of the hips and the
+  // bones above them that a clip moves
+  let mover = hips;
+  for (let n = hips; n >= 0; n = model.parent[n] ?? -1) {
+    for (const c of model.clips) {
+      const nc = c.nodes[n];
+      if (nc && (nc.t || nc.r || nc.s)) mover = n;
+    }
+  }
+  // the body: the hips and the bones below them
+  const body: boolean[] = [];
+  for (const i of model.order) {
+    const p = model.parent[i] ?? -1;
+    body[i] = i === hips || (p >= 0 && body[p] === true);
+  }
+  const lowestOf = (g: readonly Matrix4[]) => {
+    let y = Infinity;
+    g.forEach((m, i) => {
+      if (body[i]) y = Math.min(y, m.elements[13] ?? 0);
+    });
+    return y;
+  };
+  const rest = restCopy(model.rest);
+  const global = globals(model, model.rest, []);
+  const up = model.parent[mover] ?? -1;
+  const above = up >= 0 ? (global[up] as Matrix4).clone() : new Matrix4();
+  const into = above.clone().invert();
+  const intoVector = new Matrix3().setFromMatrix4(into);
+  // the rest: the hips above the origin, the body's lowest bone at y = 0
+  const restHips = new Vector3().setFromMatrixPosition(global[hips] as Matrix4);
+  const shift = new Vector3(-restHips.x, -lowestOf(global), -restHips.z).applyMatrix3(intoVector);
+  (rest[mover] as NodeTransform).t.add(shift);
+  const settled: SkeletonModel = { ...model, rest };
+
+  // each clip moving the mover: where the hips start, how low the body
+  // comes, which way the hips face; the mover moved and turned so
+  const aboveTurn = new Quaternion()
+    .setFromRotationMatrix(new Matrix4().extractRotation(above))
+    .normalize();
+  const clips = model.clips.map((c): Clip => {
+    const t = c.nodes[mover]?.t;
+    if (!t) return c;
+    let floor = Infinity;
+    const start = new Vector3();
+    const side = new Vector3(); // the left side, summed across the clip
+    const g: Matrix4[] = [];
+    for (let k = 0; k < t.times.length; ++k) {
+      const local = restCopy(settled.rest);
+      sampleClip(c, Math.min(t.times[k] ?? 0, Math.max(0, c.duration - 1e-4)), local);
+      globals(settled, local, g);
+      floor = Math.min(floor, lowestOf(g));
+      if (k === 0) start.setFromMatrixPosition(g[hips] as Matrix4);
+      const l = new Vector3()
+        .setFromMatrixPosition(g[left] as Matrix4)
+        .sub(new Vector3().setFromMatrixPosition(g[right] as Matrix4))
+        .setY(0);
+      if (l.lengthSq() > 1e-12) side.add(l.normalize());
+    }
+    // facing = left x up: (-z, 0, x) of the left; turned back to +z
+    const facing = side.lengthSq() > 1e-12 ? Math.atan2(-side.z, side.x) : 0;
+    const turn = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -facing);
+    const from = new Vector3(start.x, floor, start.z);
+    const tv: number[] = [];
+    for (let k = 0; k < t.times.length; ++k) {
+      const at = new Vector3(
+        t.values[k * 3] ?? 0,
+        t.values[k * 3 + 1] ?? 0,
+        t.values[k * 3 + 2] ?? 0,
+      ).applyMatrix4(above);
+      const back = at.sub(from).applyQuaternion(turn).applyMatrix4(into);
+      tv.push(back.x, back.y, back.z);
+    }
+    // the mover's rotation in the model turned too: above r -> turn above r
+    const change = aboveTurn.clone().conjugate().multiply(turn).multiply(aboveTurn).normalize();
+    const old = c.nodes[mover]?.r;
+    let r: Channel | undefined = old;
+    const identity = Math.abs(turn.w) >= 1 - 1e-12;
+    if (!old && !identity) {
+      // keys of the rest's rotation, turned (at the translation's times)
+      const q = change
+        .clone()
+        .multiply((settled.rest[mover] as NodeTransform).r)
+        .normalize();
+      r = {
+        times: t.times,
+        values: Array.from(t.times, () => [q.x, q.y, q.z, q.w]).flat(),
+        step: false,
+      };
+    } else if (old) {
+      const rv: number[] = [];
+      for (let k = 0; k < old.times.length; ++k) {
+        const q = change
+          .clone()
+          .multiply(
+            new Quaternion(
+              old.values[k * 4],
+              old.values[k * 4 + 1],
+              old.values[k * 4 + 2],
+              old.values[k * 4 + 3],
+            ),
+          )
+          .normalize();
+        rv.push(q.x, q.y, q.z, q.w);
+      }
+      r = { times: old.times, values: rv, step: old.step };
+    }
+    const nodes = [...c.nodes];
+    nodes[mover] = {
+      ...c.nodes[mover],
+      t: { times: t.times, values: tv, step: t.step },
+      ...(r ? { r } : {}),
+    };
+    return { ...c, nodes };
+  });
+  return { ...settled, clips };
 }
