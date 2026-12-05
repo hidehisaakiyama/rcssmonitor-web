@@ -21,14 +21,29 @@ import { Matrix4, Quaternion, Vector3 } from 'three';
 import { DEG2RAD } from '../../../core/geometry';
 // A person's height (m): the strides of the clips are for it.
 import { PERSON_HEIGHT } from '../scene-math';
+import {
+  CATCH_LEAD,
+  CATCH_TAIL,
+  type FigureActions,
+  type FigureCatch,
+  type FigureKick,
+  FOULED_FALL,
+  FOULED_START,
+  FOULED_TAIL,
+  KICK_LEAD,
+  KICK_TAIL,
+  KickKind,
+  TACKLE_LEAD,
+  TACKLE_TAIL,
+} from './figure-actions';
 import type { FigureMotion, GaitStride } from './gait-table';
 import { HumanBone, HumanoidPose, type HumanoidRig } from './humanoid';
-import type { LimbPose, Pose } from './pose';
 import {
   clipIndex,
   globals,
   modelHeight,
   type NodeTransform,
+  nodeTransform,
   copyTransform,
   restCopy,
   sampleClip,
@@ -273,6 +288,9 @@ export interface FigureMotionModel {
   readonly gaits: readonly GaitClip[];
   /** The clips' strides at their speeds, for the gait table. */
   readonly strides: readonly GaitStride[];
+  /** Each leg and arm (left, right) from its rest to hanging down, in the model. */
+  readonly legDown: readonly [Quaternion, Quaternion];
+  readonly armDown: readonly [Quaternion, Quaternion];
 }
 
 /** The names of the clips of a motion. */
@@ -312,12 +330,29 @@ export function motionOf(
     return g;
   });
   gaits.sort((a, b) => a.speed - b.speed);
+  // each limb from its rest (a T pose) to hanging down
+  const global = globals(model, model.rest, []);
+  const down = (upper: HumanBone, lower: HumanBone): Quaternion => {
+    const u = global[rig.node(upper)];
+    const l = global[rig.node(lower)];
+    if (!u || !l) return new Quaternion();
+    const rest = new Vector3().setFromMatrixPosition(l).sub(new Vector3().setFromMatrixPosition(u));
+    return new Quaternion().setFromUnitVectors(rest.normalize(), new Vector3(0, -1, 0));
+  };
   return {
     model,
     rig,
     idle,
     gaits,
     strides: gaits.map((g) => ({ speed: g.speed, stride: strideOf(g) })),
+    legDown: [
+      down(HumanBone.LeftUpperLeg, HumanBone.LeftLowerLeg),
+      down(HumanBone.RightUpperLeg, HumanBone.RightLowerLeg),
+    ],
+    armDown: [
+      down(HumanBone.LeftUpperArm, HumanBone.LeftLowerArm),
+      down(HumanBone.RightUpperArm, HumanBone.RightLowerArm),
+    ],
   };
 }
 
@@ -333,6 +368,8 @@ export interface FigureInstance {
   /** From the ground to the top of the head (m). */
   readonly height: number;
   readonly motion: FigureMotion;
+  /** What it does besides walking (nothing unless told). */
+  readonly actions?: FigureActions;
 }
 
 /**
@@ -424,17 +461,18 @@ export function gaitPose(m: FigureMotionModel, figure: FigureInstance, time: num
 }
 
 /**
- * The nodes' transforms of a figure (by node index): its clips' pose, with
- * `over` put on it (the actions), through the humanoid layer.
+ * The nodes' transforms of a figure (by node index): its clips' pose, the
+ * neck and the actions over it, and the kicking foot to the ball, through
+ * the humanoid layer (rcssmonitor's Figures3D::localPose()).
  */
 export function localPose(
   m: FigureMotionModel,
   figure: FigureInstance,
   time: number,
-  over?: (pose: HumanoidPose) => void,
 ): NodeTransform[] {
   const { pose, nodes } = gaitPose(m, figure, time);
-  over?.(pose);
+  act(m, figure, pose);
+  reach(m, figure, pose, nodes);
   m.rig.apply(pose, nodes);
   return nodes;
 }
@@ -447,18 +485,17 @@ const turn = new Matrix4();
  * Where a figure is in the world (three.js's: the field's x, up, the
  * field's y): standing on the ground at the player, facing its body
  * direction, as high as figure.height, leaning toward its acceleration
- * about its feet (rcssmonitor's Figures3D::modelMatrix()).
- * @param drop how far down it goes (m), as in a sliding tackle
+ * about its feet, and to a ball to catch to the side (rcssmonitor's
+ * Figures3D::modelMatrix()).
  */
 export function modelMatrix(
   m: FigureMotionModel,
   figure: FigureInstance,
-  drop = 0,
   out = new Matrix4(),
 ): Matrix4 {
   // A glTF person faces +z. The field's angle d (from +x toward +y, which
   // is the world's +z) is +x turned about y by -d, and +z turned by 90 - d.
-  out.makeTranslation(figure.x, -drop, figure.y);
+  out.makeTranslation(figure.x, 0, figure.y);
   out.multiply(turn.makeRotationAxis(yAxis, (90 - figure.body) * DEG2RAD));
 
   // leaning toward the acceleration, about the feet: in the model, its
@@ -474,58 +511,529 @@ export function modelMatrix(
       turn.makeRotationAxis(leanAxis, TILT_MAX * Math.tanh(accel / TILT_ACCELERATION) * DEG2RAD),
     );
   }
+  // to a ball to catch to the side: +y turned toward the right, -x
+  const roll = rollOf(figure);
+  if (roll !== 0) {
+    out.multiply(turn.makeRotationAxis(FORWARD, roll * DEG2RAD));
+  }
   const s = figure.height / Math.max(0.01, heightOf(m.model, m.rig));
   out.multiply(turn.makeScale(s, s, s));
   out.multiply(turn.makeTranslation(0, -m.model.minY, 0)); // the feet on the ground
   return out;
 }
 
-/** About the model's left (+x), degree. */
+// ---- the actions (rcssmonitor's 7-3: Figures3D::act(), catchPose(), reach())
+
+/** How the neck's angle is spread over the chest, the neck and the head. */
+export const NECK_CHEST = 0.2;
+export const NECK_NECK = 0.4;
+export const NECK_HEAD = 0.4;
+/** How far a goalie leans at most to a ball to catch to the side (degree). */
+export const CATCH_ROLL = 35;
+/** A touch keeps some of the running: its pose counts this much at most. */
+export const KICK_TAP_WEIGHT = 0.8;
+/** The kicking foot goes to the ball from this many cycles before the kick's moment, to this many after it. */
+export const REACH_BEFORE = 0.4;
+export const REACH_AFTER = 0.3;
+/** Pointing farther to the side than this (degree), the chest turns toward it by half the rest, up to POINT_TURN_MAX. */
+export const POINT_TURN_FROM = 60;
+export const POINT_TURN_MAX = 60;
+/** The arm points down from the shoulder's height (m) to the point, but not lower than POINT_PITCH_MIN (degree from hanging down). */
+export const POINT_SHOULDER = 1.4;
+export const POINT_PITCH_MIN = 30;
+/** A ball caught this high (m) or lower is caught crouching, from CATCH_HIGH with the hands up, between them mixed. */
+export const CATCH_LOW = 0.3;
+export const CATCH_HIGH = 1.5;
+/** The body turns toward the ball to catch by at most this (degree). */
+export const CATCH_TURN = 50;
+
+/** About the model's left (+x) and its forward (+z). */
 const LEFT = new Vector3(1, 0, 0);
-const qTurn = new Quaternion();
+const FORWARD = new Vector3(0, 0, 1);
+
+/** A rotation about the model's left (+x), degree. */
+export function aboutX(degree: number, out = new Quaternion()): Quaternion {
+  return out.setFromAxisAngle(LEFT, degree * DEG2RAD);
+}
+
+const clampTo = (v: number, limit: number) => Math.min(limit, Math.max(-limit, v));
+
+/** Through points [x, y] (x ascending), eased between them (smoothstep), flat beyond the ends. */
+export function curve(points: readonly (readonly [number, number])[], x: number): number {
+  const first = points[0];
+  const last = points[points.length - 1];
+  if (!first || !last) return 0;
+  if (x <= first[0]) return first[1];
+  for (let i = 1; i < points.length; ++i) {
+    const a = points[i - 1] as readonly [number, number];
+    const b = points[i] as readonly [number, number];
+    if (x <= b[0]) {
+      const t = (x - a[0]) / Math.max(1e-6, b[0] - a[0]);
+      return a[1] + (b[1] - a[1]) * t * t * (3 - 2 * t);
+    }
+  }
+  return last[1];
+}
+
+/** How much each action's pose counts at the time drawn (0 to 1). */
+export interface Weights {
+  readonly kick: number;
+  readonly tackle: number;
+  readonly fouled: number;
+  readonly caught: number;
+}
+
+/** How much each action's pose counts: by its phase, rising before its moment and falling after it. */
+export function weightsOf(actions: FigureActions | undefined): Weights {
+  let kick = 0;
+  let tackle = 0;
+  let fouled = 0;
+  let caught = 0;
+  const k = actions?.kick;
+  if (k) {
+    const top = k.kind === KickKind.Tap ? KICK_TAP_WEIGHT : 1; // a touch keeps some of the running
+    const lead = KICK_LEAD[k.kind];
+    const tail = KICK_TAIL[k.kind];
+    kick = curve(
+      [
+        [-lead, 0],
+        [-0.7 * lead, top],
+        [tail - 0.5, top],
+        [tail, 0],
+      ],
+      k.phase,
+    );
+  }
+  const t = actions?.tackle;
+  if (t) {
+    tackle = curve(
+      [
+        [-TACKLE_LEAD, 0],
+        [0, 1],
+        [t.last + TACKLE_TAIL - 1.2, 1],
+        [t.last + TACKLE_TAIL, 0],
+      ],
+      t.phase,
+    );
+  }
+  const f = actions?.fouled;
+  if (f) {
+    // down from after the tackler slid in, while the server holds it
+    const down = FOULED_START + FOULED_FALL;
+    fouled = curve(
+      [
+        [FOULED_START, 0],
+        [down, 1],
+        [Math.max(down, f.last + FOULED_TAIL - 1.3), 1],
+        [Math.max(down + 0.1, f.last + FOULED_TAIL), 0],
+      ],
+      f.phase,
+    );
+  }
+  const c = actions?.caught;
+  if (c) {
+    caught = curve(
+      [
+        [-CATCH_LEAD, 0],
+        [-0.3, 1],
+        [c.hold + CATCH_TAIL - 1, 1],
+        [c.hold + CATCH_TAIL, 0],
+      ],
+      c.phase,
+    );
+  }
+  return { kick, tackle, fouled, caught };
+}
+
+/** How far a goalie leans to a ball to catch more than half a meter to the side, most from 2 m (degree; to the right positive). */
+export function rollOf(figure: FigureInstance): number {
+  const c = figure.actions?.caught;
+  if (!c || figure.actions?.fouled) return 0;
+  const reach = clamp01((Math.abs(c.side) - 0.5) / 1.5);
+  return weightsOf(figure.actions).caught * reach * CATCH_ROLL * (c.side < 0 ? -1 : 1);
+}
 
 /**
- * The web version's actions (pose.ts: the head by the neck, the kick, the
- * tackle, the fall after a foul, the catch, the pointing arm) put over a
- * pose as they were over the clips, by turns of the roles' bones in the
- * model (docs/plan/2026-12-05-00_figure-motion.md 4.1: Phase 1 keeps them;
- * Phase 2 puts rcssmonitor's in their place). An angle about the model's
- * vertical turns as the field's the other way; a pitch about its left.
+ * A leg or an arm: swung forward from hanging down (pitch; up is 180),
+ * then turned to the right about the vertical (yaw), turned outward about
+ * itself first (turn, as a foot for a pass), and the knee or the elbow bent
+ * (degree).
  */
-export function actOver(
-  rig: HumanoidRig,
+export interface LimbPose {
+  readonly pitch: number;
+  readonly yaw: number;
+  readonly bend: number;
+  readonly turn?: number;
+}
+
+const q1 = new Quaternion();
+const q2 = new Quaternion();
+
+/** A limb's turn in the model: swung, turned and turned outward from hanging down (`down`: from its rest to hanging down). */
+function swingOf(limb: LimbPose, right: boolean, down: Quaternion): Quaternion {
+  const turn = limb.turn ?? 0;
+  return aboutY(-limb.yaw)
+    .multiply(aboutX(-limb.pitch, q1))
+    .multiply(aboutY(right ? -turn : turn, q2))
+    .multiply(down);
+}
+
+/**
+ * Put a leg (right: 1) as told, in the directions of the model, not the
+ * hips' (a clip may lean them): a leg on the ground stays under the body.
+ * A field angle (to the right) is the model's turned the other way about
+ * the vertical; swinging forward turns -y toward +z, about -x.
+ */
+export function setLeg(
+  m: FigureMotionModel,
   pose: HumanoidPose,
-  action: Pose,
-  pointing: boolean,
+  right: 0 | 1,
+  limb: LimbPose,
 ): void {
-  const about = (bone: HumanBone, axis: 'up' | 'left', deg: number) => {
-    if (Math.abs(deg) < 1e-3) return;
-    qTurn.setFromAxisAngle(axis === 'up' ? UP : LEFT, deg * DEG2RAD);
-    rig.turnInModel(pose, bone, qTurn);
-  };
-  const leg = (upper: HumanBone, lower: HumanBone, l: LimbPose) => {
-    // swung by the pitch, then turned by the yaw (turning a hanging leg
-    // first would not show), and the knee's bend
-    about(lower, 'left', l.bend);
-    about(upper, 'left', -l.pitch);
-    about(upper, 'up', -l.yaw);
-  };
-  const arm = (upper: HumanBone, a: LimbPose) => {
-    about(upper, 'left', -a.pitch);
-    about(upper, 'up', -a.yaw);
-  };
-  about(HumanBone.Head, 'up', -action.head);
-  const acting =
-    action.action === 'kick' || action.action === 'tackle' || action.action === 'fouled';
-  if (acting) {
-    about(HumanBone.Chest, 'left', action.lean * 0.5);
-    leg(HumanBone.LeftUpperLeg, HumanBone.LeftLowerLeg, action.legL);
-    leg(HumanBone.RightUpperLeg, HumanBone.RightLowerLeg, action.legR);
+  const down = m.legDown[right];
+  m.rig.setTurnedInModel(
+    pose,
+    right ? HumanBone.RightUpperLeg : HumanBone.LeftUpperLeg,
+    swingOf(limb, right === 1, down),
+  );
+  // the knee bends back: about +x from hanging down
+  pose
+    .get(right ? HumanBone.RightLowerLeg : HumanBone.LeftLowerLeg)
+    .copy(down.clone().conjugate().multiply(aboutX(limb.bend)).multiply(down))
+    .normalize();
+}
+
+/** Put an arm (right: 1) as told, from the chest (or in the model's directions). */
+export function setArm(
+  m: FigureMotionModel,
+  pose: HumanoidPose,
+  right: 0 | 1,
+  limb: LimbPose,
+  inModel = false,
+): void {
+  const down = m.armDown[right];
+  const swing = swingOf(limb, right === 1, down);
+  const chest = m.rig.node(HumanBone.UpperChest) >= 0 ? HumanBone.UpperChest : HumanBone.Chest;
+  m.rig.setTurnedInModel(
+    pose,
+    right ? HumanBone.RightUpperArm : HumanBone.LeftUpperArm,
+    inModel ? swing : m.rig.turnedInModel(pose, chest).multiply(swing),
+  );
+  // the elbow bends forward: about -x from hanging down
+  pose
+    .get(right ? HumanBone.RightLowerArm : HumanBone.LeftLowerArm)
+    .copy(down.clone().conjugate().multiply(aboutX(-limb.bend)).multiply(down))
+    .normalize();
+}
+
+/**
+ * The head by the neck, the body's action (one at a time: the fall after
+ * a foul, the tackle, the kick) and the arms' (the goalie's catch, or else
+ * pointing) over the pose of the clips (rcssmonitor's Figures3D::act(),
+ * without the clips of the actions: Phase 4).
+ */
+export function act(m: FigureMotionModel, figure: FigureInstance, pose: HumanoidPose): void {
+  const actions = figure.actions;
+  if (!actions) return;
+  const rig = m.rig;
+
+  // the head by the neck, spread over the chest, the neck and the head
+  if (actions.neck !== 0) {
+    const n = actions.neck;
+    const neck = rig.node(HumanBone.Neck) >= 0;
+    rig.turnInModel(pose, HumanBone.Chest, aboutY(-NECK_CHEST * n));
+    if (neck) rig.turnInModel(pose, HumanBone.Neck, aboutY(-NECK_NECK * n));
+    rig.turnInModel(pose, HumanBone.Head, aboutY(-(neck ? NECK_HEAD : NECK_NECK + NECK_HEAD) * n));
   }
-  if (action.action === 'catch' || action.action === 'fouled') {
-    arm(HumanBone.LeftUpperArm, action.armL);
-    arm(HumanBone.RightUpperArm, action.armR);
-  } else if (pointing && action.action === null) {
-    arm(HumanBone.RightUpperArm, action.armR);
+
+  const w = weightsOf(actions);
+  // the hips down by part of their height, the upper body leaned forward (+)
+  const body = (target: HumanoidPose, drop: number, lean: number) => {
+    target.hips.y -= drop;
+    rig.turnInModel(target, HumanBone.Spine, aboutX(0.5 * lean));
+    rig.turnInModel(target, HumanBone.Chest, aboutX(0.5 * lean));
+  };
+
+  // the body: one action at a time, the fall after a foul first
+  if (w.fouled > 0) {
+    // sitting on the ground, leaning back on the hands, from when the tackler has slid in
+    const target = pose.clone();
+    body(target, 0.8, -70);
+    setLeg(m, target, 0, { pitch: 88, yaw: -8, bend: 15 });
+    setLeg(m, target, 1, { pitch: 90, yaw: 8, bend: 20 });
+    setArm(m, target, 0, { pitch: -50, yaw: -25, bend: 10 });
+    setArm(m, target, 1, { pitch: -50, yaw: 25, bend: 10 });
+    pose.copy(HumanoidPose.mix(pose, target, w.fouled));
+  } else if (w.tackle > 0) {
+    // sliding with the right leg ahead
+    const target = pose.clone();
+    body(target, 0.45, -35);
+    setLeg(m, target, 1, { pitch: 80, yaw: 0, bend: 5 });
+    setLeg(m, target, 0, { pitch: 25, yaw: 0, bend: 110 });
+    setArm(m, target, 0, { pitch: -40, yaw: -20, bend: 20 });
+    setArm(m, target, 1, { pitch: -40, yaw: 20, bend: 20 });
+    pose.copy(HumanoidPose.mix(pose, target, w.tackle));
+  } else if (w.kick > 0 && actions.kick) {
+    // the leg on the ball's side swings back, through the ball at the
+    // moment, and on; the other arm out for balance
+    const kick = actions.kick;
+    const k = kick.phase;
+    const leg: 0 | 1 = kick.right ? 1 : 0;
+    const out = leg ? -1 : 1; // the other arm's outward, to its side
+    const target = pose.clone();
+    let swing: LimbPose;
+    let arm: LimbPose | null = null;
+    switch (kick.kind) {
+      case KickKind.Shot:
+        swing = {
+          pitch: curve(
+            [
+              [-1, 0],
+              [-0.45, -50],
+              [0, 25],
+              [0.6, 85],
+              [1.5, 0],
+            ],
+            k,
+          ),
+          bend: curve(
+            [
+              [-1, 0],
+              [-0.45, 100],
+              [0, 10],
+              [0.6, 20],
+              [1.5, 0],
+            ],
+            k,
+          ),
+          yaw: clampTo(kick.way, 30),
+        };
+        arm = { pitch: 50, yaw: 40 * out, bend: 20 };
+        break;
+      case KickKind.Pass:
+        // with the inside of the foot: the leg turned outward
+        swing = {
+          pitch: curve(
+            [
+              [-0.9, 0],
+              [-0.4, -30],
+              [0, 20],
+              [0.5, 50],
+              [1.3, 0],
+            ],
+            k,
+          ),
+          bend: curve(
+            [
+              [-0.9, 0],
+              [-0.4, 70],
+              [0, 15],
+              [0.5, 15],
+              [1.3, 0],
+            ],
+            k,
+          ),
+          yaw: clampTo(kick.way, 45),
+          turn: 30,
+        };
+        arm = { pitch: 35, yaw: 30 * out, bend: 20 };
+        break;
+      default:
+        swing = {
+          pitch: curve(
+            [
+              [-0.6, 0],
+              [-0.3, -10],
+              [0, 20],
+              [0.3, 25],
+              [0.8, 0],
+            ],
+            k,
+          ),
+          bend: curve(
+            [
+              [-0.6, 0],
+              [-0.3, 40],
+              [0, 15],
+              [0.8, 0],
+            ],
+            k,
+          ),
+          yaw: clampTo(kick.way, 45),
+        };
+        break;
+    }
+    setLeg(m, target, leg, swing);
+    setLeg(m, target, leg ? 0 : 1, { pitch: -5, yaw: 0, bend: 15 });
+    if (arm) setArm(m, target, leg ? 0 : 1, arm);
+    pose.copy(HumanoidPose.mix(pose, target, w.kick));
   }
+
+  // the arms: toward the ball for the goalie's catch, bending down for a
+  // low one, up for a high one; or the one on the side pointed to
+  if (w.caught > 0 && w.fouled <= 0 && actions.caught) {
+    const high = clamp01((actions.caught.height - CATCH_LOW) / (CATCH_HIGH - CATCH_LOW));
+    const target = pose.clone();
+    catchPose(m, actions.caught, high, target);
+    pose.copy(HumanoidPose.mix(pose, target, w.caught));
+  } else if (actions.point && w.kick <= 0 && w.tackle <= 0 && w.fouled <= 0) {
+    // with the arm on the side it points to; far to the side or behind,
+    // the chest turns toward it too (the head keeping its way, by the
+    // neck); the arm lower for a point near the feet, the elbow a little bent
+    const way = actions.point.way;
+    const arm: 0 | 1 = way >= 0 ? 1 : 0;
+    const turn =
+      (way >= 0 ? 1 : -1) *
+      Math.min(POINT_TURN_MAX, Math.max(0, Math.abs(way) - POINT_TURN_FROM) * 0.5);
+    if (turn !== 0) {
+      rig.turnInModel(pose, HumanBone.Chest, aboutY(-turn));
+      rig.turnInModel(
+        pose,
+        rig.node(HumanBone.Neck) >= 0 ? HumanBone.Neck : HumanBone.Head,
+        aboutY(turn),
+      );
+    }
+    const pitch = Math.max(
+      POINT_PITCH_MIN,
+      Math.atan2(actions.point.distance, POINT_SHOULDER) / DEG2RAD,
+    );
+    setArm(m, pose, arm, { pitch, yaw: way, bend: 10 }, true);
+  }
+}
+
+/**
+ * The goalie's catch by the ball's height (high: 0 crouching for a low
+ * ball, 1 the hands up for a high one; between mixed), the hands toward
+ * the ball (rcssmonitor's Figures3D::catchPose()).
+ */
+export function catchPose(
+  m: FigureMotionModel,
+  caught: FigureCatch,
+  high: number,
+  target: HumanoidPose,
+): void {
+  const rig = m.rig;
+  const yaw = clampTo(caught.way, CATCH_TURN);
+  const low = 1 - high;
+  // low: crouching deep (the feet under the hips, which go down as much),
+  // leaning far forward, the hands down near the ground; bending at the
+  // hips too (the legs are set after it, in the model's directions)
+  rig.turnInModel(target, HumanBone.Hips, aboutX(40 * low));
+  // the hips down by part of their height, the upper body leaned forward
+  const lean = 45 * low + 5 * high;
+  target.hips.y -= 0.35 * low;
+  rig.turnInModel(target, HumanBone.Spine, aboutX(0.5 * lean));
+  rig.turnInModel(target, HumanBone.Chest, aboutX(0.5 * lean));
+  if (low > 0) {
+    setLeg(m, target, 0, { pitch: 60 * low, yaw: 0, bend: 110 * low });
+    setLeg(m, target, 1, { pitch: 60 * low, yaw: 0, bend: 110 * low });
+  }
+  // the arms' swing is from the chest, leaned with it: 85 from the chest
+  // leaned 85 is hanging straight down to the ground
+  const arm: LimbPose = { pitch: 85 + (150 - 85) * high, yaw, bend: 10 };
+  setArm(m, target, 0, arm);
+  setArm(m, target, 1, arm);
+}
+
+/**
+ * How much the kicking foot goes to the ball: all the way at the kick's
+ * moment (even for a touch, whose pose keeps some running), from
+ * REACH_BEFORE before it to REACH_AFTER after it; not while tackling or down.
+ */
+export function reachOf(actions: FigureActions | undefined): number {
+  const kick = actions?.kick;
+  if (!kick) return 0;
+  const w = weightsOf(actions);
+  if (w.fouled > 0 || w.tackle > 0) return 0; // not kicking then
+  const top = kick.kind === KickKind.Tap ? KICK_TAP_WEIGHT : 1;
+  return (
+    clamp01(w.kick / top) *
+    curve(
+      [
+        [-REACH_BEFORE, 0],
+        [0, 1],
+        [REACH_AFTER, 0],
+      ],
+      kick.phase,
+    )
+  );
+}
+
+/** Where the kicking foot meets the ball (world): its back at its center's height, from where the foot sends it. */
+export function kickTarget(kick: FigureKick): Vector3 {
+  const r = kick.ballRadius;
+  return new Vector3(kick.ballX - kick.dirX * r, r, kick.ballY - kick.dirY * r);
+}
+
+/** The shortest turn from one direction to another (rcssmonitor's QQuaternion::rotationTo()). */
+function rotationTo(from: Vector3, to: Vector3): Quaternion {
+  return new Quaternion().setFromUnitVectors(from.clone().normalize(), to.clone().normalize());
+}
+
+/**
+ * Around a kick's moment, the kicking leg by two bones' IK: the toes
+ * toward the back of the ball by reachOf(), the foot keeping its turn, the
+ * knee bending forward (rcssmonitor's Figures3D::reach()).
+ */
+export function reach(
+  m: FigureMotionModel,
+  figure: FigureInstance,
+  pose: HumanoidPose,
+  nodes: readonly NodeTransform[],
+): void {
+  const w = reachOf(figure.actions);
+  const kick = figure.actions?.kick;
+  if (w <= 0 || !kick) return;
+  const rig = m.rig;
+  const right = kick.right;
+  const upperBone = right ? HumanBone.RightUpperLeg : HumanBone.LeftUpperLeg;
+  const lowerBone = right ? HumanBone.RightLowerLeg : HumanBone.LeftLowerLeg;
+  const footBone = right ? HumanBone.RightFoot : HumanBone.LeftFoot;
+  const toesBone = right ? HumanBone.RightToes : HumanBone.LeftToes;
+
+  // where the leg is in the model in the pose so far
+  const local = nodes.map((n) => nodeTransform(n.t.clone(), n.r.clone(), n.s.clone()));
+  rig.apply(pose, local);
+  const global = globals(m.model, local, []);
+  const at = (b: HumanBone) => new Vector3().setFromMatrixPosition(global[rig.node(b)] as Matrix4);
+  const hip = at(upperBone);
+  const knee = at(lowerBone);
+  const ankle = at(footBone);
+  const toes = rig.node(toesBone) >= 0 ? at(toesBone) : ankle.clone();
+
+  // the toes toward the ball, by the weight; the foot keeps its turn
+  const ball = kickTarget(kick).applyMatrix4(modelMatrix(m, figure).invert());
+  const toesGoal = toes.clone().addScaledVector(ball.clone().sub(toes), w);
+  const ankleGoal = toesGoal.clone().sub(toes.clone().sub(ankle));
+
+  // the thigh and the shin (two bones) reaching the ankle's goal, the knee
+  // bending forward (the model's +z), or as now if the leg points that way
+  const a = knee.distanceTo(hip);
+  const b = ankle.distanceTo(knee);
+  const to = ankleGoal.clone().sub(hip);
+  if (a < 1e-4 || b < 1e-4 || to.length() < 1e-4) return;
+  const d = Math.min(a + b - 1e-4, Math.max(Math.abs(a - b) + 1e-4, to.length()));
+  const dir = to.clone().normalize();
+  let side = FORWARD.clone().addScaledVector(dir, -FORWARD.dot(dir));
+  if (side.length() < 0.1) {
+    const bent = knee.clone().sub(hip);
+    side = bent.addScaledVector(dir, -bent.dot(dir));
+  }
+  if (side.length() < 1e-4) return;
+  side.normalize();
+  const cosHip = Math.min(1, Math.max(-1, (a * a + d * d - b * b) / (2 * a * d)));
+  const kneeGoal = hip
+    .clone()
+    .addScaledVector(dir, a * cosHip)
+    .addScaledVector(side, a * Math.sqrt(1 - cosHip * cosHip));
+
+  const thigh = rotationTo(knee.clone().sub(hip), kneeGoal.clone().sub(hip));
+  rig.turnInModel(pose, upperBone, thigh);
+  const ankleNow = hip.clone().add(ankle.clone().sub(hip).applyQuaternion(thigh));
+  const shin = rotationTo(
+    ankleNow.sub(kneeGoal),
+    hip.clone().addScaledVector(dir, d).sub(kneeGoal),
+  );
+  rig.turnInModel(pose, lowerBone, shin);
+  rig.turnInModel(pose, footBone, shin.clone().multiply(thigh).conjugate());
 }

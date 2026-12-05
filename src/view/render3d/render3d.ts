@@ -2275,6 +2275,10 @@ export class Render3D implements FieldRenderer {
       alpha: scene?.alpha ?? 0,
       step,
       catchCycles: sp.catch_ban_cycle,
+      goalWidth: sp.goal_width,
+      ballRadius: ballRadius(this.ballSize, sp),
+      // (in the air, virtually, with ball_flight_3d: the height of a catch)
+      flight: this.flight,
     });
   }
 

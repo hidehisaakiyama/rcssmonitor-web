@@ -15,7 +15,7 @@
 | Phase | 内容 | 実装の記録 | Issue |
 |---|---|---|---|
 | 1 | 土台と歩きと走り (§4.1。D6、D8、D9、S1〜S5、S8、S10〜S12) | 4.1.2 (2026-12-05) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/56 |
-| 2 | 動作とライブの 2 サイクル遅れ (§4.2。D2、D5) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/57 |
+| 2 | 動作とライブの 2 サイクル遅れ (§4.2。D2、D5、S13、S14) | 4.2.2 (2026-12-05) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/57 |
 | 3 | 後ろと横の歩きと走り、その場の向き変え (§4.3。D4、D8、S6) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/58 |
 | 4 | 動作のクリップ (§4.4。D8、S6) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/59 |
 | 5 | 人の体と個性 (§4.5。D3、D8、S6、S7、S9) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/60 |
@@ -183,6 +183,8 @@ Web 版のマネキンと同じ手順 (glTF-Transform 4.5 の `resample` と `me
 | S10 | 骨の行列は、姿勢から求めた各骨の局所の回転と位置を three.js の骨 (`Object3D`) に書き、three.js に行列を求めさせる (3.3 の案のうち、骨に書く案)。人型の置き場所 (傾きと拡大を含む) は、複製したモデルの根の行列に書く (2026-12-05、Phase 1 の初め) | Node.js (ブラウザと同じ V8) で 22 体 × 65 本の骨を測ると、1 フレームに、姿勢の計算だけで 0.06〜0.09 ms、骨に書いて three.js に求めさせると 0.22〜0.25 ms、求めた行列を直接書くと 0.13 ms だった。差は 1 フレーム (16.7 ms) に比べて小さい。rcssmonitor の `HumanoidRig::apply()` も局所の変換を書く作りで、そのまま対応する。頭の中心 (`headCenter()`) と点検用の状態 (`inspect()`) も今のまま読める。行列を直接書くと、three.js が骨の行列を書き直さないよう止める必要があり、壊れやすい |
 | S11 | Phase 1 では、今の Web 版の動作 (`pose.ts` のキック、タックル、ファウル、キャッチ、指差し、首) を、新しい役割の層の上で、前と同じ回し方で重ねる (`actOver()`)。Phase 2 で rcssmonitor の動作に替える (2026-12-05、Phase 1) | rcssmonitor の 7-1 と 7-2 の人型は、歩きと走りだけで、首も動作も持っていなかった (動作は 7-3 の `d0b9580`)。Phase 1 の間に、今ある動きをなくさないため |
 | S12 | 人型と円柱の大きさの計算 (`playerHeights()`、`shownHeightRatio()`) と定数 (`PERSON_HEIGHT`、`FIGURE_PICK_SCALE`、`FIGURE_SCALE_3D` など) は、three.js に依存しない `scene-math.ts` に置く。`figure_scale_3d` は、範囲の外の値を読まない (保存した値と URL。rcssmonitor の `Options` と同じ)。設定ダイアログの欄では、範囲に収める (2026-12-05、Phase 1) | 設定 (`settings.ts`) が three.js を読み込まないようにするため (総合の計画 S15 と同じ)。範囲の扱いは rcssmonitor に合わせる |
+| S13 | キックで送ったボールの速さと向きは、フレームのボールの速度 (`vx`、`vy`) で読む。rcssmonitor は、速度のないログでは位置の差で読むが、その道筋は移さない (2026-12-05、Phase 2) | Web 版が読むログ (テキストの v4〜v6、JSON) とライブのプロトコルは、どれもボールの速度を持つ。rcssmonitor でも、これらのログでは速度の道筋を通る |
+| S14 | 点検用の状態 (`inspect()`) の動作の数は、rcssmonitor の `View3DState` と同じく、その動作の姿勢が効いている (重みが 0 より大きい) 人型を数える。前の版の `pose.ts` と `figures.ts` の `actionRun()`、`curve()` は、`figure-actions.ts` と `figure-motion.ts` に替わったので消す (2026-12-05、Phase 2) | E2E テストが、rcssmonitor と同じ時刻で動作を確かめられる。使わなくなったものを残さない |
 
 ### 3.3 Phase の初めに決めること
 
@@ -303,6 +305,28 @@ rcssmonitor の 7-3 と、ライブの 2 サイクル遅れに当たる。
   - `docs/parity.md` のライブの 3D の行を直す。
 - **文書:** `docs/parity.md` (動作、キャッチ、ライブの遅れ)、README。
 
+#### 4.2.2 実装 (2026-12-05)
+
+- **Phase の初めに決めること (3.3):** なかった。
+- **計画から決めたこと:** ボールの速度でキックを読む (S13)。動作の数は姿勢の重みで数え、前の版の動作のコードを消す (S14)。
+- **入れたもの** (`src/view/render3d/figures/`):
+  - `figure-actions.ts` (新規): rcssmonitor の `FigureActionLog`。`readActions()` が、描くフレームのまわりのビットから、キック (`FigureKick`)、タックルとファウルを受けた (`FigureRun`)、キャッチ (`FigureCatch`) を読み、補間した選手から首と指差しを読む。定数は rcssmonitor と同じ (`KICK_LEAD`、`KICK_TAIL`、`PASS_SPEED`、`SHOT_SPEED`、`SHOT_RANGE`、`SHOT_MARGIN`、`TACKLE_LEAD`、`TACKLE_TAIL`、`FOULED_START`、`FOULED_FALL`、`FOULED_TAIL`、`CATCH_LEAD`、`CATCH_TAIL`、`LOOK_AHEAD`、`LOOK_BACK`、`MAX_RUN`)。キャッチの高さは、宙を飛ぶボールが飛んでいれば `heightAtFrame()`、そうでなければフレームのボールの高さ。
+  - `figure-motion.ts`: rcssmonitor の `act()`、`catchPose()`、`setLeg()`、`setArm()`、`weightsOf()`、`curve()`、`rollOf()`、`reachOf()`、`kickTarget()`、`reach()` を移した (動作のクリップの道筋を除く。Phase 4)。脚と腕の、静止からぶら下がった向きへの回転 (`legDown`、`armDown`) を、モーションのモデルに持たせた。`localPose()` は、歩きと走りの姿勢に、首と動作、キックの足の IK を重ねる。`modelMatrix()` に、キャッチで横のボールへ傾くこと (`rollOf()`) を足し、前の版の腰を落とす引数をやめた (腰は姿勢で落とす)。Phase 1 の `actOver()` を消した。
+  - `gltf.ts`: 人型ごとに `readActions()` で動作を読み、`localPose()` に渡す。動作の数は重みで数える (S14)。
+  - `figures.ts`: `FigureTime` に、ゴールの幅、描いたボールの半径、宙を飛ぶボールを足した。`actionRun()`、`actionFrame()`、`curve()` を消した。`pose.ts` を消した (S14)。
+  - `render3d.ts`: 人型に、ゴールの幅、ボールの半径 (`ball_size_3d`)、飛んでいるときの宙を飛ぶボールを渡す。
+- **ライブの 2 サイクル遅れ** (D5): `src/playback/live-delay.ts` の `LIVE_DELAY` を 2 にした。遅延ライブ、待ち、2D の描くフレームは変わらない。
+- **rcssmonitor との照らし合わせ** (D9。道具に `actions` と `acting` を足した):
+  - 全長の試合ログ 2 本の、全フレーム、全選手、割合 0 と 0.5 の動作の読み取り: 動作のあるもの 3,238 件と 4,808 件が、どれも同じ所に出た (片方にしかないものは 0 件)。値の差は最大 0.00014° (キャッチの向き。単精度の差)。
+  - 動作の姿勢の組み立て (速さ 3 通り × 首、キックの種類と足と位相と向き、タックル、ファウル、キャッチの高さと横と位相、指差しの向きと距離と首。579 通り): 回転の差は最大 5.6×10⁻⁵ rad (キックの IK の脛)、位置の差は 2.1×10⁻⁷ m、配置の行列の差は 4.6×10⁻⁷。
+  - Phase 1 の照らし合わせも、そのまま通った。
+- **テスト:**
+  - 単体テスト: `figure-actions.test.ts` (6 件。rcssmonitor の `kickMoment`、`kickRuns`、`kickKind`、`runs`、`caught`、`drawn` に、宙を飛ぶボールの高さを足した)。`figure-motion.test.ts` に 7 件 (`curve`、`weights`、`neck`、`kick`、`downs`、`arms`、`footToBall`)。`figures.test.ts` (前の版の動作のテスト) を消した。`live-clock.test.ts` と `live-delay.test.ts` を 2 サイクル遅れに直した (rcssmonitor の `test_interpolate` の、10 フレームで 7 から 8 へ、2 フレームと 3 フレームで 0 から 1 へ)。
+  - 確かめる箇所を一時的に壊すと失敗することを確かめた (3 通り: キックの瞬間をビットの 1 つ前にすること、首の胸の割合、IK の膝の向き)。
+  - E2E テスト: 人型のテストのファウルを、rcssmonitor の時刻にした (ファウルのフレームでは、タックルはしているが、ファウルを受けた選手はまだ立っていて、次のフレームで座り込む)。ライブの 3D のテストを 2 サイクル遅れにした (名前も「two cycles behind」に)。変えたテストと遅延ライブのテストを 3 回ずつ動かして、どれも通った。
+- **計測:** Node.js で、22 体の姿勢の組み立ては 1 フレームに、歩くだけで 0.75 ms、全員がキックの IK をしているとき 1.1 ms (rcssmonitor は C++ で 0.49 ms)。
+- **確かめたこと:** lint、format:check、型検査、単体テスト 48 ファイル 586 件、2 つのビルド、Chromium の E2E テスト 100 件が通った。
+
 ### 4.3 Phase 3: 後ろと横の歩きと走り、その場の向き変え
 
 #### 4.3.1 設計
@@ -396,7 +420,7 @@ rcssmonitor の 7-4 (人の体) と 7-5 に当たる。初めに 3.3 の項目�
   - **Phase 2:**
     - `figure-actions.test.ts` (新規): `test_figure_actions` の `kickMoment` (瞬間はビットの 1 フレーム前)、`kickRuns`、`kickKind`、`runs`、`caught`、`drawn`。
     - `figure-motion.test.ts` に、`test_figures_3d` の `curve`、`weights`、`neck`、`kick`、`downs`、`arms`、`footToBall` を足す。キャッチの高さに、宙を飛ぶボールの `heightAtFrame()` を使うこと。
-    - `live-clock.test.ts` などを、2 サイクル遅れに直す。
+    - `live-clock.test.ts` などを、2 サイクル遅れに直す。→ `live-clock.test.ts` と `live-delay.test.ts` を直した (2026-12-05)。前の版の動作のテスト `figures.test.ts` は消した。
   - **Phase 3:**
     - `bvh.test.ts` (新規): `test_bvh_model` の `isBvh`、`small`、`shortMotion`、`broken`、`loaded`、`bundled` (同梱の 4 本: xsens、約 30 fps、終わりが始めにつながる、進む向き)。
     - `humanoid.test.ts` に `mirrored`、`mirrorClip`、`retargetClips` (同梱の BVH の骨格で) を足す。
@@ -432,7 +456,7 @@ rcssmonitor の 7-4 (人の体) と 7-5 に当たる。初めに 3.3 の項目�
 | `src/view/render3d/figures/figure-actions.ts` (新規) | 動作の読み取り (Phase 2) |
 | `src/view/render3d/figures/bvh.ts` (新規) | BVH の読み込み (Phase 3) |
 | `src/view/render3d/figures/figure-looks.ts`、`figure-uniform.ts` (新規) | 見た目、ユニフォーム、頭皮 (Phase 5) |
-| `src/view/render3d/figures/figures.ts`、`gltf.ts`、`pose.ts` | AnimationMixer をやめ、新しい層で描く (Phase 1)。`pose.ts` は `figure-motion.ts` に移して消す見込み。人の体の描画 (Phase 5) |
+| `src/view/render3d/figures/figures.ts`、`gltf.ts`、`pose.ts` | AnimationMixer をやめ、新しい層で描く (Phase 1)。`pose.ts` は `figure-motion.ts` に移して消す見込み。→ Phase 2 で消した (S14)。人の体の描画 (Phase 5) |
 | `src/view/render3d/figures/models/` | BVH 4 本 (Phase 3)、`Actions.glb` (Phase 4)、`BaseCharacterMale.glb`、`BaseCharacterFemale.glb` (Phase 5)、`README.md` |
 | `src/view/render3d/render3d.ts`、`scene-math.ts` | 大きさ、当たり判定、簡易な影、背番号、目の高さ (Phase 1)。人の体 (Phase 5) |
 | `src/playback/live-delay.ts` | 2 サイクル遅れ (Phase 2) |
@@ -495,3 +519,13 @@ rcssmonitor の 7-4 (人の体) と 7-5 に当たる。初めに 3.3 の項目�
 - `docs/parity.md` に「人型の動き (3D)」の行を足し、3D 表示の行からつないだ。README の人型の説明と出典を直した。`docs/todo.md` の W29 に、Phase 1 を書き添えた。
 - 確かめたこと: lint、format:check、型検査、単体テスト 48 ファイル 578 件、2 つのビルド、Chromium の E2E テスト 100 件が通った。単一 HTML は 1,477,160 バイト。
 - この後: コミットして push し、CI を確かめる。ユーザが、Firefox の E2E テストと、全長の試合ログの 3D で、歩きと走りの足の運び、傾き、大きさを確かめる。GPU で動かしたブラウザで重さも確かめる。
+
+### 2026-12-05: Phase 2 動作とライブの 2 サイクル遅れ
+
+- ユーザが Phase 1 を確かめた (Firefox の E2E テスト、Chrome での動き、60 fps)。ユーザの確認を受けて、同じ `feature/figure-motion` で Phase 2 に着手した。
+- Phase の初めに決めることはなかった。
+- rcssmonitor の動作 (7-3 の `d0b9580` と、その後の直し) を移した。キックの瞬間をビットの 1 つ前にし、続けたキックを 1 つにまとめ、触る、パス、シュートを分け、キックの足を IK でボールに寄せる。首を胸、首、頭に分ける。ファウルを受けた選手は、タックルが滑り込んだ後に座り込む。キーパーのキャッチは、ボールの高さで低い姿勢と高い姿勢を混ぜる (宙を飛ぶボールの計画 D5 の `heightAtFrame()` を使う)。指差しは指す側の腕で。ライブの 3D を 2 サイクル遅れにした (D5)。詳しくは 4.2.2。S13、S14 を足した。
+- 照らし合わせの道具で、全長の試合ログ 2 本の動作の読み取りと、579 通りの動作の姿勢が rcssmonitor のコードと同じことを確かめた (4.2.2)。
+- `docs/parity.md` の「人型の動き (3D)」と「ライブの 3D の描く時刻」の行、README、`docs/todo.md` の W29 と W24 を直した。
+- 確かめたこと: lint、format:check、型検査、単体テスト 48 ファイル 586 件、2 つのビルド、Chromium の E2E テスト 100 件が通った。単一 HTML は 1,482,436 バイト。
+- この後: コミットして push し、CI を確かめる。ユーザが、全長の試合ログで、キック (振りかぶりと瞬間、足がボールに届く)、タックル、ファウル、キーパーのキャッチ (宙を飛ぶボールで低いものと高いもの)、首、指差しを確かめ、擬似サーバのライブで振りかぶりが見えることを確かめる。

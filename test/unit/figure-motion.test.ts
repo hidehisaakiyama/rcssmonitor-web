@@ -1,27 +1,51 @@
 // The motion of the human figures (docs/plan/2026-12-05-00_figure-motion.md
-// 4.1): the scenes and values of rcssmonitor's test/test_figures_3d.cpp
-// that Phase 1 ports (placed, pose, gaitClips, mixAt, mixed, feetStay,
-// feetStayOnTheLog, twist, lean), on the bundled Mannequin with its forward
-// clips (rcssmonitor's forwardOnly(): the classic way).
+// 4.1, 4.2): the scenes and values of rcssmonitor's
+// test/test_figures_3d.cpp that Phase 1 and 2 port (placed, pose,
+// gaitClips, mixAt, mixed, feetStay, feetStayOnTheLog, twist, lean; curve,
+// weights, neck, kick, downs, arms, footToBall), on the bundled Mannequin
+// with its forward clips and no clips of the actions (rcssmonitor's
+// forwardOnly(): the classic way, the actions' poses made by the code).
 import { type Matrix4, Vector3 } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { MAX_PLAYER } from '../../src/core/constants';
 import { disabledPlayer, type Frame } from '../../src/core/frame';
 import type { GameStore } from '../../src/core/game-store';
 import {
+  CATCH_TAIL,
+  type FigureActions,
+  type FigureKick,
+  FOULED_START,
+  KICK_LEAD,
+  KICK_TAIL,
+  KickKind,
+  NO_ACTIONS,
+  TACKLE_TAIL,
+} from '../../src/view/render3d/figures/figure-actions';
+import {
   analyzeGait,
+  CATCH_ROLL,
+  curve,
   type FigureInstance,
   type FigureMotionModel,
   IDLE_OFFSET,
+  KICK_TAP_WEIGHT,
+  kickTarget,
   localPose,
   mixAt,
   modelMatrix,
   MOVING_FULL,
+  POINT_TURN_FROM,
+  POINT_TURN_MAX,
+  REACH_AFTER,
+  REACH_BEFORE,
+  reachOf,
+  rollOf,
   strideOf,
   TILT_MAX,
   timeAt,
   TWIST_MAX,
   twistOf,
+  weightsOf,
 } from '../../src/view/render3d/figures/figure-motion';
 import { GaitTable, type FigureMotion } from '../../src/view/render3d/figures/gait-table';
 import { HumanoidRig, quaterniusBoneNames } from '../../src/view/render3d/figures/humanoid';
@@ -374,5 +398,298 @@ describe('the motion of the figures', () => {
     const f = { ...upright, motion: { ...upright.motion, ay: 1000 } };
     const y = nodeAt(m, f, 0, 'Head').sub(foot0).y;
     expect(Math.abs(y - head0.y * Math.cos(TILT_MAX * DEG))).toBeLessThan(0.01);
+  });
+});
+
+/** A kick as rcssmonitor's test makes it (FigureKick{ true, phase, kind, right, way }). */
+function kickOf(
+  phase: number,
+  kind: KickKind,
+  right: boolean,
+  way = 0,
+  extra: Partial<FigureKick> = {},
+): FigureKick {
+  return { phase, kind, right, way, ballX: 0, ballY: 0, dirX: 1, dirY: 0, ballRadius: 0, ...extra };
+}
+
+/** A figure of a person's height doing something. */
+function acting(actions: Partial<FigureActions>, at: Partial<FigureInstance> = {}): FigureInstance {
+  return { ...figureAt(0, 0, 0, 0, PERSON_HEIGHT), ...at, actions: { ...NO_ACTIONS, ...actions } };
+}
+
+describe('the actions of the figures', () => {
+  let m: FigureMotionModel;
+  beforeAll(async () => {
+    m = await loadMotion();
+  });
+
+  it('ease through points, flat beyond them', () => {
+    const line: [number, number][] = [
+      [0, 1],
+      [2, 3],
+    ];
+    expect(curve(line, -1)).toBe(1);
+    expect(curve(line, 5)).toBe(3);
+    expect(curve(line, 1)).toBe(2); // halfway
+    const early = curve(
+      [
+        [0, 0],
+        [1, 1],
+      ],
+      0.1,
+    );
+    expect(early).toBeGreaterThan(0);
+    expect(early).toBeLessThan(0.05); // eased: slow from the point
+    expect(
+      curve(
+        [
+          [0, 0],
+          [1, 1],
+          [2, -1],
+        ],
+        1.5,
+      ),
+    ).toBe(0);
+  });
+
+  it('weigh each action: none before its lead, full at its moment, none after its tail', () => {
+    expect(weightsOf(NO_ACTIONS).kick).toBe(0);
+    for (const kind of [KickKind.Tap, KickKind.Pass, KickKind.Shot]) {
+      const w = (phase: number) =>
+        weightsOf({ ...NO_ACTIONS, kick: kickOf(phase, kind, true) }).kick;
+      expect(w(-KICK_LEAD[kind])).toBe(0);
+      expect(w(0)).toBe(kind === KickKind.Tap ? KICK_TAP_WEIGHT : 1);
+      expect(w(KICK_TAIL[kind])).toBe(0);
+    }
+    const tackle = (phase: number) =>
+      weightsOf({ ...NO_ACTIONS, tackle: { phase, last: 9 } }).tackle;
+    expect(tackle(0)).toBe(1);
+    expect(tackle(10)).toBe(1); // still held by the server
+    expect(tackle(9 + TACKLE_TAIL)).toBe(0);
+    const fouled = (phase: number) =>
+      weightsOf({ ...NO_ACTIONS, fouled: { phase, last: 4 } }).fouled;
+    expect(fouled(FOULED_START)).toBe(0);
+    expect(fouled(5)).toBe(1);
+    const caught = (phase: number) =>
+      weightsOf({ ...NO_ACTIONS, caught: { phase, hold: 5, way: 0, side: 0, height: 0 } }).caught;
+    expect(caught(5.5)).toBe(1);
+    expect(caught(5 + CATCH_TAIL)).toBe(0);
+  });
+
+  it('turn the head by the neck as far, the chest a fifth of it, the hips not', () => {
+    const turned = (neck: number, name: string) => {
+      const local = localPose(m, acting({ neck }), 0);
+      const g = globals(m.model, local, [])[nodeIndex(m.model, name)] as Matrix4;
+      // where the node's +z goes, turned about the vertical (the model's angle)
+      const z = new Vector3(0, 0, 1).transformDirection(g);
+      return Math.atan2(z.x, z.z) / DEG;
+    };
+    // a field angle is the model's the other way
+    expect(Math.abs(angleBetween(turned(0, 'Head'), turned(40, 'Head')) - 40)).toBeLessThan(2);
+    expect(Math.abs(angleBetween(turned(0, 'spine_03'), turned(40, 'spine_03')) - 8)).toBeLessThan(
+      2,
+    );
+    expect(Math.abs(angleBetween(turned(0, 'pelvis'), turned(40, 'pelvis')))).toBeLessThan(0.1);
+  });
+
+  it('kick: the foot behind and up, at the ball at the moment, high ahead after; the other foot down', () => {
+    // facing the field's +x, the world's +x; its right is the world's +z
+    // (the ball 0.5 m ahead, 0.15 m to the side of the foot)
+    const kick = (phase: number, kind: KickKind, right: boolean, way = 0) =>
+      kickOf(phase, kind, right, way, {
+        ballX: 0.5,
+        ballY: right ? 0.15 : -0.15,
+        ballRadius: 0.11,
+      });
+    const footAt = (kind: KickKind, right: boolean, phase: number, way = 0, name?: string) =>
+      nodeAt(
+        m,
+        acting({ kick: kick(phase, kind, right, way) }),
+        0,
+        name ?? (right ? 'foot_r' : 'foot_l'),
+      );
+    for (const right of [true, false]) {
+      const back = footAt(KickKind.Shot, right, -0.45);
+      expect(back.x, `back ${right}`).toBeLessThan(-0.3);
+      expect(back.y, `back ${right}`).toBeGreaterThan(0.4);
+      const moment = footAt(KickKind.Shot, right, 0);
+      expect(moment.x, `moment ${right}`).toBeGreaterThan(0.1);
+      expect(moment.y, `moment ${right}`).toBeLessThan(0.4);
+      const after = footAt(KickKind.Shot, right, 0.6);
+      expect(after.x, `after ${right}`).toBeGreaterThan(0.5);
+      expect(after.y, `after ${right}`).toBeGreaterThan(0.5);
+      // the other foot on the ground
+      const other = nodeAt(
+        m,
+        acting({ kick: kick(0, KickKind.Shot, right) }),
+        0,
+        right ? 'foot_l' : 'foot_r',
+      );
+      expect(other.y).toBeLessThan(0.2);
+    }
+    // sprinting into the kick: the other foot under the body, wherever the gait had it
+    const sprint = must(m.gaits[m.gaits.length - 1]).speed;
+    for (const gait of [0, 0.25, 0.5, 0.75]) {
+      const f = acting(
+        { kick: kick(0, KickKind.Shot, true) },
+        { motion: { gait, vx: sprint, vy: 0, ax: 0, ay: 0 } },
+      );
+      const x = nodeAt(m, f, 0, 'foot_l').x - nodeAt(m, f, 0, 'pelvis').x;
+      expect(Math.abs(x), `${gait}`).toBeLessThan(0.25);
+    }
+    // a shot swings farther than a pass, a pass than a touch
+    expect(footAt(KickKind.Shot, true, 0.6).y).toBeGreaterThan(footAt(KickKind.Pass, true, 0.5).y);
+    expect(footAt(KickKind.Pass, true, 0.5).y).toBeGreaterThan(footAt(KickKind.Tap, true, 0.3).y);
+    // a pass with the inside of the right foot: its toes turned to the right (+z)
+    const toes = footAt(KickKind.Pass, true, 0, 0, 'ball_r').sub(footAt(KickKind.Pass, true, 0));
+    const shotToes = footAt(KickKind.Shot, true, 0, 0, 'ball_r').sub(
+      footAt(KickKind.Shot, true, 0),
+    );
+    const turn = (Math.atan2(toes.z, toes.x) - Math.atan2(shotToes.z, shotToes.x)) / DEG;
+    expect(Math.abs(turn - 30)).toBeLessThan(10);
+    // kicked to the left: the follow-through to the left (-z)
+    expect(footAt(KickKind.Shot, true, 0.6, -30).z).toBeLessThan(
+      footAt(KickKind.Shot, true, 0.6).z - 0.2,
+    );
+  });
+
+  it('tackle with the hips low, the right leg ahead; sit down after a foul, back on the hands', () => {
+    const hips = nodeAt(m, acting({}), 0, 'pelvis').y;
+    const tackle = { phase: 1, last: 5 };
+    let f = acting({ tackle });
+    expect(nodeAt(m, f, 0, 'pelvis').y).toBeLessThan(0.6 * hips);
+    expect(nodeAt(m, f, 0, 'foot_r').x).toBeGreaterThan(0.5);
+    expect(nodeAt(m, f, 0, 'Head').x).toBeLessThan(nodeAt(m, f, 0, 'pelvis').x); // leaning back
+    f = acting({ tackle, fouled: { phase: 3, last: 5 } }); // over the tackle, down
+    const pelvis = nodeAt(m, f, 0, 'pelvis');
+    expect(pelvis.y).toBeLessThan(0.25);
+    expect(nodeAt(m, f, 0, 'Head').x).toBeLessThan(pelvis.x - 0.2);
+    for (const name of ['foot_l', 'foot_r']) {
+      const foot = nodeAt(m, f, 0, name);
+      expect(foot.x, name).toBeGreaterThan(pelvis.x + 0.4);
+      expect(Math.abs(foot.y), name).toBeLessThan(0.1);
+    }
+    for (const name of ['hand_l', 'hand_r']) {
+      const hand = nodeAt(m, f, 0, name);
+      expect(hand.x, name).toBeLessThan(pelvis.x);
+      expect(Math.abs(hand.y), name).toBeLessThan(0.1);
+    }
+  });
+
+  it('catch low bending down, high with the hands up, toward the ball; point with the arm on its side', () => {
+    const head = nodeAt(m, acting({}), 0, 'Head').y;
+    const caught = { phase: 1, hold: 5, way: 0, side: 0, height: 0 };
+    let f = acting({ caught });
+    for (const name of ['hand_l', 'hand_r']) {
+      // ahead, near the ground, where a rolling ball is
+      const hand = nodeAt(m, f, 0, name);
+      expect(hand.x, name).toBeGreaterThan(0.3);
+      expect(hand.y, name).toBeLessThan(0.3);
+    }
+    // bending the knees, the feet on the ground under the hips
+    for (const name of ['foot_l', 'foot_r']) {
+      const foot = nodeAt(m, f, 0, name);
+      expect(foot.y, name).toBeGreaterThan(0);
+      expect(foot.y, name).toBeLessThan(0.15);
+      expect(Math.abs(foot.x), name).toBeLessThan(0.3);
+    }
+    expect(nodeAt(m, f, 0, 'pelvis').y).toBeLessThan(0.9 * nodeAt(m, acting({}), 0, 'pelvis').y);
+    f = acting({ caught: { ...caught, height: 2 } });
+    for (const name of ['hand_l', 'hand_r']) {
+      expect(nodeAt(m, f, 0, name).y, name).toBeGreaterThan(head);
+    }
+    // toward the ball on the right (+z)
+    f = acting({ caught: { ...caught, way: 40 } });
+    expect(nodeAt(m, f, 0, 'hand_l').z).toBeGreaterThan(0.2);
+    // a ball 2 m to the right: leaning to it, most
+    expect(rollOf(f)).toBe(0);
+    const upright = nodeAt(m, f, 0, 'Head').z;
+    f = acting({ caught: { ...caught, way: 40, side: 2 } });
+    expect(rollOf(f)).toBe(CATCH_ROLL);
+    expect(nodeAt(m, f, 0, 'Head').z).toBeGreaterThan(upright + 0.3);
+    f = acting({ caught: { ...caught, way: 40, side: -1.25 } });
+    expect(rollOf(f)).toBe(-0.5 * CATCH_ROLL);
+    f = acting({ caught: { ...caught, way: 40, side: -1.25 }, fouled: { phase: 1, last: 5 } }); // down: not catching
+    expect(rollOf(f)).toBe(0);
+
+    // pointing far to the right: the right hand near the shoulder's height, to the right
+    const point = (way: number, distance = 20, more: Partial<FigureActions> = {}) =>
+      acting({ point: { way, distance }, ...more });
+    let p = point(90);
+    const shoulder = nodeAt(m, p, 0, 'upperarm_r');
+    const hand = nodeAt(m, p, 0, 'hand_r');
+    expect(hand.z - shoulder.z).toBeGreaterThan(0.45);
+    expect(Math.abs(hand.y - shoulder.y)).toBeLessThan(0.15);
+    // where it points whatever the neck turns the chest by (the head's way)
+    for (const neck of [0, 80, -80]) {
+      const q = point(30, 20, { neck });
+      const arm = nodeAt(m, q, 0, 'hand_r').sub(nodeAt(m, q, 0, 'upperarm_r'));
+      const way = Math.atan2(arm.z, arm.x) / DEG; // facing +x, the right is +z
+      expect(Math.abs(way - 30), `${neck}`).toBeLessThan(6);
+    }
+    // near the feet: the arm lower
+    expect(nodeAt(m, point(90, 1), 0, 'hand_r').y).toBeLessThan(shoulder.y - 0.3);
+    // to the left: the left arm, the right one down
+    p = point(-90);
+    expect(nodeAt(m, p, 0, 'hand_l').z - nodeAt(m, p, 0, 'upperarm_l').z).toBeLessThan(-0.45);
+    expect(nodeAt(m, p, 0, 'hand_r').y).toBeLessThan(shoulder.y - 0.3);
+    // behind on the right: the chest turned toward it, the head not, the hand behind
+    const facingOf = (g: FigureInstance, name: string) => {
+      const gl = globals(m.model, localPose(m, g, 0), [])[nodeIndex(m.model, name)] as Matrix4;
+      const z = new Vector3(0, 0, 1).transformDirection(gl);
+      return Math.atan2(z.x, z.z) / DEG;
+    };
+    const still = acting({});
+    p = point(170);
+    const turn = Math.min(POINT_TURN_MAX, (170 - POINT_TURN_FROM) * 0.5);
+    expect(
+      Math.abs(angleBetween(facingOf(still, 'spine_03'), facingOf(p, 'spine_03')) - turn),
+    ).toBeLessThan(2);
+    expect(Math.abs(angleBetween(facingOf(still, 'Head'), facingOf(p, 'Head')))).toBeLessThan(1);
+    expect(nodeAt(m, p, 0, 'hand_r').x).toBeLessThan(nodeAt(m, p, 0, 'pelvis').x - 0.3);
+    // not while kicking
+    p = point(90, 20, { kick: kickOf(0, KickKind.Shot, true) });
+    expect(nodeAt(m, p, 0, 'hand_r').z - shoulder.z).toBeLessThan(0.3);
+  });
+
+  it('take the kicking toes to the back of the ball at the moment, for either foot and any kick', () => {
+    const shot = { ...NO_ACTIONS, kick: kickOf(0, KickKind.Shot, true) };
+    expect(reachOf(shot)).toBe(1);
+    expect(reachOf({ ...shot, kick: kickOf(-REACH_BEFORE, KickKind.Shot, true) })).toBe(0);
+    expect(reachOf({ ...shot, kick: kickOf(REACH_AFTER, KickKind.Shot, true) })).toBe(0);
+    expect(reachOf({ ...shot, tackle: { phase: 0, last: 3 } })).toBe(0); // tackling, not kicking
+    for (const kind of [KickKind.Tap, KickKind.Pass, KickKind.Shot]) {
+      for (const right of [true, false]) {
+        // the figure at (2, 1) facing the field's +y; the ball 0.5 m ahead, 0.15 m to the side
+        const kick = kickOf(0, kind, right, 0, {
+          ballX: 2 + (right ? -0.15 : 0.15), // the right of facing +y is -x
+          ballY: 1.5,
+          dirX: 0,
+          dirY: 1,
+          ballRadius: 0.11,
+        });
+        const f = acting({ kick }, { x: 2, y: 1, body: 90 });
+        const target = kickTarget(kick);
+        expect(target.distanceTo(new Vector3(kick.ballX, 0.11, 1.39))).toBeLessThan(1e-5);
+        const toes = nodeAt(m, f, 0, right ? 'ball_r' : 'ball_l');
+        expect(toes.distanceTo(target), `${kind} ${right}`).toBeLessThan(0.03);
+        // the knee bends forward, not back (not behind the line from the hip to the ankle)
+        const hip = nodeAt(m, f, 0, right ? 'thigh_r' : 'thigh_l');
+        const knee = nodeAt(m, f, 0, right ? 'calf_r' : 'calf_l');
+        const ankle = nodeAt(m, f, 0, right ? 'foot_r' : 'foot_l');
+        const leg = ankle.clone().sub(hip);
+        const t = knee.clone().sub(hip).dot(leg.clone().normalize()) / leg.length();
+        const line = hip.clone().addScaledVector(leg, t);
+        expect(knee.z - line.z).toBeGreaterThan(-0.02);
+      }
+    }
+    // a ball too far: the leg stretched toward it, nearer than without
+    const far = kickOf(0, KickKind.Pass, true, 0, { ballX: 1.6, ballY: 0.2, ballRadius: 0.11 });
+    const target = kickTarget(far);
+    const reached = nodeAt(m, acting({ kick: far }), 0, 'ball_r').distanceTo(target);
+    const hardly = nodeAt(m, acting({ kick: { ...far, phase: -0.39 } }), 0, 'ball_r').distanceTo(
+      target,
+    );
+    expect(reached).toBeLessThan(0.9 * hardly);
   });
 });

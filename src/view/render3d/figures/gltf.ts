@@ -24,9 +24,8 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { MAX_PLAYER } from '../../../core/constants';
-import { gaitTableOf, STILL } from './gait-table';
+import { type ActionContext, readActions } from './figure-actions';
 import {
-  actOver,
   type FigureInstance,
   type FigureMotionModel,
   localPose,
@@ -34,11 +33,12 @@ import {
   modelMatrix,
   type MotionClips,
   motionOf,
+  weightsOf,
 } from './figure-motion';
 import type { FigureInput, Figures, FigureState, FigureTime } from './figures';
+import { gaitTableOf, STILL } from './gait-table';
 import { boneBox } from './head-center';
 import { HumanBone, HumanoidRig, quaterniusBoneNames } from './humanoid';
-import { poseOf } from './pose';
 import { modelOf, type NodeTransform } from './skeleton';
 import mannequinUrl from './models/Mannequin.glb?url';
 
@@ -108,6 +108,12 @@ export class GltfFigures implements Figures {
     const drawn = new Set<number>();
     const table = time.store ? gaitTableOf(time.store, m.strides, time.step) : null;
     const seconds = (time.frameIndex + time.alpha) * time.step;
+    const context: ActionContext = {
+      catchBanCycle: time.catchCycles,
+      goalWidth: time.goalWidth,
+      ballRadius: time.ballRadius,
+      flight: time.flight,
+    };
     for (const input of players) {
       const f = this.figures[input.index];
       if (!f) {
@@ -117,6 +123,16 @@ export class GltfFigures implements Figures {
       const p = input.player;
       const motion =
         table?.motion(input.index, time.frameIndex, time.next !== undefined, time.alpha) ?? STILL;
+      // What it does besides walking, from the frames around (figure-actions.ts).
+      const actions = readActions(
+        time.store,
+        input.index,
+        time.frameIndex,
+        time.next !== undefined,
+        time.alpha,
+        p,
+        context,
+      );
       const figure: FigureInstance = {
         index: input.index,
         x: p.x,
@@ -124,23 +140,17 @@ export class GltfFigures implements Figures {
         body: p.body,
         height: input.height,
         motion,
+        actions,
       };
-      // The actions over the clips, as before (pose.ts), at the gait's phase.
-      const action = poseOf(p, input.index, motion.gait * 2 * Math.PI, time);
-      if (action.action === 'kick') {
-        ++counts.kicks;
-      } else if (action.action === 'tackle') {
-        ++counts.tackles;
-      } else if (action.action === 'catch') {
-        ++counts.catches;
-      } else if (action.action === 'fouled') {
-        ++counts.fouled;
-      }
-      const local = localPose(m, figure, seconds, (pose) =>
-        actOver(m.rig, pose, action, p.point !== undefined),
-      );
+      // Counted while their poses count (rcssmonitor's View3DState).
+      const w = weightsOf(actions);
+      counts.kicks += w.kick > 0 ? 1 : 0;
+      counts.tackles += w.tackle > 0 ? 1 : 0;
+      counts.fouled += w.fouled > 0 ? 1 : 0;
+      counts.catches += w.caught > 0 ? 1 : 0;
+      const local = localPose(m, figure, seconds);
       this.put(f, local);
-      f.root.matrix.copy(modelMatrix(m, figure, action.drop, this.place));
+      f.root.matrix.copy(modelMatrix(m, figure, this.place));
       f.root.matrixWorldNeedsUpdate = true;
       f.root.visible = true;
       for (const mat of f.jersey) {

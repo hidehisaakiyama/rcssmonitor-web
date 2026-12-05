@@ -556,7 +556,9 @@ test('switches the cameras', async ({ page }) => {
   await expect(page.locator('#camera-select')).toHaveValue('free');
 });
 
-test('shows a live game one cycle behind, to move smoothly', async ({ page }) => {
+test('shows a live game two cycles behind, to move smoothly', async ({ page }) => {
+  // Two cycles, as rcssmonitor 20: the figures' actions start up to a cycle
+  // before the frame before their bit's (docs/plan/2026-12-05-00_figure-motion.md D5).
   const server = await ReplayServer.fromFile(fixture('json-sample.rcg.gz'), {
     host: '127.0.0.1',
     interval: 200,
@@ -575,7 +577,7 @@ test('shows a live game one cycle behind, to move smoothly', async ({ page }) =>
           hook(page, (h) => {
             const r = h.field.renderer.inspect?.();
             const count = (h.playback as unknown as { frameCount: number }).frameCount;
-            return count >= 3 && r?.frameIndex === count - 2;
+            return count >= 4 && r?.frameIndex === count - 3;
           }),
         { intervals: [50] },
       )
@@ -584,8 +586,8 @@ test('shows a live game one cycle behind, to move smoothly', async ({ page }) =>
     // known yet (docs/plan/2026-12-03-01_ball-flight-live-delay.md 4.1, S14).
     expect((await scene(page))?.ballFlight).toMatchObject({ on: true, active: false });
     // The time drawn goes on by a clock (docs/plan/2026-12-02-00_desktop-port.md
-    // §F): never back, between the frame before the newest and the newest
-    // (two before, just after a frame came).
+    // §F): never back, between two frames before the newest and the newest
+    // (three before, just after a frame came).
     const times = await page.evaluate(
       () =>
         new Promise<number[][]>((resolve) => {
@@ -608,7 +610,7 @@ test('shows a live game one cycle behind, to move smoothly', async ({ page }) =>
     );
     times.forEach(([time = NaN, count = NaN], i) => {
       expect(time).toBeGreaterThanOrEqual(times[i - 1]?.[0] ?? 0);
-      expect(time).toBeGreaterThanOrEqual(count - 3);
+      expect(time).toBeGreaterThanOrEqual(count - 4);
       expect(time).toBeLessThanOrEqual(count - 1);
     });
   } finally {
@@ -2189,9 +2191,12 @@ test('plays the figures from the log: fouls, and the same pose however a frame i
   };
 
   // In cycle 151 the right 5 tackles the left 10 with a foul: the tackler
-  // slides in that cycle only, as rcssserver does not hold it, and the
-  // fouled player is down while held (foul_cycles, 5).
-  expect(await figures(150)).toMatchObject({ tackles: 1, fouled: 1 });
+  // slides in from the frame before (the moment) and gets up as it goes on,
+  // as rcssserver does not hold it; the fouled player falls after the
+  // tackler slid in, a cycle after the moment, and is down while held
+  // (foul_cycles, 5). As rcssmonitor 20 (docs/plan/2026-12-05-00_figure-motion.md 4.2).
+  expect(await figures(150)).toMatchObject({ tackles: 1, fouled: 0 });
+  expect(await figures(151)).toMatchObject({ tackles: 1, fouled: 1 });
   // Drawn again and again (as while a camera glides after a step), the
   // heads, the tackler and the fouled player stay as they are: the turns
   // over the clips are not put on top of the last ones.
