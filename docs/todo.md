@@ -53,6 +53,8 @@
   - 文脈はそのままで GPU の資源を作り直す操作 (コードで確かめた): ウィンドウの大きさを変える・全画面にする (描画の先のバッファを取り直す。Smooth Edges がオンならマルチサンプリングのバッファも)、Shadows の切り替え (光を受ける材質のシェーダを作り直す。Detailed は 4096×4096 の影の地図を作る)、Grass の切り替え (シェーダ)、人型のモデルの切り替え (読み込みと写し、捨てる)、フィールドの見た目や背番号の文字 (テクスチャを送り直す)。
   - アプリでできること: Smooth Edges の切り替えで文脈を作り直さない (次に開いたときから効かせる、二つの文脈を使い回す、rcssmonitor のように一つの文脈のままマルチサンプリングの描き先に描く、のどれか)。Linux で AMD の GPU と Chrome を使う人向けに、README に回避策 (ANGLE を Vulkan にする、Firefox を使う) を書く。
   - → 2026-12-05 にユーザが決めた: Smooth Edges は、切り替えても文脈を作り直さず、次にページを開いたときから効かせる。そのことを設定ダイアログに出す (ツールチップなどでよい)。README に、Chrome の問題であることと回避策を書く。人型の計画 (RMW-06) の Phase 5 を終えてから、新しい計画書で行う。作業に取りかかるときに、ユーザにあらためて確かめる。
+  - → 2026-12-06 にユーザがあらためて確かめ、計画書 [`2026-12-06-00_smooth-edges.md`](plan/2026-12-06-00_smooth-edges.md) を作った。3D を表示した後に切り替えたときは、ステータスバーにも知らせる。
+  - 残ること (2026-12-06。計画書 [`2026-12-06-00_smooth-edges.md`](plan/2026-12-06-00_smooth-edges.md) §8 で対象外にした): Smooth Edges のほかのきっかけ (上の「文脈はそのままで GPU の資源を作り直す操作」と、切り替えずに見ているうちに起きたこと) と、`webglcontextlost` の扱い。Smooth Edges を直した版のふだんの Chrome で、また起きるかを見る。起きたら、どの操作がきっかけかを調べ、扱いを決める。
 
 ## 3. 将来の拡張
 
@@ -141,8 +143,10 @@ rcssmonitor の 3D の計画で決めたこと。詳しくは 3D の計画 §0.2
 
 ## 5. ほかのプロジェクトへの報告
 
-- [ ] 移植のときに直した rcssmonitor の不具合 10 件を、rcssmonitor に Issue として報告する (開発計画 §6 の表)。
-- [ ] asio 版 rcssserver で見つかった問題 3 件 (`dispcard` / `dispdiscard` の unum の範囲検査、`change_player_type` の比較文字列、JSON 文字列のエスケープ) を、サーバ側で検討してもらう (開発計画 §6)。
+- [x] 移植のときに直した rcssmonitor の不具合 10 件を、rcssmonitor に Issue として報告する (開発計画 §6 の表)。
+  - → 2026-12-06 に rcssmonitor の develop (`d68ce41`) のコードで確かめると、10 件とも 2026-11-11〜12 に rcssmonitor の側で直してあったので、報告は要らなかった。直したコミット: ライブの 65,535 フレームの上限 `fbbdf60`、JSON の view quality `6cd8f8e`、JSON の未知のキー `0bf9ee3`、`foul_push_r` `74baac7`、Change Playmode の back_pass `65ded7a`、設定ダイアログの Fix `4a79a2a`、Illegal Defense の色の初期値 `1be43fb`、テキスト rcg のチームグラフィックの長い文字列 `c3f4185`、オフサイドライン `b845363`、キーパーのキャッチ範囲の色 `cbf8c13`。
+- [x] asio 版 rcssserver で見つかった問題 3 件 (`dispcard` / `dispdiscard` の unum の範囲検査、`change_player_type` の比較文字列、JSON 文字列のエスケープ) を、サーバ側で検討してもらう (開発計画 §6)。
+  - → 2026-12-06 に、rcssserver の develop (`8f1097c`) のコードでまだあることを確かめ、Issue として報告した: https://github.com/rcsoccersim/rcssserver/issues/157 (`dispcard` / `dispdiscard` の unum)、https://github.com/rcsoccersim/rcssserver/issues/158 (`change_player_type`)、https://github.com/rcsoccersim/rcssserver/issues/159 (JSON 文字列の制御文字)。あわせて、待ち受けのアドレスを指定するオプションを要望した (https://github.com/rcsoccersim/rcssserver/issues/160)。
 
 ## 6. 開発の進め方
 
