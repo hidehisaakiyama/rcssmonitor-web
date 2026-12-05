@@ -131,6 +131,7 @@ import {
   TRAIL_WIDTH,
 } from './ball-aids';
 import { fieldTextureKey, paintFieldTexture } from './field-texture';
+import type { FigureBodies } from './figures/figure-looks';
 import {
   type FigureInput,
   type Figures,
@@ -475,6 +476,7 @@ export class Render3D implements FieldRenderer {
   private playerModel: PlayerModel = 'simple';
   /** figure_scale_3d: how much larger than life the figures are. */
   private figureScale: number = FIGURE_SCALE_3D.default;
+  private figureBodies: FigureBodies = 'mixed';
   private figures: Figures | null = null;
   private figureInputs: FigureInput[] = [];
   private readonly cards: Sprite[] = [];
@@ -1324,8 +1326,9 @@ export class Render3D implements FieldRenderer {
   }
 
   /**
-   * The players as the cylinders (simple) or as human figures (figures/),
-   * whose model is loaded when chosen (the cylinders until it is ready).
+   * The players as the cylinders (simple) or as human figures (figures/):
+   * the Mannequin, or the human bodies (each player its own); the models
+   * are loaded when chosen (the cylinders until they are ready).
    */
   setPlayerModel(model: PlayerModel): void {
     if (model === this.playerModel) {
@@ -1346,11 +1349,27 @@ export class Render3D implements FieldRenderer {
       this.scene.add(f.group);
       this.onInvalidate?.();
     };
-    if (model === 'figure') {
+    if (model !== 'simple') {
       void import('./figures/gltf').then((m) => {
-        use(new m.GltfFigures(m.MANNEQUIN, () => this.onInvalidate?.()));
+        const pack = model === 'human' ? m.HUMAN : m.MANNEQUIN;
+        const f = new m.GltfFigures(pack, () => this.onInvalidate?.());
+        f.setBodies(this.figureBodies);
+        use(f);
       });
     }
+    this.onInvalidate?.();
+  }
+
+  /**
+   * Which human bodies the players get (figure_bodies_3d): men and women
+   * mixed, or one of them (docs/plan/2026-12-05-00_figure-motion.md 4.5).
+   */
+  setFigureBodies(bodies: FigureBodies): void {
+    if (bodies === this.figureBodies) {
+      return;
+    }
+    this.figureBodies = bodies;
+    this.figures?.setBodies(bodies);
     this.onInvalidate?.();
   }
 
@@ -1934,7 +1953,14 @@ export class Render3D implements FieldRenderer {
         this.bodies.setMatrixAt(cylinders, o.matrix);
         this.bodies.setColorAt(cylinders, color);
       } else {
-        figureInputs.push({ index: i, player: p, color: color.clone(), height: h.figure });
+        figureInputs.push({
+          index: i,
+          player: p,
+          color: color.clone(),
+          height: h.figure,
+          team: frame?.teams[p.side === Side.Left ? 0 : 1].name ?? '',
+          certainty: seen.unum,
+        });
       }
 
       o.position.set(p.x, h.head, p.y);

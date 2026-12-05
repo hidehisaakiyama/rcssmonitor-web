@@ -18,7 +18,7 @@
 | 2 | 動作とライブの 2 サイクル遅れ (§4.2。D2、D5、S13、S14) | 4.2.2 (2026-12-05) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/57 |
 | 3 | 後ろと横の歩きと走り、その場の向き変え (§4.3。D4、D8、S6、S15) | 4.3.2 (2026-12-05) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/58 |
 | 4 | 動作のクリップ (§4.4。D8、S6、S16) | 4.4.2 (2026-12-05) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/59 |
-| 5 | 人の体と個性 (§4.5。D3、D8、S6、S7、S9) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/60 |
+| 5 | 人の体と個性 (§4.5。D3、D8、S6、S7、S9、S17〜S19) | 4.5.2 (2026-12-05) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/60 |
 
 ## 1. 目的と方針
 
@@ -187,16 +187,19 @@ Web 版のマネキンと同じ手順 (glTF-Transform 4.5 の `resample` と `me
 | S14 | 点検用の状態 (`inspect()`) の動作の数は、rcssmonitor の `View3DState` と同じく、その動作の姿勢が効いている (重みが 0 より大きい) 人型を数える。前の版の `pose.ts` と `figures.ts` の `actionRun()`、`curve()` は、`figure-actions.ts` と `figure-motion.ts` に替わったので消す (2026-12-05、Phase 2) | E2E テストが、rcssmonitor と同じ時刻で動作を確かめられる。使わなくなったものを残さない |
 | S15 | BVH のテストは、rcssmonitor の `test_bvh_model` のうち、移した道筋のものだけを移す。`mannequin` (マネキンの歩きを mixamo などの名前、cm、回転の順、上の軸を変えて BVH に書いたもの) と `blender` (Blender が書き出した BVH) は移さない。`settled` (撮った部屋からの落ち着け) は、BVH を書く道具 (`test_bvh.h`) を移さず、同梱の 4 本で確かめる。Phase 4 の `inPlace` のうち、クリップをその場に留める部分は、Phase 3 で使うので先に移す (2026-12-05、Phase 3) | 移さないテストは、xsens と quaternius のほかの骨格の既成と、上の軸や向きの補正 (S1。W9) を確かめるもの。同梱の 4 本は y が上で、補正は何もしない (照らし合わせで、rcssmonitor と同じ姿勢になることを確かめた) |
 | S16 | `Actions.glb` は、glTF-Transform 4.5.1 の `meshopt` だけで圧縮する。S6 の `resample` はしない (2026-12-05、Phase 4) | 両方を測った。`meshopt` だけでは 62,412 バイトで、圧縮前のクリップとの差は役割の回転で 7.3×10⁻⁵ rad、腰で 3.5×10⁻⁴ (腰の高さの単位)。`resample` も掛けると 65,916 バイトに増え、回転の差は 9.0×10⁻⁴ rad に増えた (キーの時刻がそろわなくなり、圧縮が効きにくくなる) |
+| S17 | 人の体は、glTF-Transform 4.5.1 の `meshopt` で、骨の重みも量子化して (8 ビット) 圧縮する。重みを量子化しないで圧縮する案は採らない (2026-12-05、Phase 5 の初め。3.3) | 照らし合わせの道具で、rcssmonitor のファイルと塗り分けを比べた。圧縮した男性の体は、7,281 頂点のうち塗り分けが 2 頂点、頭皮の印が 3 頂点だけ違い、女性の体は同じだった。どれも境目の上の頂点で、見た目は変わらない。大きさは 585 kB → 156 kB、858 kB → 200 kB |
+| S18 | 人の体の描き方: 選手ごとに、要るようになった体のモデルを写して持つ (今のマネキンと同じ。男女を切り替えた選手は両方を持つ)。髪型とひげは、メッシュの表示の切り替えで出し分ける (rcssmonitor は頂点シェーダで消す)。写しの骨格は、メッシュごとに分けず、1 体に 1 つにする (メッシュごとの骨格のずれは、そのメッシュの bind の行列に畳み込む) (2026-12-05、Phase 5 の初め。3.3) | 写しは three.js の `SkeletonUtils.clone()` でそのまま作れ、姿勢を骨に書く作り (S10) が変わらない。表示の切り替えなら、描かないメッシュの頂点を処理しない。glTF の体はメッシュ (体、眉、目、髪型) ごとに骨格を持ち、そのまま写すと 1 体に骨のテクスチャが 4〜5 枚でき、22 体で 90 枚を毎フレーム GPU に送っていた。1 つにまとめると 22 枚になる。まとめても頂点の位置は 1.8×10⁻⁷ m 以内で変わらない |
+| S19 | 体の仕様 (どのファイルか、どの材質をどう塗るか、髪型、ひげ。rcssmonitor の `FigureBodySpec`) は、three.js と素材を読み込まない `figure-packs.ts` に置く。素材の読み込みは `gltf.ts` に置く (2026-12-05、Phase 5) | 単体テストの型検査 (Node.js の設定) は、Vite の `?url` の読み込みを扱えない。`gltf.ts` を読まずに、テストから体の仕様を使えるようにする |
 
 ### 3.3 Phase の初めに決めること
 
 - **Phase 1:** (2026-12-05 に決めた。S10、D9、4.1.2)
   - **骨の行列の書き方:** 骨 (`Bone`) の回転と位置を書いて three.js に行列を求めさせるか、rcssmonitor と同じく自分で求めた行列を `Skeleton.boneMatrices` に直接書くか。ブラウザで 22 体の 1 フレームの CPU の時間を測って決める。→ 骨に書いて three.js に求めさせる (S10)。差は 1 フレームに 0.1 ms ほどだった。
   - **rcssmonitor との照らし合わせ:** 単体テストの場面と値に加えて、宙を飛ぶボールの計画のように、rcssmonitor のコードを組んだ道具で同じログの姿勢を比べるか。rcssmonitor の人型は Qt の算術型に依存するので、道具は Qt とリンクして組むことになる。→ 道具を作る (D9)。
-- **Phase 5:**
-  - **大きさと重さ:** 圧縮した人の体を入れた単一 HTML の大きさと、GPU で動かしたブラウザで 22 体を描く重さ (`fps_3d` の GPU の時間) を測り、進めてよいかをユーザが確かめる (D3)。
-  - **量子化:** 圧縮で骨の重みが 8 ビットになる。ユニフォームの塗り分け (重みの 0.5 の境) と頭皮の印が、rcssmonitor と同じに塗れるかを確かめる。違えば、重みを量子化しないで圧縮する。
-  - **描き方:** 選手ごとにモデルを複製するか (今のマネキンと同じ)、体ごとにまとめるか。髪型の出し分けを、メッシュの表示の切り替えにするか、rcssmonitor と同じく頂点シェーダで消すか。
+- **Phase 5:** (2026-12-05 に決めた。S17、S18、4.5.2)
+  - **大きさと重さ:** 圧縮した人の体を入れた単一 HTML の大きさと、GPU で動かしたブラウザで 22 体を描く重さ (`fps_3d` の GPU の時間) を測り、進めてよいかをユーザが確かめる (D3)。→ 単一 HTML は 2,141,581 バイト (ユニフォームを塗る前。見込みの約 2.2 MB のとおり)。ユーザが Chrome (GPU) で測ると、4K の画面の全画面に近い大きさで 45〜50 fps、1 フレームの GPU の時間は 10 ms 前後で、rcssmonitor と同じくらいだった。Smooth Edges をオフにすると 60 fps 出た。ユーザが確かめて、進めた。
+  - **量子化:** 圧縮で骨の重みが 8 ビットになる。ユニフォームの塗り分け (重みの 0.5 の境) と頭皮の印が、rcssmonitor と同じに塗れるかを確かめる。違えば、重みを量子化しないで圧縮する。→ ほぼ同じに塗れたので、量子化したまま圧縮する (S17)。
+  - **描き方:** 選手ごとにモデルを複製するか (今のマネキンと同じ)、体ごとにまとめるか。髪型の出し分けを、メッシュの表示の切り替えにするか、rcssmonitor と同じく頂点シェーダで消すか。→ 選手ごとに複製し、髪型はメッシュの表示の切り替えで出し分ける。写しの骨格は 1 体に 1 つにする (S18)。
 
 ## 4. 設計
 
@@ -452,6 +455,45 @@ rcssmonitor の 7-4 (人の体) と 7-5 に当たる。初めに 3.3 の項目�
 - **出典** (D8): Universal Base Characters Standard (Quaternius、CC0)。Human を選んだときは、マネキンのモーションの出典も出す (rcssmonitor と同じ)。
 - **文書:** `docs/parity.md`、README、`models/README.md`。
 
+#### 4.5.2 実装 (2026-12-05)
+
+- **Phase の初めに決めること (3.3):** 大きさと重さはユーザが確かめた。量子化したまま圧縮する (S17)。選手ごとに複製し、髪型はメッシュの表示で出し分け、写しの骨格は 1 体に 1 つ (S18)。
+- **計画から決めたこと:** 体の仕様を、three.js と素材を読み込まないモジュールに置く (S19)。
+- **入れたもの** (`src/view/render3d/figures/`):
+  - `figure-motion.ts`: 描く体 (`FigureBody`。rcssmonitor の `Figures3D::Body`)。モーションのモデルも体の 1 つ (`motionOf()` の返す値)。
+    - 体の読み込み (`loadBody()`): 役割、手足を下ろす回転、モーションの同じ名前の骨、歩幅の倍率 (前向きのクリップを体に載せて測った速さの、マネキンでの速さとの比の平均。`analyzeGait()` に体を渡す)。
+    - 体の骨 (`bodyNodes()`): モーションの骨が静止から回った分だけ、体の骨を体の静止から回す。役割の骨は、その後で役割の層が置く。
+    - 歩いた周期を体の歩幅で割って位相にし、首、動作の姿勢、キックの足の IK、置き場所 (`modelMatrix()`。体の高さで拡大する) を描く体で作る。
+  - `figure-looks.ts` (新規。rcssmonitor の `FigureLooks`): 選手ごとの見た目 (体、髪型とひげ、肌の色、髪の色)。種はチーム名の UTF-8、`|`、サイド、背番号の FNV-1a (64 ビット)、乱数は splitmix64 で、BigInt で計算する (S7)。標準の見た目と、確かさで混ぜること (`blendLook()`)。
+  - `figure-packs.ts` (新規。S19): マネキンと人の体の仕様 (`BodySpec`)、髪型とひげのビット (`bitOf()`)、見た目を選ぶための体の一覧 (`castOf()`)。
+  - `figure-uniform.ts` (新規。rcssmonitor の `figure_uniform`): 頂点の部位 (`paintParts()`)、境目の面と襟 (`cutsOf()`)、頭皮の印 (`paintScalp()`。格子に分けて近くの三角形だけを調べる)、部位と塗り分けと色 (`partAt()`、`regionAt()`、`colorOf()`)。
+  - `figure-material.ts` (新規。S9): ユニフォームの式を、three.js の標準の材質に `onBeforeCompile` で差し込む。式は rcssmonitor の `skinned.frag` を移したもの。短パンの暗さは sRGB で掛ける。差し込む先の部品の名前 (`UNIFORM_ANCHORS`) を単体テストで確かめる。
+  - `body-skin.ts` (新規): 体のメッシュの頂点を、静止の姿勢で模型の座標に読む (`getVertexPosition()`。量子化した位置も戻す)。法線は、骨の変換を方向として掛けて読む。骨は `modelOf()` の番号で持つ。ユニフォームの頂点の属性 (静止の位置、部位、頭皮の印) を形に足す。
+  - `gltf.ts`: マネキン (`MANNEQUIN`) と人の体 (`HUMAN`) のパック。モーション、動作のクリップ、体を並行して読む。選手ごとに、要るようになった体を写す。材質を、チームの色、髪の色、ユニフォームに分けて塗る。髪型とひげはメッシュの表示で出し分ける (S18)。
+  - `figures.ts`、`render3d.ts`: 人型の種類を `simple`、`mannequin`、`human` にした。人型にチーム名と背番号の確かさを渡す。体の選び方 (`setFigureBodies()`)。点検用の状態 (`inspect()`) に、選手ごとの体と髪型を足した。読み込みが済んだか (`ready`) は、描いたかではなく、読み込みの状態で答える。
+  - `settings.ts`: 選択肢の設定に、前の版の値の読み替え (`aliases`) を足し、`player_model_3d` の `figure` を `mannequin` として読む (D3)。`figure_bodies_3d` (既定 `mixed`)。Players & Ball タブの Default で戻る。
+  - `config-dialog.ts`: Model を Simple、Mannequin、Human にし、Bodies を足した (Human のときだけ選べる)。Model の下の出典の行とツールチップを、選んだ人型の出典にする。
+  - `credits.ts`、`help-dialogs.ts`: Universal Base Characters の出典を足した。Human の出典は、体とマネキンのモーションの出典。About には 4 つの出典を出す。
+  - `models/`: `BaseCharacterMale.glb` (156,196 バイト)、`BaseCharacterFemale.glb` (199,960 バイト)。`README.md` に出典と圧縮の手順を書いた。
+- **GPU の資源の扱い** (作業中に、Chrome でデスクトップが落ちたことから見直した。`docs/todo.md` §2):
+  - 人型のモデルを切り替えるたびに、読み込んだモデルの形と、選手ごとの骨格の骨のテクスチャを捨てていなかった (前の版のマネキンでも同じ)。捨てるようにした。
+  - 写しの骨格を 1 体に 1 つにした (S18)。
+  - これらは落ちる原因ではなかった。Chrome の GPU のプロセスと、Ubuntu 24.04 の Mesa (radeonsi) の組み合わせの不具合と見ている。Smooth Edges の切り替えで WebGL の文脈を作り直すことが、きっかけの 1 つになっている。ANGLE を Vulkan にした Chrome と、Firefox では落ちなかった。ユーザが、Smooth Edges を次にページを開いたときから効かせることにした。この計画の後に、新しい計画書で行う (`docs/todo.md` §2)。
+- **rcssmonitor との照らし合わせ** (D9。道具に `looks` と `uniform` を足した):
+  - 選手の見た目 (チーム名 10 (空と日本語を含む) × サイド 2 × 背番号 11 × 体の選び方 3 の 660 通りと、標準の見た目): 体と髪型は同じ、色の差は単精度の丸めの内。
+  - ユニフォーム (rcssmonitor の圧縮していないファイルで): 境目の面の差は 4×10⁻⁷ m、頂点の部位の差は 2×10⁻⁷ で、塗り分けと頭皮の印は全頂点で同じ。圧縮した体では、男性の 7,281 頂点のうち塗り分けが 2 頂点、頭皮の印が 3 頂点だけ違い、女性は同じ (S17)。
+  - 体の歩幅の倍率: 男性 1.0391、女性 1.0413 (rcssmonitor の記録の 1.039、1.041 と同じ)。
+- **テスト:**
+  - 単体テスト:
+    - `figure-looks.test.ts` (新規): rcssmonitor の `test_figure_looks` の `standards`、`own`、`blended`、同梱のパックの体の一覧、ほかのパックの体の選び方。種と見た目が rcssmonitor と同じ値になること (S7)。
+    - `figure-uniform.test.ts` (新規): `test_figure_uniform` の `plane`、`parts`、`regions`、`scalpSynthetic`、`scalpBodies`、`colors`、`body` (肩の上がシャツになることを含む)。差し込む先のシェーダの部品の名前 (S9)。体の材質の塗り方。体の頂点と法線を静止の姿勢で読むこと。襟の幅が rcssmonitor の値と 1 mm 以内であること。
+    - `figure-motion.test.ts`: `test_figures_3d` の `humanBody` (4 件に分けた。歩幅、高さと立ち方、前と後ろへ歩いて足が滑らないこと、キックの足とファウルの後に座ること)。役割のない骨 (指) を体の静止から回すこと、動作で置いた腿の向きがマネキンと同じことの 2 件を足した。
+    - `settings.test.ts`: `player_model_3d` の読み替えと `figure_bodies_3d`。
+    - 単体テストの資産の読み込み (`figure-assets.ts`) で、人の体も読む (`loadHumanBodies()`)。
+    - 確かめる箇所を一時的に壊すと失敗することを確かめた (24 通り: 体の歩幅とその使い方、体の骨、動作と IK を描く体で作ること、置き場所の拡大、袖、裾、靴下、襟の幅と中央値と広がり、腕の部位、頭皮の印の条件 2 つ、短パンの色、髪型のビット、法線の読み方 2 つ、髪型の数、シェーダの差し込み、肌の色の混ぜ方、背番号の取り出し)。はじめは 5 通りを見逃したので、rcssmonitor の `body` の、肩の上がシャツになることを移し、襟の幅、法線、指、腿のテストを足した。背番号を下位 4 ビットで取る変更だけは失敗しないが、背番号 (1〜11) では同じ結果になる。
+  - E2E テスト: 設定ダイアログの Model と Bodies、出典、Default のツールチップ、About の 4 つの出典 (`settings.spec.ts`)。前の版の `figure` をマネキンとして読むこと、Human で男女の体を描き、Bodies で女性だけ、男性だけにできること、シェーダのエラーが出ないこと (`view3d.spec.ts`)。
+- **確かめたこと:** lint、format:check、型検査、単体テスト 52 ファイル 637 件、2 つのビルド、Chromium の E2E テスト 101 件が通った。単一 HTML は 2,153,771 バイト (Phase 4 から 494 kB 増。人の体の base64 が 475 kB)。Chromium で、ユニフォームが塗られていること (写真) と、人型のモデルを 4 往復切り替えても形とテクスチャの数が増えないことを確かめた。
+
 ## 5. Phase
 
 | # | 作業 | 完了条件 |
@@ -492,6 +534,7 @@ rcssmonitor の 7-4 (人の体) と 7-5 に当たる。初めに 3.3 の項目�
     - `figure-uniform.test.ts` (新規): `test_figure_uniform` の `plane`、`parts`、`regions`、`scalpSynthetic`、`scalpBodies`、`colors`、`body`。
     - `figure-motion.test.ts` に `humanBody` を足す。差し込む先のシェーダの部品の名前 (S9)。
     - `settings.test.ts` に `player_model_3d` の読み替えと `figure_bodies_3d` を足す。
+    - → 2026-12-05 に足した (4.5.2)。シェーダの部品の名前は `figure-uniform.test.ts` で確かめる。
   - **全長の試合ログ** (`test/fixtures/full/`) があるときだけ: 歩いた周期の表を作る時間、22 体の姿勢を作る時間、足踏みの歩数。→ 2026-12-05 に `figure-full-logs.test.ts` に足した (Phase 3。4.3.2)。
 - **E2E テスト** (`view3d.spec.ts`):
   - 今の 3 つのテスト (人型と円柱の描き分け、同じ姿勢、人型の後の円柱) を保つ。同じ姿勢のテストは、どの Phase でも通す。
@@ -516,6 +559,7 @@ rcssmonitor の 7-4 (人の体) と 7-5 に当たる。初めに 3.3 の項目�
 | `src/view/render3d/figures/figure-actions.ts` (新規) | 動作の読み取り (Phase 2) |
 | `src/view/render3d/figures/bvh.ts` (新規) | BVH の読み込み (Phase 3) |
 | `src/view/render3d/figures/figure-looks.ts`、`figure-uniform.ts` (新規) | 見た目、ユニフォーム、頭皮 (Phase 5) |
+| `src/view/render3d/figures/figure-packs.ts`、`figure-material.ts`、`body-skin.ts` (新規) | 体の仕様 (S19)、ユニフォームのシェーダ (S9)、体のメッシュの読み込み (Phase 5。2026-12-05 に足した。4.5.2) |
 | `src/view/render3d/figures/figures.ts`、`gltf.ts`、`pose.ts` | AnimationMixer をやめ、新しい層で描く (Phase 1)。`pose.ts` は `figure-motion.ts` に移して消す見込み。→ Phase 2 で消した (S14)。人の体の描画 (Phase 5) |
 | `src/view/render3d/figures/models/` | BVH 4 本 (Phase 3)、`Actions.glb` (Phase 4)、`BaseCharacterMale.glb`、`BaseCharacterFemale.glb` (Phase 5)、`README.md` |
 | `src/view/render3d/render3d.ts`、`scene-math.ts` | 大きさ、当たり判定、簡易な影、背番号、目の高さ (Phase 1)。人の体 (Phase 5) |
@@ -536,7 +580,7 @@ rcssmonitor の 7-4 (人の体) と 7-5 に当たる。初めに 3.3 の項目�
 
 ## 9. リスク
 
-- **GPU の重さ:** 人型 22 体をなめらかな縁つきで描き続けて、GPU が止まったことがある (`docs/todo.md` §2)。人の体は三角形がマネキンより多い (男性 約 1.75 万、女性 約 2.21 万)。Phase 1 と Phase 5 で、ユーザが GPU で動かしたブラウザで重さを確かめる (§5)。
+- **GPU の重さ:** 人型 22 体をなめらかな縁つきで描き続けて、GPU が止まったことがある (`docs/todo.md` §2)。人の体は三角形がマネキンより多い (男性 約 1.75 万、女性 約 2.21 万)。Phase 1 と Phase 5 で、ユーザが GPU で動かしたブラウザで重さを確かめる (§5)。→ Phase 5 の作業中に、Chrome で表示の設定を切り替えていて、デスクトップが再び落ちた。調べて、Chrome と Ubuntu 24.04 の Mesa (radeonsi) の組み合わせの不具合と見た。Smooth Edges の切り替えで文脈を作り直すことがきっかけの 1 つで、この計画の後に新しい計画書で直す (4.5.2、`docs/todo.md` §2)。
 - **E2E テストの重さと揺らぎ:** 姿勢の計算が増えると、ソフトウェア描画の E2E テストが遅くなる。Firefox で、人型のテストがログの読み込みの待ちで落ちたことがある (2.1)。
 - **規模:** rcssmonitor で、動きの中心だけで約 5,400 行、関係するテストで約 5,300 行。これまでの計画で最も大きい。Phase ごとに区切って確かめる。
 - **量子化:** 圧縮で骨の重みが 8 ビットになり、ユニフォームの境目が rcssmonitor と少し変わりうる (3.3 の Phase 5)。
@@ -610,3 +654,14 @@ rcssmonitor の 7-4 (人の体) と 7-5 に当たる。初めに 3.3 の項目�
 - `docs/parity.md` の「人型の動き (3D)」の行、README の人型の説明と出典、`models/README.md`、`docs/todo.md` の W29 と W9 を直した。
 - 確かめたこと: lint、format:check、型検査、単体テスト 50 ファイル 614 件、2 つのビルド、Chromium の E2E テスト 100 件が通った。単一 HTML は 1,659,353 バイト。
 - この後: コミットして push し、CI を確かめる。ユーザが、全長の試合ログの 3D で、スライディングとその起き上がり、ファウルを受けた後の起き上がりを確かめる。
+
+### 2026-12-05: Phase 5 人の体と個性
+
+- ユーザが Phase 4 を確かめた (ブラウザでの動き、Firefox の E2E テスト)。ユーザの確認を受けて、同じ `feature/figure-motion` で Phase 5 に着手した。
+- Phase の初めに決めたこと: ユーザが、圧縮した人の体を入れた単一 HTML の大きさ (2,141,581 バイト) と、Chrome (GPU) で 22 体を描く重さ (4K の全画面に近い大きさで 45〜50 fps、GPU の時間 10 ms 前後。rcssmonitor と同じくらい) を確かめて、進めた。骨の重みは量子化したまま圧縮する (S17)。選手ごとに複製し、髪型はメッシュの表示で出し分け、写しの骨格は 1 体に 1 つにする (S18)。
+- rcssmonitor の 7-4 と 7-5 を移した。男女の体を圧縮して置き、マネキンのモーションを役割の層を通して載せ、体の歩幅で歩く。首、動作の姿勢、キックの足の IK は描く体で作る。選手ごとの見た目 (体、髪型とひげ、肌と髪の色) をチーム名、サイド、背番号から決め、選手視点では背番号の確かさで標準に寄せる。ユニフォームを材質のシェーダで塗り分け、髪型の下の頭皮を髪の色で塗る。`player_model_3d` を `simple`、`mannequin`、`human` にし (前の `figure` は `mannequin`)、`figure_bodies_3d` を足した。出典に Universal Base Characters を足した。詳しくは 4.5.2。S17〜S19 を足した。
+- 作業中に、Chrome (GPU) でデスクトップが再び落ちた。人型のモデルを切り替えたときに GPU の資源を捨てていなかったことと、写しの骨格がメッシュごとに分かれていたことを直したが、それでも落ちた。ユーザと調べて、Chrome と Ubuntu 24.04 の Mesa (radeonsi) の組み合わせの不具合と見た (ANGLE を Vulkan にした Chrome と Firefox では落ちない)。Smooth Edges の切り替えで文脈を作り直すことが、きっかけの 1 つ。ユーザが、Smooth Edges を次にページを開いたときから効かせ、そのことを設定ダイアログに出し、README に Chrome の問題であることを書くと決めた。この計画の後に新しい計画書で行い、取りかかるときにユーザにあらためて確かめる。`docs/todo.md` §2 に書いた。
+- 照らし合わせの道具で、選手の見た目 (660 通り) が rcssmonitor のコードと同じこと、ユニフォームの面、部位、塗り分け、頭皮の印が rcssmonitor のファイルで同じこと (圧縮した男性の体で 2 頂点と 3 頂点だけ違う) を確かめた (4.5.2)。
+- `docs/parity.md` の「3D 表示」と「人型の動き (3D)」の行 (済にした)、README の人型の説明と出典、`models/README.md` を直した。「3D 表示」の行に残っていた、目の高さに掛ける人型の拡大倍率 (前の 1.2 倍の固定) を、`figure_scale_3d` に直した。Phase 4 の CI で 1 回落ちた Firefox の E2E テスト (「shows a live game two cycles behind, to move smoothly」。動かし直すと通った) を、ユーザの了承を受けて、`docs/todo.md` の CI の E2E テストの揺らぎの項目に書き足した。
+- 確かめたこと: lint、format:check、型検査、単体テスト 52 ファイル 637 件、2 つのビルド、Chromium の E2E テスト 101 件が通った。単一 HTML は 2,153,771 バイト。
+- この後: コミットして push し、CI を確かめる。ユーザが、ANGLE を Vulkan にした Chrome か Firefox で、男女の体、髪型と色、ユニフォーム、選手視点で見た目が標準に近づくこと、出典の表示を確かめ、Firefox の E2E テストを動かす。その後、計画の全体を PR で develop に取り込む。

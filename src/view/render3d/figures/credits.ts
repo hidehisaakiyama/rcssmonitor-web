@@ -39,6 +39,21 @@ export const MANNEQUIN_CREDITS: readonly FigureCredit[] = [
   },
 ];
 
+/**
+ * The Human pack (rcssmonitor's resources/figures/human/figure.json): its
+ * bodies, then the credits of the Mannequin's motion that moves them
+ * (rcssmonitor's FigurePack::allCredits()).
+ */
+export const HUMAN_CREDITS: readonly FigureCredit[] = [
+  {
+    title: 'Universal Base Characters [Standard]',
+    author: 'Quaternius',
+    license: 'CC0 1.0',
+    url: 'https://quaternius.com/packs/universalbasecharacters.html',
+  },
+  ...MANNEQUIN_CREDITS,
+];
+
 /** "Quaternius (CC0 1.0); ...": who and which license, once each (rcssmonitor's FigurePack::creditLine()). */
 export function creditLine(credits: readonly FigureCredit[]): string {
   const parts: string[] = [];

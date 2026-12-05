@@ -86,6 +86,7 @@ interface Renderer {
       fouled: number;
       knees: ({ x: number; y: number; z: number } | null)[];
       heads: (number[] | null)[];
+      bodies: ({ body: number; hair: number } | null)[];
     } | null;
     staminaBars: {
       side: number;
@@ -1730,7 +1731,7 @@ test('draws the focus points with the lines of the same noise, and all with the 
 test('starts the line to the focus point from the center of the head drawn', async ({ page }) => {
   await openApp(
     page,
-    '?view_3d=on&camera_3d=broadcast&player_model_3d=figure&figure_scale_3d=1.2&shadows_3d=off&show_focus_point=on',
+    '?view_3d=on&camera_3d=broadcast&player_model_3d=mannequin&figure_scale_3d=1.2&shadows_3d=off&show_focus_point=on',
   );
   await wait3d(page);
   await page.setInputFiles('#rcg-file', {
@@ -1937,7 +1938,7 @@ test('draws the players as human figures, but cylinders from above and when unse
   // The 22 figures are slow to draw in software (CI).
   test.slow();
   // Without the shadows: in software, the 22 figures drawn twice are slow on CI.
-  await openApp(page, '?view_3d=on&camera_3d=broadcast&player_model_3d=figure&shadows_3d=off');
+  await openApp(page, '?view_3d=on&camera_3d=broadcast&player_model_3d=mannequin&shadows_3d=off');
   await wait3d(page);
   await loadLog(page, 'json-sample.rcg.gz');
   // The model loads when chosen.
@@ -2014,12 +2015,54 @@ test('draws the players as human figures, but cylinders from above and when unse
   // Chosen in the Players & Ball tab, and Simple by default.
   await page.keyboard.press('Control+v');
   await page.locator('#config-tab-players-ball').click();
-  await expect(page.locator('#config-player-model-3d-figure')).toBeChecked();
+  await expect(page.locator('#config-player-model-3d-mannequin')).toBeChecked();
   await page.locator('#config-player-model-3d-simple').check();
   await expect.poll(async () => (await scene(page))?.figures).toBeNull();
-  await page.locator('#config-player-model-3d-figure').check();
+  await page.locator('#config-player-model-3d-mannequin').check();
   await page.locator('#config-players-ball-default').click();
   await expect(page.locator('#config-player-model-3d-simple')).toBeChecked();
+});
+
+test('draws the players as people of their own looks (Human), men and women or one of them', async ({
+  page,
+}) => {
+  // The 22 figures are slow to draw in software (CI).
+  test.slow();
+  // The shaders' errors (the uniform's lines in three.js's material).
+  const errors: string[] = [];
+  page.on('console', (m) => {
+    if (m.type() === 'error') {
+      errors.push(m.text());
+    }
+  });
+  // the figure of earlier versions: the Mannequin (docs/plan/2026-12-05-00_figure-motion.md S8)
+  await openApp(page, '?view_3d=on&camera_3d=broadcast&player_model_3d=figure&shadows_3d=off');
+  await wait3d(page);
+  await loadLog(page, 'json-sample.rcg.gz');
+  await expect.poll(async () => (await scene(page))?.figures?.model).toBe('mannequin');
+  await expect.poll(async () => (await scene(page))?.figures?.ready).toBe(true);
+
+  // the Human, men and women mixed: each player its own body, the same
+  // for the same player (its team, side and number), in a hairstyle of it
+  await page.keyboard.press('Control+v');
+  await page.locator('#config-tab-players-ball').click();
+  await page.locator('#config-player-model-3d-human').check();
+  await expect.poll(async () => (await scene(page))?.figures?.model).toBe('human');
+  await expect.poll(async () => (await scene(page))?.figures?.drawn).toBe(22);
+  const bodies = async () => (await scene(page))?.figures?.bodies.filter((b) => b !== null) ?? [];
+  const mixed = await bodies();
+  expect(mixed).toHaveLength(22);
+  expect(mixed.some((b) => b.body === 0)).toBe(true); // men
+  expect(mixed.some((b) => b.body === 1)).toBe(true); // women
+  for (const b of mixed) expect(b.hair).not.toBe(0);
+  // women only, then men only
+  await page.locator('#config-figure-bodies-3d-female').check();
+  await expect.poll(async () => (await bodies()).every((b) => b.body === 1)).toBe(true);
+  await page.locator('#config-figure-bodies-3d-male').check();
+  await expect.poll(async () => (await bodies()).every((b) => b.body === 0)).toBe(true);
+  await page.locator('#config-figure-bodies-3d-mixed').check();
+  await expect.poll(bodies).toEqual(mixed);
+  expect(errors.filter((e) => e.includes('THREE'))).toEqual([]);
 });
 
 test('jumps to the viewpoints of the whole pitch with I, Ctrl+I and the tool bar', async ({
@@ -2176,7 +2219,7 @@ test('plays the figures from the log: fouls, and the same pose however a frame i
   // The 22 figures are slow to draw in software (CI): from the free camera,
   // which does not glide after a jump or a step, each is drawn once.
   test.slow();
-  await openApp(page, '?view_3d=on&camera_3d=free&player_model_3d=figure&shadows_3d=off');
+  await openApp(page, '?view_3d=on&camera_3d=free&player_model_3d=mannequin&shadows_3d=off');
   await wait3d(page);
   await loadLog(page, 'json-sample.rcg.gz');
   await expect.poll(async () => (await scene(page))?.figures?.ready).toBe(true);
@@ -2294,7 +2337,10 @@ test('draws the cylinders where they are the first time after the figures', asyn
   // With the figures and the shadows, the cylinders were sent to the GPU
   // only in the shadow pass; the first frame from above, without one, drew
   // them as they were made: all at the field's center.
-  await openApp(page, '?view_3d=on&camera_3d=broadcast&player_model_3d=figure&shadows_3d=detailed');
+  await openApp(
+    page,
+    '?view_3d=on&camera_3d=broadcast&player_model_3d=mannequin&shadows_3d=detailed',
+  );
   await wait3d(page);
   await loadLog(page, 'json-sample.rcg.gz');
   await expect.poll(async () => (await scene(page))?.figures?.ready).toBe(true);

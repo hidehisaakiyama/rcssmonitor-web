@@ -49,6 +49,7 @@ import {
   clipTravel,
   HUMAN_BONE_COUNT,
   HumanBone,
+  type HumanBoneNames,
   HumanoidPose,
   HumanoidRig,
   mirrorClip,
@@ -61,6 +62,7 @@ import {
   clipIndex,
   globals,
   modelHeight,
+  nodeIndex,
   type NodeTransform,
   nodeTransform,
   copyTransform,
@@ -164,16 +166,21 @@ function median(v: number[]): number {
  * to stay low), and how fast the feet go back while they stay low (the
  * median, both feet), for a figure of a person's height. The clip goes in
  * place, facing +z. Null if the feet do not come down and go back.
+ * @param body the feet of another model (a body) taking the clip's pose
+ *   through the humanoid layer, or else the clip's model's own
  */
 export function analyzeGait(
   model: SkeletonModel,
   rig: HumanoidRig,
   clip: number,
   travel = new Vector3(0, 0, 1),
+  body?: { readonly model: SkeletonModel; readonly rig: HumanoidRig },
 ): GaitClip | null {
   const c = model.clips[clip];
-  const height = heightOf(model, rig);
-  if (!c || c.duration <= 0 || height <= 0) return null;
+  const feetModel = body?.model ?? model;
+  const feetRig = body?.rig ?? rig;
+  const height = heightOf(feetModel, feetRig);
+  if (!c || c.duration <= 0 || heightOf(model, rig) <= 0 || height <= 0) return null;
   const feet = [HumanBone.LeftFoot, HumanBone.RightFoot];
   const toes = [HumanBone.LeftToes, HumanBone.RightToes];
 
@@ -182,16 +189,23 @@ export function analyzeGait(
   const toeY: number[][] = [[], []];
   const along: number[][] = [[], []];
   const local = restCopy(model.rest);
+  const bodyLocal = restCopy(feetModel.rest);
   const global: Matrix4[] = [];
   const ankle = new Vector3();
   const toe = new Vector3();
   for (let k = 0; k < GAIT_SAMPLES; ++k) {
     model.rest.forEach((n, i) => copyTransform(local[i] as NodeTransform, n));
     sampleClip(c, (c.duration * k) / GAIT_SAMPLES, local);
-    globals(model, local, global);
+    if (body) {
+      feetModel.rest.forEach((n, i) => copyTransform(bodyLocal[i] as NodeTransform, n));
+      feetRig.apply(rig.poseOf(local), bodyLocal);
+      globals(feetModel, bodyLocal, global);
+    } else {
+      globals(model, local, global);
+    }
     for (let s = 0; s < 2; ++s) {
-      ankle.setFromMatrixPosition(global[rig.node(feet[s] as HumanBone)] as Matrix4);
-      const t = rig.node(toes[s] as HumanBone);
+      ankle.setFromMatrixPosition(global[feetRig.node(feet[s] as HumanBone)] as Matrix4);
+      const t = feetRig.node(toes[s] as HumanBone);
       if (t >= 0) toe.setFromMatrixPosition(global[t] as Matrix4);
       else toe.copy(ankle);
       ankleY[s]?.push(ankle.y);
@@ -309,10 +323,58 @@ function mixOf(gaits: readonly GaitClip[], speed: number): GaitMix {
   return { moving: 0, from, to, t };
 }
 
-/** The motion of the figures: a model with its clips of standing, walking and running. */
-export interface FigureMotionModel {
+/**
+ * A body drawn for the figures (rcssmonitor's Figures3D::Body): the
+ * motion's own model, or another of its bones (a human body), which the
+ * motion's clips go onto through the humanoid layer. The neck, the
+ * actions' poses and the kicking foot's IK are made on it.
+ */
+export interface FigureBody {
   readonly model: SkeletonModel;
+  /** Its roles. */
   readonly rig: HumanoidRig;
+  /** Each leg and arm (left, right) from its rest to hanging down, in the model. */
+  readonly legDown: readonly [Quaternion, Quaternion];
+  readonly armDown: readonly [Quaternion, Quaternion];
+  /** By its node index: the motion's node of the same name, or -1. */
+  readonly motionNode: readonly number[];
+  /** The motion's own model: its nodes taken as they are. */
+  readonly motionSkeleton: boolean;
+  /** A gait cycle of the body is this many times the motion's, for the same height (longer legs, longer strides). */
+  readonly stride: number;
+}
+
+/** Each leg and each arm (left, right) of a skeleton from its rest (a T pose) to hanging down, in the model. */
+function limbsDown(
+  model: SkeletonModel,
+  rig: HumanoidRig,
+): Pick<FigureBody, 'legDown' | 'armDown'> {
+  const global = globals(model, model.rest, []);
+  const down = (upper: HumanBone, lower: HumanBone): Quaternion => {
+    const u = global[rig.node(upper)];
+    const l = global[rig.node(lower)];
+    if (!u || !l) return new Quaternion();
+    const rest = new Vector3().setFromMatrixPosition(l).sub(new Vector3().setFromMatrixPosition(u));
+    return new Quaternion().setFromUnitVectors(rest.normalize(), new Vector3(0, -1, 0));
+  };
+  return {
+    legDown: [
+      down(HumanBone.LeftUpperLeg, HumanBone.LeftLowerLeg),
+      down(HumanBone.RightUpperLeg, HumanBone.RightLowerLeg),
+    ],
+    armDown: [
+      down(HumanBone.LeftUpperArm, HumanBone.LeftLowerArm),
+      down(HumanBone.RightUpperArm, HumanBone.RightLowerArm),
+    ],
+  };
+}
+
+/**
+ * The motion of the figures: a model with its clips of standing, walking
+ * and running, and of the actions; it is a body too, drawn as it is (the
+ * Mannequin).
+ */
+export interface FigureMotionModel extends FigureBody {
   /** The clip of standing. */
   readonly idle: number;
   /** Walking and running forward, slowest first (ways[Way.Forward]). */
@@ -321,9 +383,6 @@ export interface FigureMotionModel {
   readonly ways: readonly (readonly GaitClip[])[];
   /** The clips' strides at their speeds by the way, for the gait table. */
   readonly strides: GaitWays;
-  /** Each leg and arm (left, right) from its rest to hanging down, in the model. */
-  readonly legDown: readonly [Quaternion, Quaternion];
-  readonly armDown: readonly [Quaternion, Quaternion];
   /** The clips of the actions, if told (else the poses made here). */
   readonly actions: ActionClips;
 }
@@ -588,32 +647,78 @@ export function motionOf(
   };
 
   const motion = at();
-  // each limb from its rest (a T pose) to hanging down
-  const global = globals(motion, motion.rest, []);
-  const down = (upper: HumanBone, lower: HumanBone): Quaternion => {
-    const u = global[rig.node(upper)];
-    const l = global[rig.node(lower)];
-    if (!u || !l) return new Quaternion();
-    const rest = new Vector3().setFromMatrixPosition(l).sub(new Vector3().setFromMatrixPosition(u));
-    return new Quaternion().setFromUnitVectors(rest.normalize(), new Vector3(0, -1, 0));
-  };
   return {
     model: motion,
     rig,
+    // drawn as it is: its own nodes
+    ...limbsDown(motion, rig),
+    motionNode: motion.names.map((_, i) => i),
+    motionSkeleton: true,
+    stride: 1,
     idle,
     gaits: ways[Way.Forward] ?? [],
     ways,
     strides: new GaitWays(ways.map((w) => w.map((g) => ({ speed: g.speed, stride: strideOf(g) })))),
-    legDown: [
-      down(HumanBone.LeftUpperLeg, HumanBone.LeftLowerLeg),
-      down(HumanBone.RightUpperLeg, HumanBone.RightLowerLeg),
-    ],
-    armDown: [
-      down(HumanBone.LeftUpperArm, HumanBone.LeftLowerArm),
-      down(HumanBone.RightUpperArm, HumanBone.RightLowerArm),
-    ],
     actions,
   };
+}
+
+/**
+ * Another body for a motion's clips: a model of the same bones (a human
+ * body), read as rcssmonitor's Figures3D::loadBody() reads it (without
+ * the uniform: figure-uniform.ts). Its strides: the forward clips read on
+ * it (longer legs, longer strides), their mean of the motion's.
+ * @param names its bones' roles
+ * @throws if a role's bone is missing
+ */
+export function loadBody(
+  m: FigureMotionModel,
+  model: SkeletonModel,
+  names: HumanBoneNames,
+): FigureBody {
+  const rig = new HumanoidRig(model, names);
+  let sum = 0;
+  let count = 0;
+  for (const g of m.gaits) {
+    const onBody = analyzeGait(m.model, m.rig, g.clip, undefined, { model, rig });
+    if (g.speed > 0 && onBody) {
+      sum += onBody.speed / g.speed;
+      ++count;
+    }
+  }
+  return {
+    model,
+    rig,
+    ...limbsDown(model, rig),
+    motionNode: model.names.map((name) => nodeIndex(m.model, name)),
+    motionSkeleton: false,
+    stride: count > 0 ? sum / count : 1,
+  };
+}
+
+/**
+ * A body's nodes from the motion's (rcssmonitor's Figures3D::bodyNodes()):
+ * each bone turned from the body's rest as the motion's of its name from
+ * its rest; the bones of the roles are put by the humanoid layer after it.
+ * The motion's own model: its nodes as they are.
+ */
+export function bodyNodes(
+  m: FigureMotionModel,
+  body: FigureBody,
+  motion: NodeTransform[],
+): NodeTransform[] {
+  if (body.motionSkeleton || motion.length !== m.model.rest.length) {
+    return body.motionSkeleton ? motion : restCopy(body.model.rest);
+  }
+  const local = restCopy(body.model.rest);
+  local.forEach((n, i) => {
+    const k = body.motionNode[i] ?? -1;
+    const from = m.model.rest[k];
+    const to = motion[k];
+    if (k < 0 || !from || !to) return;
+    n.r.multiply(from.r.clone().conjugate()).multiply(to.r).normalize();
+  });
+  return local;
 }
 
 /** A player drawn as a human figure, where it is and how it moves. */
@@ -732,10 +837,16 @@ export interface GaitPose {
 /**
  * The pose of a figure by its clips (rcssmonitor's Figures3D::localPose()
  * up to the neck and the actions): standing, walking and running the way
- * it goes, and turning on the spot.
+ * it goes, and turning on the spot. The nodes are the motion's.
  * @param time the game's time (s), with the fraction to the next frame
+ * @param body the body drawn: its strides, and its roles that turn
  */
-export function gaitPose(m: FigureMotionModel, figure: FigureInstance, time: number): GaitPose {
+export function gaitPose(
+  m: FigureMotionModel,
+  figure: FigureInstance,
+  time: number,
+  body: FigureBody = m,
+): GaitPose {
   const motion = figure.motion;
   const gait = gaitOf(m, figure);
 
@@ -747,10 +858,10 @@ export function gaitPose(m: FigureMotionModel, figure: FigureInstance, time: num
   }
 
   // walking and running: the gait clips at the phase of the gait walked
-  // for the figure's height (a taller one takes longer strides), the left
-  // foot coming down at its start
+  // for the figure's height (a taller one takes longer strides, and so does
+  // a body of longer legs), the left foot coming down at its start
   if (gait.moving > 0) {
-    const cycles = (motion.gait * PERSON_HEIGHT) / Math.max(0.1, figure.height);
+    const cycles = (motion.gait * PERSON_HEIGHT) / (Math.max(0.1, figure.height) * body.stride);
     const phase = cycles - Math.floor(cycles);
     // each way's clips mixed by the speed, then the two ways; the bones
     // without a role (the fingers) of the clip that counts most
@@ -786,9 +897,9 @@ export function gaitPose(m: FigureMotionModel, figure: FigureInstance, time: num
     // the vertical.
     const twist = twistOf(m, figure);
     if (twist !== 0) {
-      m.rig.turnInModel(pose, HumanBone.Hips, aboutY(-twist));
-      m.rig.turnInModel(pose, HumanBone.Spine, aboutY(0.5 * twist));
-      m.rig.turnInModel(pose, HumanBone.Chest, aboutY(0.5 * twist));
+      body.rig.turnInModel(pose, HumanBone.Hips, aboutY(-twist));
+      body.rig.turnInModel(pose, HumanBone.Spine, aboutY(0.5 * twist));
+      body.rig.turnInModel(pose, HumanBone.Chest, aboutY(0.5 * twist));
     }
   }
 
@@ -811,28 +922,32 @@ export function gaitPose(m: FigureMotionModel, figure: FigureInstance, time: num
   }
   const lag = Math.min(TURN_TWIST_MAX, Math.max(-TURN_TWIST_MAX, motion.lag ?? 0)) * still;
   if (lag !== 0) {
-    m.rig.turnInModel(pose, HumanBone.Hips, aboutY(lag));
-    m.rig.turnInModel(pose, HumanBone.Spine, aboutY(-0.5 * lag));
-    m.rig.turnInModel(pose, HumanBone.Chest, aboutY(-0.5 * lag));
+    body.rig.turnInModel(pose, HumanBone.Hips, aboutY(lag));
+    body.rig.turnInModel(pose, HumanBone.Spine, aboutY(-0.5 * lag));
+    body.rig.turnInModel(pose, HumanBone.Chest, aboutY(-0.5 * lag));
   }
   return { pose, nodes };
 }
 
 /**
- * The nodes' transforms of a figure (by node index): its clips' pose, the
- * neck and the actions over it, and the kicking foot to the ball, through
- * the humanoid layer (rcssmonitor's Figures3D::localPose()).
+ * The nodes' transforms of a figure's body (by its node index): its clips'
+ * pose, the neck and the actions over it, and the kicking foot to the
+ * ball, on the body drawn, through the humanoid layer (rcssmonitor's
+ * Figures3D::localPose()).
+ * @param body the body drawn (the motion's own model by default)
  */
 export function localPose(
   m: FigureMotionModel,
   figure: FigureInstance,
   time: number,
+  body: FigureBody = m,
 ): NodeTransform[] {
-  const { pose, nodes } = gaitPose(m, figure, time);
-  act(m, figure, pose);
-  reach(m, figure, pose, nodes);
-  m.rig.apply(pose, nodes);
-  return nodes;
+  const { pose, nodes } = gaitPose(m, figure, time, body);
+  const local = bodyNodes(m, body, nodes);
+  act(m, figure, pose, body);
+  reach(body, figure, pose, local);
+  body.rig.apply(pose, local);
+  return local;
 }
 
 const leanAxis = new Vector3();
@@ -846,11 +961,7 @@ const turn = new Matrix4();
  * about its feet, and to a ball to catch to the side (rcssmonitor's
  * Figures3D::modelMatrix()).
  */
-export function modelMatrix(
-  m: FigureMotionModel,
-  figure: FigureInstance,
-  out = new Matrix4(),
-): Matrix4 {
+export function modelMatrix(b: FigureBody, figure: FigureInstance, out = new Matrix4()): Matrix4 {
   // A glTF person faces +z. The field's angle d (from +x toward +y, which
   // is the world's +z) is +x turned about y by -d, and +z turned by 90 - d.
   out.makeTranslation(figure.x, 0, figure.y);
@@ -874,9 +985,9 @@ export function modelMatrix(
   if (roll !== 0) {
     out.multiply(turn.makeRotationAxis(FORWARD, roll * DEG2RAD));
   }
-  const s = figure.height / Math.max(0.01, heightOf(m.model, m.rig));
+  const s = figure.height / Math.max(0.01, heightOf(b.model, b.rig));
   out.multiply(turn.makeScale(s, s, s));
-  out.multiply(turn.makeTranslation(0, -m.model.minY, 0)); // the feet on the ground
+  out.multiply(turn.makeTranslation(0, -b.model.minY, 0)); // the feet on the ground
   return out;
 }
 
@@ -1113,12 +1224,7 @@ function swingOf(limb: LimbPose, right: boolean, down: Quaternion): Quaternion {
  * A field angle (to the right) is the model's turned the other way about
  * the vertical; swinging forward turns -y toward +z, about -x.
  */
-export function setLeg(
-  m: FigureMotionModel,
-  pose: HumanoidPose,
-  right: 0 | 1,
-  limb: LimbPose,
-): void {
+export function setLeg(m: FigureBody, pose: HumanoidPose, right: 0 | 1, limb: LimbPose): void {
   const down = m.legDown[right];
   m.rig.setTurnedInModel(
     pose,
@@ -1134,7 +1240,7 @@ export function setLeg(
 
 /** Put an arm (right: 1) as told, from the chest (or in the model's directions). */
 export function setArm(
-  m: FigureMotionModel,
+  m: FigureBody,
   pose: HumanoidPose,
   right: 0 | 1,
   limb: LimbPose,
@@ -1161,12 +1267,18 @@ export function setArm(
  * pointing) over the pose of the clips (rcssmonitor's Figures3D::act()):
  * the slide by its clip and getting up by the clips, if the motion has
  * them (the bundled ones; those of the kick, the fall, the catch and the
- * dive are a figure pack's, W9: their poses are made here).
+ * dive are a figure pack's, W9: their poses are made here). The poses
+ * are made on the body drawn (b).
  */
-export function act(m: FigureMotionModel, figure: FigureInstance, pose: HumanoidPose): void {
+export function act(
+  m: FigureMotionModel,
+  figure: FigureInstance,
+  pose: HumanoidPose,
+  b: FigureBody = m,
+): void {
   const actions = figure.actions;
   if (!actions) return;
-  const rig = m.rig;
+  const rig = b.rig;
 
   // the head by the neck, spread over the chest, the neck and the head
   if (actions.neck !== 0) {
@@ -1195,10 +1307,10 @@ export function act(m: FigureMotionModel, figure: FigureInstance, pose: Humanoid
     const f = actions.fouled;
     const target = pose.clone();
     body(target, 0.8, -70);
-    setLeg(m, target, 0, { pitch: 88, yaw: -8, bend: 15 });
-    setLeg(m, target, 1, { pitch: 90, yaw: 8, bend: 20 });
-    setArm(m, target, 0, { pitch: -50, yaw: -25, bend: 10 });
-    setArm(m, target, 1, { pitch: -50, yaw: 25, bend: 10 });
+    setLeg(b, target, 0, { pitch: 88, yaw: -8, bend: 15 });
+    setLeg(b, target, 1, { pitch: 90, yaw: 8, bend: 20 });
+    setArm(b, target, 0, { pitch: -50, yaw: -25, bend: 10 });
+    setArm(b, target, 1, { pitch: -50, yaw: 25, bend: 10 });
     const ground = FOULED_START + FOULED_FALL;
     const risen = rise(m, target, clips.getUp, f.phase, ground, f.last + FOULED_TAIL);
     pose.copy(HumanoidPose.mix(pose, risen, w.fouled));
@@ -1219,10 +1331,10 @@ export function act(m: FigureMotionModel, figure: FigureInstance, pose: Humanoid
       ground = Math.max(0, (tackle.down - tackle.moment) / CYCLE_TIME);
     } else {
       body(target, 0.45, -35);
-      setLeg(m, target, 1, { pitch: 80, yaw: 0, bend: 5 });
-      setLeg(m, target, 0, { pitch: 25, yaw: 0, bend: 110 });
-      setArm(m, target, 0, { pitch: -40, yaw: -20, bend: 20 });
-      setArm(m, target, 1, { pitch: -40, yaw: 20, bend: 20 });
+      setLeg(b, target, 1, { pitch: 80, yaw: 0, bend: 5 });
+      setLeg(b, target, 0, { pitch: 25, yaw: 0, bend: 110 });
+      setArm(b, target, 0, { pitch: -40, yaw: -20, bend: 20 });
+      setArm(b, target, 1, { pitch: -40, yaw: 20, bend: 20 });
     }
     const up = clips.tackleUp ?? clips.getUp;
     target = rise(m, target, up, t.phase, ground, t.last + TACKLE_TAIL);
@@ -1317,9 +1429,9 @@ export function act(m: FigureMotionModel, figure: FigureInstance, pose: Humanoid
         };
         break;
     }
-    setLeg(m, target, leg, swing);
-    setLeg(m, target, leg ? 0 : 1, { pitch: -5, yaw: 0, bend: 15 });
-    if (arm) setArm(m, target, leg ? 0 : 1, arm);
+    setLeg(b, target, leg, swing);
+    setLeg(b, target, leg ? 0 : 1, { pitch: -5, yaw: 0, bend: 15 });
+    if (arm) setArm(b, target, leg ? 0 : 1, arm);
     pose.copy(HumanoidPose.mix(pose, target, w.kick));
   }
 
@@ -1328,7 +1440,7 @@ export function act(m: FigureMotionModel, figure: FigureInstance, pose: Humanoid
   if (w.caught > 0 && w.fouled <= 0 && actions.caught) {
     const high = clamp01((actions.caught.height - CATCH_LOW) / (CATCH_HIGH - CATCH_LOW));
     const target = pose.clone();
-    catchPose(m, actions.caught, high, target);
+    catchPose(b, actions.caught, high, target);
     pose.copy(HumanoidPose.mix(pose, target, w.caught));
   } else if (actions.point && w.kick <= 0 && w.tackle <= 0 && w.fouled <= 0) {
     // with the arm on the side it points to; far to the side or behind,
@@ -1351,7 +1463,7 @@ export function act(m: FigureMotionModel, figure: FigureInstance, pose: Humanoid
       POINT_PITCH_MIN,
       Math.atan2(actions.point.distance, POINT_SHOULDER) / DEG2RAD,
     );
-    setArm(m, pose, arm, { pitch, yaw: way, bend: 10 }, true);
+    setArm(b, pose, arm, { pitch, yaw: way, bend: 10 }, true);
   }
 }
 
@@ -1361,7 +1473,7 @@ export function act(m: FigureMotionModel, figure: FigureInstance, pose: Humanoid
  * the ball (rcssmonitor's Figures3D::catchPose()).
  */
 export function catchPose(
-  m: FigureMotionModel,
+  m: FigureBody,
   caught: FigureCatch,
   high: number,
   target: HumanoidPose,
@@ -1430,7 +1542,7 @@ function rotationTo(from: Vector3, to: Vector3): Quaternion {
  * knee bending forward (rcssmonitor's Figures3D::reach()).
  */
 export function reach(
-  m: FigureMotionModel,
+  m: FigureBody,
   figure: FigureInstance,
   pose: HumanoidPose,
   nodes: readonly NodeTransform[],

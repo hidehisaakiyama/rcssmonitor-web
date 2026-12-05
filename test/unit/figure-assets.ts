@@ -1,15 +1,19 @@
 // The figures' bundled models and clips for the unit tests, read as the 3D
 // view reads them (GLTFLoader with the meshopt decoder), once.
 import { readFileSync } from 'node:fs';
+import type { Object3D } from 'three';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { type GLTF, GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
   type ClipFile,
+  type FigureBody,
   type FigureMotionModel,
+  loadBody,
   MANNEQUIN_CLIPS,
   type MotionClips,
   motionOf,
 } from '../../src/view/render3d/figures/figure-motion';
+import { type BodySpec, HUMAN_BODIES } from '../../src/view/render3d/figures/figure-packs';
 import { HumanoidRig, quaterniusBoneNames } from '../../src/view/render3d/figures/humanoid';
 import { modelOf, type SkeletonModel } from '../../src/view/render3d/figures/skeleton';
 
@@ -23,12 +27,17 @@ export function must<T>(value: T | undefined | null, what = 'a value'): T {
 
 const MODELS = 'src/view/render3d/figures/models';
 
-/** A bundled glTF file's skeleton and clips (src/view/render3d/figures/models/). */
-async function loadGlb(name: string): Promise<SkeletonModel> {
+/** A bundled glTF file (src/view/render3d/figures/models/), as the 3D view loads it. */
+async function parseGlb(name: string): Promise<GLTF> {
   const buf = readFileSync(`${MODELS}/${name}`);
   const data = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
   await MeshoptDecoder.ready;
-  const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(data, '');
+  return new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(data, '');
+}
+
+/** A bundled glTF file's skeleton and clips. */
+async function loadGlb(name: string): Promise<SkeletonModel> {
+  const gltf = await parseGlb(name);
   return modelOf(gltf.scene, gltf.animations);
 }
 
@@ -77,6 +86,31 @@ export function bundledClips(): MotionClips {
     tackleUp: { file: 'Actions.glb', clip: 'Slide_Exit' },
     getUp: { file: 'Actions.glb', clip: 'LayToIdle' },
   };
+}
+
+/** A human body of the Human pack, read as the 3D view reads it (not posed). */
+export interface LoadedHuman {
+  readonly spec: BodySpec;
+  readonly scene: Object3D;
+  readonly model: SkeletonModel;
+  readonly body: FigureBody;
+}
+
+let humans: Promise<LoadedHuman[]> | null = null;
+
+/** The Human pack's bodies (a man's, a woman's) for the bundled motion, once. */
+export function loadHumanBodies(): Promise<LoadedHuman[]> {
+  humans ??= (async () => {
+    const m = await loadBundledMotion();
+    return Promise.all(
+      HUMAN_BODIES.map(async (spec) => {
+        const gltf = await parseGlb(must(spec.file, 'a model file'));
+        const model = modelOf(gltf.scene, gltf.animations);
+        return { spec, scene: gltf.scene, model, body: loadBody(m, model, quaterniusBoneNames()) };
+      }),
+    );
+  })();
+  return humans;
 }
 
 let bundled: Promise<FigureMotionModel> | null = null;

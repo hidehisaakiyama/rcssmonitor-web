@@ -1,6 +1,6 @@
 // Help > Shortcut Keys (MainWindow::printShortcutKeys) and Help > About
 // (MainWindow::about).
-import { creditTitle, MANNEQUIN_CREDITS } from '../../view/render3d/figures/credits';
+import { creditTitle, HUMAN_CREDITS } from '../../view/render3d/figures/credits';
 import { keyLabel, MOUSE_ACTIONS, SHORTCUTS } from '../shortcuts';
 import { el, formDialog, runDialog } from './dialog';
 import { Panel } from './panel';
@@ -80,7 +80,8 @@ export async function showAboutDialog(parent: HTMLElement): Promise<void> {
   const figureCredits = () => {
     const e = p('The human figures of the 3D view: ');
     e.id = 'about-figure-credits';
-    MANNEQUIN_CREDITS.forEach((c, i) => {
+    // all of them (the Human's: the bodies, and the Mannequin's motion)
+    HUMAN_CREDITS.forEach((c, i) => {
       e.append(i === 0 ? '' : '; ', `${creditTitle(c)}, `, link(c.url));
     });
     e.append('.');

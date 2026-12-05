@@ -8,8 +8,9 @@
 // and those of Phase 3 (ways, reversed, feetStayWays, feetStayWaysOnTheLog,
 // waysMixed, turning) and Phase 4 (actionMixed; upSchedule, bundledActions),
 // with the clips of walking and jogging backward and sideways and of the
-// actions as the 3D view loads them.
-import { type Matrix4, Vector3 } from 'three';
+// actions as the 3D view loads them; and of Phase 5 (humanBody), the motion
+// on the Human pack's bodies.
+import { type Matrix4, Quaternion, Vector3 } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { MAX_PLAYER } from '../../src/core/constants';
 import { disabledPlayer, type Frame } from '../../src/core/frame';
@@ -32,10 +33,12 @@ import {
   type ActionClip,
   ACTION_TRAVEL,
   analyzeGait,
+  bodyNodes,
   CATCH_ROLL,
   curve,
   CYCLE_TIME,
   DOWN_HIPS,
+  type FigureBody,
   type FigureInstance,
   type FigureMotionModel,
   type GaitClip,
@@ -43,6 +46,7 @@ import {
   IDLE_OFFSET,
   KICK_TAP_WEIGHT,
   kickTarget,
+  loadBody,
   localPose,
   MANNEQUIN_CLIPS,
   mixAt,
@@ -90,7 +94,15 @@ import {
   type SkeletonModel,
 } from '../../src/view/render3d/figures/skeleton';
 import { PERSON_HEIGHT } from '../../src/view/render3d/scene-math';
-import { loadActions, loadBundledMotion, loadMannequin, loadMotion, must } from './figure-assets';
+import {
+  type LoadedHuman,
+  loadActions,
+  loadBundledMotion,
+  loadHumanBodies,
+  loadMannequin,
+  loadMotion,
+  must,
+} from './figure-assets';
 
 const DEG = Math.PI / 180;
 
@@ -1290,5 +1302,193 @@ describe('the clips of the actions', () => {
         files,
       ),
     ).toThrow('Mannequin.glb:"Walk_Loop" is not of falling (the hips do not come down)');
+  });
+});
+
+/** Where a node of a body, moved by a motion, is in the world. */
+function bodyNodeAt(
+  m: FigureMotionModel,
+  b: FigureBody,
+  figure: FigureInstance,
+  time: number,
+  name: string,
+): Vector3 {
+  const local = localPose(m, figure, time, b);
+  const g = globals(b.model, local, [])[nodeIndex(b.model, name)] as Matrix4;
+  return new Vector3().setFromMatrixPosition(g).applyMatrix4(modelMatrix(b, figure));
+}
+
+// Phase 5 (docs/plan/2026-12-05-00_figure-motion.md 4.5): rcssmonitor's
+// humanBody; the Mannequin's motion on the Human pack's bodies (a man's,
+// a woman's), each of its own bones' lengths.
+describe('the motion on the human bodies', () => {
+  let bundled: FigureMotionModel;
+  let forward: FigureMotionModel;
+  let humans: LoadedHuman[];
+  beforeAll(async () => {
+    bundled = await loadBundledMotion();
+    forward = await loadMotion();
+    humans = await loadHumanBodies();
+  });
+
+  it("reads each body's strides: the forward clips read on it, their mean of the motion's", () => {
+    // the motion's own model: its strides
+    expect(bundled.stride).toBe(1);
+    expect(bundled.motionSkeleton).toBe(true);
+    const [man, woman] = humans.map((h) => h.body);
+    humans.forEach((h, i) => {
+      const what = `body ${i}`;
+      expect(h.body.motionSkeleton, what).toBe(false);
+      // the motion's bones all in it, but the Mannequin's meshes
+      const missing = bundled.model.names.filter((n) => !h.model.names.includes(n));
+      expect(missing, what).toEqual(['Mannequin', 'Mannequin_1', 'Mannequin_2']);
+      expect(h.body.motionNode.filter((k) => k >= 0).length, what).toBe(
+        bundled.model.names.length - missing.length,
+      );
+      expect(h.model.clips, what).toEqual([]); // the motion's clips play on it
+      let sum = 0;
+      for (const g of bundled.gaits) {
+        const onBody = must(analyzeGait(bundled.model, bundled.rig, g.clip, undefined, h.body));
+        expect(onBody.duration, what).toBe(g.duration);
+        sum += onBody.speed / g.speed;
+      }
+      expect(Math.abs(h.body.stride - sum / bundled.gaits.length), what).toBeLessThan(1e-5);
+      // of the forward clips only: the motion without the other ways reads the same
+      expect(loadBody(forward, h.model, quaterniusBoneNames()).stride, what).toBe(h.body.stride);
+    });
+    // the man's legs longer than the Mannequin's; the woman's of her own
+    const height = (b: FigureBody) => b.model.maxY - b.model.minY;
+    expect(height(must(man))).toBeGreaterThan(1.8);
+    expect(height(must(man))).toBeLessThan(1.9);
+    expect(height(must(woman))).toBeGreaterThan(1.7);
+    expect(height(must(woman))).toBeLessThan(1.85);
+    expect(must(man).stride).toBeGreaterThan(1.01);
+    expect(must(man).stride).toBeLessThan(1.1);
+    expect(must(woman).stride).toBeGreaterThan(0.95);
+    expect(must(woman).stride).toBeLessThan(1.1);
+    expect(must(woman).stride).not.toBe(must(man).stride);
+  });
+
+  it('stands each body at its height on the ground, moving as the Mannequin', () => {
+    const f = figureAt(3, 10, -5, 30, PERSON_HEIGHT);
+    const handOfMannequin = bodyNodeAt(bundled, bundled, f, 1, 'hand_l').y;
+    humans.forEach((h, i) => {
+      const what = `body ${i}`;
+      const b = h.body;
+      const low = new Vector3(0, b.model.minY, 0).applyMatrix4(modelMatrix(b, f));
+      expect(low.distanceTo(new Vector3(10, 0, -5)), what).toBeLessThan(1e-4);
+      const top = new Vector3(0, b.model.maxY, 0).applyMatrix4(modelMatrix(b, f));
+      expect(Math.abs(top.y - PERSON_HEIGHT), what).toBeLessThan(1e-3);
+      const head = bodyNodeAt(bundled, b, f, 0, 'Head').y;
+      expect(head, what).toBeGreaterThan(1.45);
+      expect(head, what).toBeLessThan(1.75);
+      expect(bodyNodeAt(bundled, b, f, 0, 'foot_l').y, what).toBeLessThan(0.2);
+      // the hand at the same height of the body in the idle clip
+      const hand = bodyNodeAt(bundled, b, f, 1, 'hand_l').y;
+      expect(Math.abs(hand - handOfMannequin), what).toBeLessThan(0.1);
+    });
+  });
+
+  it("keeps a foot on the ground where it came down with the body's strides, forward and backward", () => {
+    humans.forEach((h, i) => {
+      // the classic way backward: the forward clips played backward
+      const b = loadBody(forward, h.model, quaterniusBoneNames());
+      for (const g of forward.gaits) {
+        const name = forward.model.clips[g.clip]?.name;
+        for (const way of [1, -1]) {
+          let low = Infinity;
+          let high = -Infinity;
+          for (let k = 0; k <= 10; ++k) {
+            const phase = ((0.25 + 0.05 * k) * g.down) / g.duration; // within the time down
+            // the body's own stride: the gait walked for the motion's is longer by it
+            const gait = (way > 0 ? phase : phase - 1) * b.stride;
+            const f = figureAt(0, gait * strideOf(g), 0, 0, PERSON_HEIGHT, {
+              gait,
+              vx: way * g.speed, // the clip alone (the mix is by the speed)
+            });
+            const foot = bodyNodeAt(forward, b, f, 0, 'foot_l')
+              .add(bodyNodeAt(forward, b, f, 0, 'ball_l'))
+              .multiplyScalar(0.5);
+            low = Math.min(low, foot.x);
+            high = Math.max(high, foot.x);
+          }
+          // (closer than the Mannequin's own 6 cm: without the body's stride, 3.5 cm)
+          expect(high - low, `${name} way ${way} body ${i}`).toBeLessThan(0.025);
+        }
+      }
+    });
+  });
+
+  it("turns each bone without a role (a finger) from the body's rest as the motion's from its own", () => {
+    const k = nodeIndex(bundled.model, 'index_01_l');
+    // a body of the Mannequin's bones, the finger at rest turned otherwise
+    const rest = restCopy(bundled.model.rest);
+    const restOfBody = must(rest[k])
+      .r.clone()
+      .multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), 0.3));
+    must(rest[k]).r.copy(restOfBody);
+    const body = loadBody(bundled, { ...bundled.model, rest, clips: [] }, quaterniusBoneNames());
+    // the motion's finger bent from its rest
+    const motion = restCopy(bundled.model.rest);
+    const bend = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), 0.5);
+    must(motion[k]).r.multiply(bend);
+    const local = bodyNodes(bundled, body, motion);
+    // (the file's rest is of length 1 - 2e-8: acos() of their dot magnifies it)
+    const want = restOfBody.clone().multiply(bend).normalize();
+    expect(must(local[k]).r.angleTo(want)).toBeLessThan(1e-5);
+    // the motion's own model: its nodes as they are
+    expect(bodyNodes(bundled, bundled, motion)).toBe(motion);
+  });
+
+  it("puts the thighs where the actions pose them in the model, on each body as on the Mannequin's", () => {
+    // the thighs from the hips to the knees in the world (the knees bend
+    // from each body's rest: the shins not quite the same)
+    const legs = (m: FigureMotionModel, b: FigureBody, f: FigureInstance) =>
+      [
+        ['thigh_l', 'calf_l'],
+        ['thigh_r', 'calf_r'],
+      ].map(([from, to]) =>
+        bodyNodeAt(m, b, f, 0, to ?? '')
+          .sub(bodyNodeAt(m, b, f, 0, from ?? ''))
+          .normalize(),
+      );
+    const posed: [string, FigureInstance][] = [
+      ['sitting', acting({ fouled: { phase: 3, last: 5 } })],
+      ['kicking back', acting({ kick: kickOf(-0.45, KickKind.Shot, true) })],
+    ];
+    humans.forEach((h, i) => {
+      const b = loadBody(forward, h.model, quaterniusBoneNames());
+      for (const [name, f] of posed) {
+        const ours = legs(forward, b, f);
+        const mannequin = legs(forward, forward, f);
+        ours.forEach((d, k) => {
+          expect(d.angleTo(must(mannequin[k])), `${name} body ${i} leg ${k}`).toBeLessThan(0.01);
+        });
+      }
+    });
+  });
+
+  it('takes the kicking toes to the ball and sits down after a foul on each body, as the Mannequin', () => {
+    // the figure at (2, 1) facing the field's +y; the ball 0.5 m ahead, 0.15 m to the right
+    const kick = kickOf(0, KickKind.Shot, true, 0, {
+      ballX: 1.85,
+      ballY: 1.5,
+      dirX: 0,
+      dirY: 1,
+      ballRadius: 0.11,
+    });
+    const k = acting({ kick }, { x: 2, y: 1, body: 90 });
+    const sitting = acting({ fouled: { phase: 3, last: 5 } });
+    humans.forEach((h, i) => {
+      const toes = bodyNodeAt(bundled, h.body, k, 0, 'ball_r');
+      expect(toes.distanceTo(kickTarget(kick)), `body ${i}`).toBeLessThan(0.03);
+      // the pose made here: the hands and the feet near the ground
+      const b = loadBody(forward, h.model, quaterniusBoneNames());
+      for (const name of ['hand_l', 'hand_r', 'foot_l', 'foot_r']) {
+        const y = bodyNodeAt(forward, b, sitting, 0, name).y;
+        expect(y, `${name} body ${i}`).toBeGreaterThan(-0.08);
+        expect(y, `${name} body ${i}`).toBeLessThan(0.25);
+      }
+    });
   });
 });

@@ -25,7 +25,12 @@ import {
   type CameraMode,
   type CloseupOptions,
 } from '../view/render3d/cameras';
-import { PLAYER_MODELS, type PlayerModel } from '../view/render3d/figures/figures';
+import { FIGURE_BODIES, type FigureBodies } from '../view/render3d/figures/figure-looks';
+import {
+  PLAYER_MODEL_ALIASES,
+  PLAYER_MODELS,
+  type PlayerModel,
+} from '../view/render3d/figures/figures';
 import {
   BALL_SIZE_3D,
   FIGURE_SCALE_3D,
@@ -94,10 +99,12 @@ export interface AppSettings {
   /** The boards around the pitch and the banners behind the goals of the 3D view (stadium.ts). */
   boards3d: boolean;
   banners3d: boolean;
-  /** The players as cylinders or as human figures (the prototype: render3d/figures/). */
+  /** The players as cylinders or as human figures, the Mannequin or the human bodies (render3d/figures/). */
   playerModel3d: PlayerModel;
   /** How much larger than life the human figures are (figures/; 1: life size). */
   figureScale3d: number;
+  /** The human bodies: men and women mixed, or one of them. */
+  figureBodies3d: FigureBodies;
   /** The sun's shadows of the players (and with the detailed ones, the goals) in the 3D view. */
   shadows3d: ShadowMode;
   /** The scenery of the 3D view (render3d/grass.ts, scenery.ts, stands.ts, ball.ts). */
@@ -147,6 +154,7 @@ export const DEFAULT_APP_SETTINGS: Readonly<AppSettings> = Object.freeze({
   banners3d: true,
   playerModel3d: 'simple',
   figureScale3d: FIGURE_SCALE_3D.default,
+  figureBodies3d: 'mixed',
   shadows3d: 'simple',
   grass3d: 'stripes',
   sky3d: true,
@@ -201,6 +209,7 @@ export const VIEW_3D_KEYS = [
 export const PLAYERS_AND_BALL_3D_KEYS = [
   'playerModel3d',
   'figureScale3d',
+  'figureBodies3d',
   'ballPattern3d',
   'ballFlight3d',
   'ballSize3d',
@@ -286,6 +295,8 @@ type Entry =
       readonly set: (t: SettingTargets, v: string) => void;
       /** The choice that an on or off of an earlier version (saved, or in the URL) stands for. */
       readonly fromBool?: (on: boolean) => string;
+      /** The choices that the values of an earlier version (saved, or in the URL) stand for. */
+      readonly aliases?: Readonly<Record<string, string>>;
     }
   | { readonly key: string; readonly kind: 'color'; readonly name: keyof Palette }
   | { readonly key: string; readonly kind: 'font'; readonly name: keyof Fonts };
@@ -333,6 +344,7 @@ const appChoice = <K extends ChoiceKey<AppSettings>>(
   name: K,
   values: readonly AppSettings[K][],
   fromBool?: (on: boolean) => AppSettings[K],
+  aliases?: Readonly<Record<string, AppSettings[K]>>,
 ): Entry => ({
   key,
   kind: 'choice',
@@ -342,6 +354,7 @@ const appChoice = <K extends ChoiceKey<AppSettings>>(
     Object.assign(t.app, { [name]: v });
   },
   ...(fromBool ? { fromBool } : {}),
+  ...(aliases ? { aliases } : {}),
 });
 
 /**
@@ -398,12 +411,14 @@ export const SETTINGS: readonly Entry[] = [
   appBool('antialias_3d', 'antialias3d'),
   appBool('boards_3d', 'boards3d'),
   appBool('banners_3d', 'banners3d'),
-  appChoice('player_model_3d', 'playerModel3d', PLAYER_MODELS),
+  // The figure of earlier versions: the Mannequin (docs/plan/2026-12-05-00_figure-motion.md S8).
+  appChoice('player_model_3d', 'playerModel3d', PLAYER_MODELS, undefined, PLAYER_MODEL_ALIASES),
   // Outside the range, not taken (rcssmonitor's Options).
   appNumber('figure_scale_3d', 'figureScale3d', {
     min: FIGURE_SCALE_3D.min,
     max: FIGURE_SCALE_3D.max,
   }),
+  appChoice('figure_bodies_3d', 'figureBodies3d', FIGURE_BODIES),
   appChoice('shadows_3d', 'shadows3d', SHADOW_MODES, shadowsFromBool),
   appChoice('grass_3d', 'grass3d', GRASS_MODES, grassFromBool),
   appBool('sky_3d', 'sky3d'),
@@ -574,6 +589,10 @@ export function setSetting(t: SettingTargets, key: string, value: unknown): bool
         e.set(t, e.fromBool(value));
         return true;
       }
+      if (typeof value === 'string' && e.aliases?.[value] !== undefined) {
+        e.set(t, e.aliases[value]);
+        return true;
+      }
       if (typeof value !== 'string' || !e.values.includes(value)) {
         return false;
       }
@@ -627,6 +646,10 @@ export function parseSettingText(key: string, text: string): SettingValue | unde
     case 'choice': {
       if (e.values.includes(text.trim())) {
         return text.trim();
+      }
+      const alias = e.aliases?.[text.trim()];
+      if (alias !== undefined) {
+        return alias;
       }
       const on = e.fromBool ? parseBool(text) : undefined;
       return on !== undefined && e.fromBool ? e.fromBool(on) : undefined;

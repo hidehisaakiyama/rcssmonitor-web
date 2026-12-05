@@ -19,9 +19,19 @@ import type { Color, Object3D } from 'three';
 import type { Frame, PlayerState } from '../../../core/frame';
 import type { GameStore } from '../../../core/game-store';
 import type { BallFlight } from '../ball-flight';
+import type { FigureBodies } from './figure-looks';
 
-export const PLAYER_MODELS = ['simple', 'figure'] as const;
+/**
+ * How the players are drawn in 3D (player_model_3d): cylinders, or human
+ * figures of a figure pack, the Mannequin or the human bodies (as
+ * rcssmonitor 20; docs/plan/2026-12-05-00_figure-motion.md D3, S8).
+ */
+export const PLAYER_MODELS = ['simple', 'mannequin', 'human'] as const;
 export type PlayerModel = (typeof PLAYER_MODELS)[number];
+/** The human figures' models: the figure packs. */
+export type FigureModel = Exclude<PlayerModel, 'simple'>;
+/** Earlier values of player_model_3d, read as these (the figure of 20.0.0-beta.7 and before: the Mannequin). */
+export const PLAYER_MODEL_ALIASES: Readonly<Record<string, PlayerModel>> = { figure: 'mannequin' };
 
 /** A player to draw as a figure. */
 export interface FigureInput {
@@ -33,6 +43,10 @@ export interface FigureInput {
   readonly color: Color;
   /** From the ground to the top of the head (m): figureHeight(). */
   readonly height: number;
+  /** Its team's name (its looks are drawn from it, the side and the number). */
+  readonly team: string;
+  /** How sure the player camera's player is who it is (its number's opacity, 0 to 1): its looks come toward the standard ones by it. */
+  readonly certainty: number;
 }
 
 /** The game's time line, for the actions and the animations. */
@@ -58,6 +72,8 @@ export interface Figures {
   readonly group: Object3D;
   /** Draws these players, hides the others. */
   update(players: readonly FigureInput[], time: FigureTime): void;
+  /** Which bodies the players get, of a pack with men's and women's (figure_bodies_3d). */
+  setBodies(bodies: FigureBodies): void;
   /** What the end-to-end tests and the comparison read. */
   inspect(): FigureState;
   /**
@@ -84,4 +100,6 @@ export interface FigureState {
   readonly knees: readonly ({ x: number; y: number; z: number } | null)[];
   /** How each player's head is turned (world quaternion x, y, z, w; null: not a figure). */
   readonly heads: readonly (readonly number[] | null)[];
+  /** Each player's body drawn (of the pack's; null: not a figure) and the hairstyles it wears (bits). */
+  readonly bodies: readonly ({ body: number; hair: number } | null)[];
 }

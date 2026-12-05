@@ -1,4 +1,4 @@
-# The model of the human figures
+# The models of the human figures
 
 - `Mannequin.glb`: the Mannequin and four animations (Idle_Loop, Walk_Loop,
   Jog_Fwd_Loop, Sprint_Loop) of the Universal Animation Library [Standard] by
@@ -28,3 +28,21 @@
   glTF-Transform 4.5.1 (`gltf-transform meshopt`, without `resample`,
   which made it larger and further from rcssmonitor's): 120 kB to 62 kB.
   Its skeleton is the Mannequin's.
+- `BaseCharacterMale.glb`, `BaseCharacterFemale.glb`: the male and the
+  female bodies (`Superhero_Male_FullBody`, `Superhero_Female_FullBody`)
+  of the [Universal Base Characters](https://quaternius.com/packs/universalbasecharacters.html)
+  [Standard] by Quaternius, CC0 1.0, with their eyebrows and eyes and the
+  hairstyles of the same pack made for each body's head
+  (`Hair_SimpleParted`, `Hair_Buzzed` and `Hair_Beard` for the man,
+  `Hair_Buns`, `Hair_Long` and `Hair_BuzzedFemale` for the woman). They
+  are rcssmonitor's (`resources/figures/human/`, written by its
+  `pack_base_character.py`: the skeleton, and of the meshes the positions,
+  the normals, the joints, the weights and the triangles; the materials
+  named for the 3D view), compressed with glTF-Transform 4.5.1
+  (`gltf-transform meshopt`): 585 kB to 156 kB and 858 kB to 200 kB. It
+  quantizes the positions (16 bits), the normals and the weights (8 bits);
+  painted with the uniform (`figure-uniform.ts`), they differ from
+  rcssmonitor's files at 2 vertices of the man's 7,281 and none of the
+  woman's, and in the marks of the skin under the hairstyles at 3 of the
+  man's. They have the Mannequin's 65 joints (the same names) and no clips:
+  the 3D view moves them by the Mannequin's.

@@ -337,6 +337,7 @@ export class App {
     r.setStadium({ boards: s.boards3d, banners: s.banners3d });
     r.setPlayerModel(s.playerModel3d);
     r.setFigureScale(s.figureScale3d);
+    r.setFigureBodies(s.figureBodies3d);
     r.setShadows(s.shadows3d);
     r.setBallSize(s.ballSize3d);
     r.setBallFlight(s.ballFlight3d);

@@ -190,16 +190,29 @@ test("has the 3D view's tabs of rcssmonitor, the details in tooltips", async ({ 
   await page.locator('#config-tab-players-ball').click();
   await expect(page.locator('#config-players-ball-default')).toHaveAttribute(
     'title',
-    'Set the defaults: Model Simple, Figure Scale 1, Ball Pattern On, Flight Off, Size Real, ' +
-      'Ring On (0.7 m), Trail On (5 cycles)',
+    'Set the defaults: Model Simple, Bodies Mixed, Figure Scale 1, Ball Pattern On, Flight Off, ' +
+      'Size Real, Ring On (0.7 m), Trail On (5 cycles)',
   );
   // The figures' scale and their credits (docs/plan/2026-12-05-00_figure-motion.md D6, D8):
   // only for the figures.
   const scale = page.locator('#config-figure-scale-3d');
   const credits = page.locator('#config-figure-credits-3d');
+  // The bodies: only for the Human (docs/plan/2026-12-05-00_figure-motion.md 4.5).
+  const mixed = page.locator('#config-figure-bodies-3d-mixed');
   await expect(scale).toBeDisabled();
   await expect(credits).toBeHidden();
-  await page.locator('#config-player-model-3d-figure').check();
+  await expect(mixed).toBeChecked();
+  await expect(mixed).toBeDisabled();
+  await page.locator('#config-player-model-3d-human').check();
+  await expect(mixed).toBeEnabled();
+  await expect(credits).toHaveText('Credits: Quaternius (CC0 1.0); Ian Mason (CC BY 4.0)');
+  await expect(credits).toHaveAttribute(
+    'title',
+    /^Universal Base Characters \[Standard\] by Quaternius/,
+  );
+  await page.locator('#config-figure-bodies-3d-female').check();
+  await page.locator('#config-player-model-3d-mannequin').check();
+  await expect(mixed).toBeDisabled();
   await expect(scale).toBeEnabled();
   await expect(scale).toHaveValue('1');
   await expect(credits).toHaveText('Credits: Quaternius (CC0 1.0); Ian Mason (CC BY 4.0)');
@@ -217,6 +230,7 @@ test("has the 3D view's tabs of rcssmonitor, the details in tooltips", async ({ 
   await page.locator('#config-players-ball-default').click();
   await expect(scale).toHaveValue('1');
   await expect(credits).toBeHidden();
+  await expect(mixed).toBeChecked();
 
   // No line below a row (W17): the details are in the tooltips, and a dotted
   // line marks the texts that have one, the check boxes, the radio buttons
@@ -402,6 +416,9 @@ test('shows the shortcut keys and the version', async ({ page }) => {
   // The credits of the human figures' assets (docs/plan/2026-12-05-00_figure-motion.md D8).
   const credits = page.locator('#about-figure-credits');
   await expect(credits).toContainText(
+    'Universal Base Characters [Standard] by Quaternius (CC0 1.0)',
+  );
+  await expect(credits).toContainText(
     'Universal Animation Library [Standard] by Quaternius (CC0 1.0)',
   );
   await expect(credits).toContainText(
@@ -411,16 +428,20 @@ test('shows the shortcut keys and the version', async ({ page }) => {
   await expect(credits).toContainText(
     'Universal Animation Library 2 [Standard] (the slide and getting up) by Quaternius (CC0 1.0)',
   );
-  await expect(credits.locator('a')).toHaveCount(3);
+  await expect(credits.locator('a')).toHaveCount(4);
   await expect(credits.locator('a').first()).toHaveAttribute(
     'href',
-    'https://quaternius.com/packs/universalanimationlibrary.html',
+    'https://quaternius.com/packs/universalbasecharacters.html',
   );
   await expect(credits.locator('a').nth(1)).toHaveAttribute(
     'href',
-    'https://www.ianxmason.com/100style/',
+    'https://quaternius.com/packs/universalanimationlibrary.html',
   );
   await expect(credits.locator('a').nth(2)).toHaveAttribute(
+    'href',
+    'https://www.ianxmason.com/100style/',
+  );
+  await expect(credits.locator('a').nth(3)).toHaveAttribute(
     'href',
     'https://quaternius.com/packs/universalanimationlibrary2.html',
   );
