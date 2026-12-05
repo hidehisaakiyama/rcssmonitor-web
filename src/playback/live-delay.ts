@@ -10,11 +10,15 @@
 // here: the unit tests check it with rcssmonitor's scenes.
 
 /**
- * Cycles the 3D view draws a live game behind the newest frame: one, so that
- * there is a frame to move toward. rcssmonitor's is two, for its figures'
- * actions (W29 may choose that). The 2D view draws the newest.
+ * Cycles the 3D view draws a live game behind the newest frame: two, as
+ * rcssmonitor's, so that the figures' actions show as in log replay (an
+ * action's moment is the frame before its bit's, and the figure starts it up
+ * to a cycle before: the two frames after the one drawn must be there), and
+ * the clock does not catch up with the newest frame each time one comes late
+ * (docs/plan/2026-12-05-00_figure-motion.md D5; W24). The 2D view draws the
+ * newest.
  */
-export const LIVE_DELAY = 1;
+export const LIVE_DELAY = 2;
 
 /** The seconds behind the newest frame (rcssmonitor's options). */
 export const LIVE_DELAY_SECONDS = Object.freeze({

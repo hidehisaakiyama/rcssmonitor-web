@@ -91,6 +91,94 @@ export function heightRatio(type: PlayerType, sp: ServerParam): number {
   return base <= 0 || reach <= 0 ? 1 : reach / base;
 }
 
+/** The cylinder of a player of the default height (m). */
+export const BODY_HEIGHT = 1.4;
+export const HEAD_RADIUS = 0.22;
+/** Between the body and the head (m). */
+export const HEAD_GAP = 0.03;
+/** A number label's center above the top of the head (m). */
+export const LABEL_ABOVE = 0.53;
+/** A person's height (m): a human figure's at the scale 1 and the height ratio 1. */
+export const PERSON_HEIGHT = 1.85;
+/**
+ * A human figure is picked as a cylinder this many times as wide as a
+ * player (player_size), scaled with the figure from a person's height:
+ * the shoulders and the arms swinging.
+ */
+export const FIGURE_PICK_SCALE = 1.2;
+/**
+ * The human figures' scale, figure_scale_3d: 1 is life size (rcssmonitor
+ * 20's; docs/plan/2026-12-05-00_figure-motion.md D6). The web version drew
+ * them 1.2 times life size before.
+ */
+export const FIGURE_SCALE_3D = Object.freeze({ min: 0.8, max: 1.5, default: 1, step: 0.05 });
+
+/**
+ * How tall a player is drawn, against one of the default type: its height
+ * ratio (heightRatio()), but toward 1 as far as the player camera's player
+ * is not sure who it is (the opacity of its number, 0 to 1), as the height
+ * would tell (rcssmonitor's SceneBuilder::addShow()).
+ */
+export function shownHeightRatio(ratio: number, unumOpacity: number): number {
+  return 1 + (ratio - 1) * Math.min(1, Math.max(0, unumOpacity));
+}
+
+/** The heights and the width of a player drawn in 3D (m). */
+export interface PlayerHeights {
+  /** The cylinder of the body (or as high as it, under a figure's head). */
+  readonly body: number;
+  /** The center of the head. */
+  readonly head: number;
+  /** The top of the head. */
+  readonly top: number;
+  /** A human figure's height (0 for a cylinder). */
+  readonly figure: number;
+  /** The radius of the cylinder that picks it. */
+  readonly pickRadius: number;
+  /** How wide its simple shadow is. */
+  readonly shadowWidth: number;
+}
+
+/**
+ * The heights of a player (rcssmonitor's SceneBuilder::addShow()): a
+ * cylinder as tall as its height ratio; a human figure (`figureScale` not
+ * null) a person's height times the ratio times the scale, its head at the
+ * top, picked as a cylinder FIGURE_PICK_SCALE times as wide as the player
+ * and as much wider as the figure is taller than a person.
+ * @param ratio shownHeightRatio()
+ * @param bodyRadius the player's player_size (m)
+ * @param figureScale figure_scale_3d for a figure; null for a cylinder
+ */
+export function playerHeights(
+  ratio: number,
+  bodyRadius: number,
+  figureScale: number | null,
+): PlayerHeights {
+  if (figureScale === null) {
+    const body = BODY_HEIGHT * ratio;
+    const head = body + HEAD_GAP + HEAD_RADIUS;
+    return {
+      body,
+      head,
+      top: head + HEAD_RADIUS,
+      figure: 0,
+      pickRadius: bodyRadius,
+      shadowWidth: 2 * bodyRadius,
+    };
+  }
+  const figure = PERSON_HEIGHT * ratio * figureScale;
+  const head = figure - HEAD_RADIUS;
+  const pickRadius = (bodyRadius * FIGURE_PICK_SCALE * figure) / PERSON_HEIGHT;
+  return {
+    body: head - HEAD_RADIUS - HEAD_GAP,
+    head,
+    top: figure,
+    figure,
+    pickRadius,
+    shadowWidth: (2 * pickRadius) / FIGURE_PICK_SCALE,
+  };
+}
+
 /** The player's color, as the 2D view fills the body (PlayerPainter::drawBody). */
 export function playerColor(colors: Palette, p: PlayerState): string {
   if (!isAlive(p)) {

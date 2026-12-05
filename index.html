@@ -417,6 +417,16 @@
       .config-choice > .config-label {
         min-width: 7em;
       }
+      /* The figures' credits under the Model, in full in the tooltip (rcssmonitor's elided line). */
+      .config-figure-credits {
+        margin: 2px 0;
+        overflow: hidden;
+        color: var(--muted);
+        font-size: 12px;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        cursor: help;
+      }
       /* The tooltips' texts under the items, with Descriptions. */
       .config-desc {
         display: none;

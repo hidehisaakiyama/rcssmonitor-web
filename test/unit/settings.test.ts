@@ -96,7 +96,9 @@ describe("the settings of the 3D view's tabs", () => {
         stands_3d: false,
         grass_stripes_3d: false,
         sky_3d: false,
-        player_model_3d: 'figure',
+        player_model_3d: 'human',
+        figure_scale_3d: 1.2,
+        figure_bodies_3d: 'female',
         ball_pattern_3d: false,
         ball_flight_3d: true,
         ball_size_3d: 0.5,
@@ -117,7 +119,7 @@ describe("the settings of the 3D view's tabs", () => {
         camera_3d: 'top',
         view_3d: true,
       }),
-    ).toHaveLength(30);
+    ).toHaveLength(32);
     return t.app;
   };
 
@@ -159,6 +161,44 @@ describe("the settings of the 3D view's tabs", () => {
     // The 2D view's ball size is its own.
     expect(t.options.ballSize).toBe(0.35);
     expect(snapshot(t)).toMatchObject({ ball_size_3d: 1, ball_size: 0.35 });
+  });
+
+  it('draw the human figures life size by default, 0.8 to 1.5 times (figure_scale_3d)', () => {
+    const t = defaultTargets();
+    expect(t.app.figureScale3d).toBe(1);
+    expect(PLAYERS_AND_BALL_3D_KEYS).toContain('figureScale3d');
+    expect(settingsFromUrl(new URLSearchParams('figure_scale_3d=1.2'))).toEqual({
+      figure_scale_3d: 1.2,
+    });
+    // outside the range, not taken (rcssmonitor's Options)
+    expect(applySettings(t, { figure_scale_3d: 2 })).toEqual([]);
+    expect(applySettings(t, { figure_scale_3d: 0.5 })).toEqual([]);
+    expect(applySettings(t, { figure_scale_3d: 1.25 })).toEqual(['figure_scale_3d']);
+    expect(snapshot(t)).toMatchObject({ figure_scale_3d: 1.25 });
+  });
+
+  it('draw the players as the Mannequin or the human bodies (player_model_3d), the figure of before as the Mannequin', () => {
+    const t = defaultTargets();
+    expect(t.app.playerModel3d).toBe('simple');
+    expect(t.app.figureBodies3d).toBe('mixed');
+    expect(PLAYERS_AND_BALL_3D_KEYS).toContain('figureBodies3d');
+    for (const model of ['simple', 'mannequin', 'human']) {
+      expect(settingsFromUrl(new URLSearchParams(`player_model_3d=${model}`))).toEqual({
+        player_model_3d: model,
+      });
+    }
+    // the figure of 20.0.0-beta.7 and before, saved or in the URL (S8)
+    expect(settingsFromUrl(new URLSearchParams('player_model_3d=figure'))).toEqual({
+      player_model_3d: 'mannequin',
+    });
+    expect(applySettings(t, { player_model_3d: 'figure' })).toEqual(['player_model_3d']);
+    expect(t.app.playerModel3d).toBe('mannequin');
+    expect(snapshot(t)).toMatchObject({ player_model_3d: 'mannequin' });
+    expect(applySettings(t, { player_model_3d: 'robot' })).toEqual([]);
+    // the bodies: mixed, male or female
+    expect(applySettings(t, { figure_bodies_3d: 'male' })).toEqual(['figure_bodies_3d']);
+    expect(applySettings(t, { figure_bodies_3d: 'robots' })).toEqual([]);
+    expect(snapshot(t)).toMatchObject({ figure_bodies_3d: 'male' });
   });
 });
 

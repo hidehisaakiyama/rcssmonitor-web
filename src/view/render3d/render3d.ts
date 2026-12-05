@@ -131,6 +131,7 @@ import {
   TRAIL_WIDTH,
 } from './ball-aids';
 import { fieldTextureKey, paintFieldTexture } from './field-texture';
+import type { FigureBodies } from './figures/figure-looks';
 import {
   type FigureInput,
   type Figures,
@@ -150,10 +151,17 @@ import {
   BALL_SIZE_3D,
   ballRadius,
   blobShadow,
+  BODY_HEIGHT,
+  FIGURE_SCALE_3D,
   fitCameraPosition,
   GOAL_HEIGHT,
+  HEAD_GAP,
+  HEAD_RADIUS,
   heightRatio,
+  LABEL_ABOVE,
+  playerHeights,
   playerSize,
+  shownHeightRatio,
   SHADOW_OPACITY,
   shadowOpacity,
   SUN,
@@ -194,12 +202,10 @@ export interface BallAids {
 const CLEAR_COLOR = '#87a96b';
 /** A player whose team is not known (the player camera's sight). */
 const UNKNOWN_TEAM_COLOR = '#9a9a9a';
-/** As figures/gltf.ts FIGURE_SCALE: the figures are this much larger than life (loaded with it). */
-const FIGURE_SCALE = 1.2;
-const BODY_HEIGHT = 1.4;
-const HEAD_RADIUS = 0.22;
-const HEAD_HEIGHT = BODY_HEIGHT + HEAD_RADIUS + 0.03;
-const NUMBER_HEIGHT = HEAD_HEIGHT + 0.75;
+/** The center of the head of a cylinder of the default height. */
+const HEAD_HEIGHT = BODY_HEIGHT + HEAD_GAP + HEAD_RADIUS;
+/** The center of a number label of a cylinder of the default height. */
+const NUMBER_HEIGHT = HEAD_HEIGHT + HEAD_RADIUS + LABEL_ABOVE;
 /**
  * The stamina bars under the number, as the camera sees it: the stamina,
  * and below it, thinner, the stamina capacity. The number and the card go
@@ -468,6 +474,9 @@ export class Render3D implements FieldRenderer {
   private readonly overlays = new Overlays();
   /** The players as human figures (figures/), or null: the cylinders. */
   private playerModel: PlayerModel = 'simple';
+  /** figure_scale_3d: how much larger than life the figures are. */
+  private figureScale: number = FIGURE_SCALE_3D.default;
+  private figureBodies: FigureBodies = 'mixed';
   private figures: Figures | null = null;
   private figureInputs: FigureInput[] = [];
   private readonly cards: Sprite[] = [];
@@ -1317,8 +1326,9 @@ export class Render3D implements FieldRenderer {
   }
 
   /**
-   * The players as the cylinders (simple) or as human figures (figures/),
-   * whose model is loaded when chosen (the cylinders until it is ready).
+   * The players as the cylinders (simple) or as human figures (figures/):
+   * the Mannequin, or the human bodies (each player its own); the models
+   * are loaded when chosen (the cylinders until they are ready).
    */
   setPlayerModel(model: PlayerModel): void {
     if (model === this.playerModel) {
@@ -1339,11 +1349,39 @@ export class Render3D implements FieldRenderer {
       this.scene.add(f.group);
       this.onInvalidate?.();
     };
-    if (model === 'figure') {
+    if (model !== 'simple') {
       void import('./figures/gltf').then((m) => {
-        use(new m.GltfFigures(m.MANNEQUIN, () => this.onInvalidate?.()));
+        const pack = model === 'human' ? m.HUMAN : m.MANNEQUIN;
+        const f = new m.GltfFigures(pack, () => this.onInvalidate?.());
+        f.setBodies(this.figureBodies);
+        use(f);
       });
     }
+    this.onInvalidate?.();
+  }
+
+  /**
+   * Which human bodies the players get (figure_bodies_3d): men and women
+   * mixed, or one of them (docs/plan/2026-12-05-00_figure-motion.md 4.5).
+   */
+  setFigureBodies(bodies: FigureBodies): void {
+    if (bodies === this.figureBodies) {
+      return;
+    }
+    this.figureBodies = bodies;
+    this.figures?.setBodies(bodies);
+    this.onInvalidate?.();
+  }
+
+  /**
+   * How much larger than life the human figures are (figure_scale_3d;
+   * docs/plan/2026-12-05-00_figure-motion.md D6).
+   */
+  setFigureScale(scale: number): void {
+    if (scale === this.figureScale) {
+      return;
+    }
+    this.figureScale = scale;
     this.onInvalidate?.();
   }
 
@@ -1516,11 +1554,12 @@ export class Render3D implements FieldRenderer {
       // The player's place interpolates already; the direction and the field
       // of view follow its style. The eyes are as high as the player is
       // drawn: its type's height ratio, and the figures' scale (W25 of
-      // docs/plan/2026-12-02-00_desktop-port.md §A).
+      // docs/plan/2026-12-02-00_desktop-port.md §A; figure_scale_3d,
+      // docs/plan/2026-12-05-00_figure-motion.md D6).
       this.snap = false;
       const type = store?.playerType(player.type);
       const figures = this.figures?.inspect().ready ?? false;
-      const scale = (type ? heightRatio(type, sp) : 1) * (figures ? FIGURE_SCALE : 1);
+      const scale = (type ? heightRatio(type, sp) : 1) * (figures ? this.figureScale : 1);
       const { pose, settled } = this.playerCamera.update(
         player,
         aspect,
@@ -1886,16 +1925,27 @@ export class Render3D implements FieldRenderer {
       const selected = view.isSelected(p.side, p.unum);
       const barsOver = hasBars(p, selected);
       const asFigure = figures && seen.facing;
-      const s = asFigure ? FIGURE_SCALE : 1;
-      const labelHeight = NUMBER_HEIGHT * s + (barsOver ? BAR_LIFT : 0);
+      // How tall: by its type, but toward the default height as far as the
+      // player camera's player is not sure who it is (the number's
+      // opacity): the height would tell. A figure is a person's height
+      // times that and figure_scale_3d (rcssmonitor's SceneBuilder;
+      // docs/plan/2026-12-05-00_figure-motion.md D6).
+      const h = playerHeights(
+        shownHeightRatio(heightRatio(type, sp), seen.unum),
+        size.body,
+        asFigure ? this.figureScale : null,
+      );
+      const labelHeight = h.top + LABEL_ABOVE + (barsOver ? BAR_LIFT : 0);
       // A goalie as clearly as its number is known (W19 of
       // docs/plan/2026-12-02-00_desktop-port.md §A).
       const style = playerStyle(view.colors, view.options, sp, type, p, selected, seen.unum);
       const teamColor = (c: string) => color.set(c).lerp(this.unknownTeam, 1 - seen.team);
 
+      // The body, or the cylinder that picks a figure: as wide as the
+      // figure (its arms swinging).
       o.rotation.set(0, 0, 0);
-      o.position.set(p.x, (BODY_HEIGHT * s) / 2, p.y);
-      o.scale.set(size.body * s, BODY_HEIGHT * s, size.body * s);
+      o.position.set(p.x, h.body / 2, p.y);
+      o.scale.set(h.pickRadius, h.body, h.pickRadius);
       o.updateMatrix();
       teamColor(style.body);
       this.pickBodies.setMatrixAt(n, o.matrix);
@@ -1903,14 +1953,21 @@ export class Render3D implements FieldRenderer {
         this.bodies.setMatrixAt(cylinders, o.matrix);
         this.bodies.setColorAt(cylinders, color);
       } else {
-        figureInputs.push({ index: i, player: p, color: color.clone() });
+        figureInputs.push({
+          index: i,
+          player: p,
+          color: color.clone(),
+          height: h.figure,
+          team: frame?.teams[p.side === Side.Left ? 0 : 1].name ?? '',
+          certainty: seen.unum,
+        });
       }
 
-      o.position.set(p.x, HEAD_HEIGHT * s, p.y);
-      o.scale.setScalar(s);
+      o.position.set(p.x, h.head, p.y);
+      o.scale.setScalar(1);
       o.updateMatrix();
       this.pickHeads.setMatrixAt(n, o.matrix);
-      this.headHeights[i] = HEAD_HEIGHT * s;
+      this.headHeights[i] = h.head;
       if (!asFigure) {
         this.heads.setMatrixAt(cylinders, o.matrix);
         this.heads.setColorAt(cylinders, color);
@@ -1919,7 +1976,7 @@ export class Render3D implements FieldRenderer {
 
       // Its simple shadow: from the feet away from the sun, as far as the
       // top of the head's, as wide as the body (W16; drawn while simple).
-      const blob = blobShadow(p.x, p.y, (HEAD_HEIGHT + HEAD_RADIUS) * s, 2 * size.body * s);
+      const blob = blobShadow(p.x, p.y, h.top, h.shadowWidth);
       o.position.set(blob.x, 0.01, blob.z);
       o.rotation.set(0, blob.yaw, 0);
       o.scale.set(blob.length, 1, blob.width);
@@ -1955,13 +2012,13 @@ export class Render3D implements FieldRenderer {
       // The figures show where they face themselves.
       if (seen.facing && !asFigure) {
         o.scale.set(1, 1, 1);
-        o.position.set(p.x, BODY_HEIGHT * 0.7, p.y);
+        o.position.set(p.x, h.body * 0.7, p.y);
         o.rotation.set(0, yaw(p.body), 0);
         o.translateX(size.body * 0.8);
         o.updateMatrix();
         this.noses.setMatrixAt(facings, o.matrix);
 
-        o.position.set(p.x, HEAD_HEIGHT, p.y);
+        o.position.set(p.x, h.head, p.y);
         o.rotation.set(0, yaw(headDirection(p)), 0);
         o.translateX(HEAD_RADIUS * 0.8);
         o.updateMatrix();
@@ -1983,7 +2040,7 @@ export class Render3D implements FieldRenderer {
         labelHeight,
       );
       this.barAnchors[i] = place.bars;
-      this.labelBases[i] = (HEAD_HEIGHT + HEAD_RADIUS) * s;
+      this.labelBases[i] = h.top;
       if (shown) {
         const illegal = view.options.showIllegalDefense && isIllegalDefense(p);
         numbered.set(i, { opacity: seen.unum, text, illegal });
@@ -2244,6 +2301,10 @@ export class Render3D implements FieldRenderer {
       alpha: scene?.alpha ?? 0,
       step,
       catchCycles: sp.catch_ban_cycle,
+      goalWidth: sp.goal_width,
+      ballRadius: ballRadius(this.ballSize, sp),
+      // (in the air, virtually, with ball_flight_3d: the height of a catch)
+      flight: this.flight,
     });
   }
 
