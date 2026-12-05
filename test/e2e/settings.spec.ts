@@ -190,7 +190,7 @@ test("has the 3D view's tabs of rcssmonitor, the details in tooltips", async ({ 
   await page.locator('#config-tab-players-ball').click();
   await expect(page.locator('#config-players-ball-default')).toHaveAttribute(
     'title',
-    'Set the defaults: Model Simple, Ball Pattern On, Size Real, Ring On (0.7 m), ' +
+    'Set the defaults: Model Simple, Ball Pattern On, Flight Off, Size Real, Ring On (0.7 m), ' +
       'Trail On (5 cycles)',
   );
 

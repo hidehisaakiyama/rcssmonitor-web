@@ -6,7 +6,9 @@
 //
 // Live, the time drawn goes on by a clock (LiveClock, after rcssmonitor's
 // src/view3d/interpolate.cpp; docs/plan/2026-12-02-00_desktop-port.md §F,
-// W24), not by when each frame came.
+// W24), not by when each frame came. Where the frames put the time
+// (liveTime()) is in playback/live-delay.ts, with the 2D view's frame
+// (docs/plan/2026-12-03-01_ball-flight-live-delay.md S10).
 import { isAlive, type BallState, type Frame, type PlayerState } from '../../core/frame';
 import { normalizeAngle } from '../../core/geometry';
 
@@ -96,34 +98,10 @@ export function interpolateFrame(a: Frame, b: Frame | undefined, alpha: number):
   };
 }
 
-/**
- * Cycles a live game is drawn behind the newest frame: one, so that there
- * is a frame to move toward. rcssmonitor's is two, for its figures' actions
- * (W29 may choose that).
- */
-export const LIVE_DELAY = 1;
-
 /** The frame to draw and the fraction of the way to the next one. */
 export interface FramePosition {
   readonly index: number;
   readonly alpha: number;
-}
-
-/**
- * Live, the time to draw (in frames, with the fraction) by when the newest
- * frame came: `delay` frames before the newest, going on by the simulation
- * steps since it came; when the next frame is late, on up to the newest.
- * With fewer frames, from the first.
- * @param sinceNewest the simulation steps since the newest frame came
- */
-export function liveTime(frameCount: number, sinceNewest: number, delay = LIVE_DELAY): number {
-  if (frameCount <= 0) {
-    return 0;
-  }
-  const latest = frameCount - 1;
-  const from = frameCount > delay ? latest - delay : 0;
-  const on = Math.max(0, Math.min(delay, sinceNewest));
-  return Math.min(latest, from + on);
 }
 
 /** The frames to draw at a time (in frames, with the fraction), within the frames. */
@@ -167,10 +145,17 @@ export class LiveClock {
    * @param target where the frames put the time (liveTime())
    * @param elapsed the simulation steps since the last drawing
    * @param latest the newest frame: not beyond it
+   * @param back whether it may jump back to a target far behind. Not in the
+   *   delayed live view: when the frames stop for a while and then come
+   *   again, the target falls back by up to the delay; the clock stands
+   *   until it catches up, as the 2D view does, instead of drawing those
+   *   frames again (docs/plan/2026-12-03-01_ball-flight-live-delay.md D8;
+   *   rcssmonitor jumps back). reset() before a jump that is meant.
    * @returns the time to draw at (in frames, with the fraction)
    */
-  advance(target: number, elapsed: number, latest: number): number {
-    if (!this.valid || Math.abs(target - this.value) > LiveClock.SNAP) {
+  advance(target: number, elapsed: number, latest: number, back = true): number {
+    const far = Math.abs(target - this.value) > LiveClock.SNAP;
+    if (!this.valid || (far && (back || target > this.value))) {
       this.value = target;
       this.valid = true;
     } else {

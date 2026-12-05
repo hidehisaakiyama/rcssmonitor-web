@@ -23,6 +23,7 @@ import {
 } from 'three';
 import type { BallState } from '../../core/frame';
 import type { GameStore } from '../../core/game-store';
+import type { BallFlight } from './ball-flight';
 import { ballRolls } from './interpolate';
 import { ballCenterHeight, type World } from './scene-math';
 
@@ -59,6 +60,10 @@ export interface TrailPoint extends World {
  * to the next) back `cycles` cycles: the drawn place, the frames before it,
  * and the last one between two frames, so that it is exactly `cycles` long
  * in time. It stops before a placement or where the log has no frame.
+ * With `flight` active, at the heights of the ball flying, the places
+ * between two frames on its arc, not the chord (rcssmonitor's
+ * src/view3d/ball_aids_3d.cpp trailPoints;
+ * docs/plan/2026-12-03-01_ball-flight-live-delay.md 4.1, W7).
  */
 export function ballTrailPoints(
   store: GameStore | null,
@@ -66,11 +71,16 @@ export function ballTrailPoints(
   alpha: number,
   cycles: number,
   radius: number,
+  flight: BallFlight | null = null,
 ): TrailPoint[] {
   if (!store || index < 0 || index >= store.frameCount) {
     return [];
   }
+  const flying = flight?.active ? flight : null;
   const center = (b: BallState) => ({ x: b.x, y: ballCenterHeight(b, radius), z: b.y });
+  /** The ball's center at frame `k`, `b` there. */
+  const at = (k: number, b: BallState): World =>
+    flying ? { x: b.x, y: flying.heightAtFrame(k) + radius, z: b.y } : center(b);
   const here = store.frame(index);
   if (!here) {
     return [];
@@ -83,14 +93,17 @@ export function ballTrailPoints(
     z: a.z + (b.z - a.z) * t,
   });
   if (alpha > 0 && next && ballRolls(here, next)) {
-    points.push({ ...lerp(center(here.ball), center(next.ball), alpha), age: 0 });
+    const head = lerp(at(index, here.ball), at(index + 1, next.ball), alpha);
+    // On its arc, not the chord.
+    const y = flying ? flying.heightAt(index, alpha) + radius : head.y;
+    points.push({ ...head, y, age: 0 });
   }
   let later = here;
   let laterAge = alpha;
   if (points.length === 0) {
     laterAge = 0;
   }
-  points.push({ ...center(here.ball), age: laterAge });
+  points.push({ ...at(index, here.ball), age: laterAge });
   for (let k = 1; laterAge < cycles; ++k) {
     const earlier = index - k >= 0 ? store.frame(index - k) : undefined;
     if (!earlier || !ballRolls(earlier, later)) {
@@ -100,10 +113,12 @@ export function ballTrailPoints(
     if (age > cycles) {
       // Part of the way to it.
       const t = (cycles - laterAge) / (age - laterAge);
-      points.push({ ...lerp(center(later.ball), center(earlier.ball), t), age: cycles });
+      const tail = lerp(at(index - k + 1, later.ball), at(index - k, earlier.ball), t);
+      const y = flying ? flying.heightAt(index - k, 1 - t) + radius : tail.y; // on its arc
+      points.push({ ...tail, y, age: cycles });
       break;
     }
-    points.push({ ...center(earlier.ball), age });
+    points.push({ ...at(index - k, earlier.ball), age });
     later = earlier;
     laterAge = age;
   }

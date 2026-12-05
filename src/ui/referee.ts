@@ -42,6 +42,37 @@ export function nearestPlayer(frame: Frame, p: Vec2, maxDist = 3): CardTarget | 
 
 const at = (p: Vec2) => `(${p.x.toFixed(2)}, ${p.y.toFixed(2)})`;
 
+/** A live game drawn some seconds behind its newest frame (Live Delay). */
+export interface DelayedView {
+  readonly seconds: number;
+  /** The newest frame: the game on the server, ahead of the screen. */
+  readonly newest: Frame | undefined;
+}
+
+/**
+ * How long the message of an operation stays while the view is delayed: the
+ * words added make it longer (docs/plan/2026-12-03-01_ball-flight-live-delay.md D7).
+ */
+const DELAYED_MESSAGE_MS = 3000;
+
+/**
+ * The message of an operation sent, and how long it stays: as it is, or,
+ * while the view is delayed, with the words that the server has it at once
+ * while the screen is behind (D3, D7; not in rcssmonitor).
+ */
+export function operationMessage(
+  text: string,
+  timeout: number,
+  delayed: DelayedView | null,
+): [string, number] {
+  return delayed
+    ? [
+        `${text} (sent now; the view is ${delayed.seconds.toFixed(1)} s behind)`,
+        Math.max(timeout, DELAYED_MESSAGE_MS),
+      ]
+    : [text, timeout];
+}
+
 export class Referee {
   constructor(
     private readonly client: LiveClient,
@@ -49,7 +80,14 @@ export class Referee {
     private readonly dialogParent: HTMLElement,
     /** The frame on the screen, for the team names and the player under the mouse. */
     private readonly currentFrame: () => Frame | undefined,
+    /** Live and delayed (Live Delay), or null. */
+    private readonly delayed: () => DelayedView | null = () => null,
   ) {}
+
+  /** Tells that an operation was sent (with the delay of the view, if any). */
+  private sent(text: string, timeout: number): void {
+    this.status.showMessage(...operationMessage(text, timeout, this.delayed()));
+  }
 
   get connected(): boolean {
     return this.client.connected;
@@ -63,20 +101,20 @@ export class Referee {
 
   kickOff(): void {
     if (this.client.send(DISP_START)) {
-      this.status.showMessage('Kick off', 3000);
+      this.sent('Kick off', 3000);
     }
   }
 
   dropBall(p: Vec2): void {
     if (this.client.send(dispFoul(p.x, p.y, Side.Neutral))) {
-      this.status.showMessage(`Drop ball at ${at(p)}`, 1000);
+      this.sent(`Drop ball at ${at(p)}`, 1000);
     }
   }
 
   freeKick(side: Side, p: Vec2): void {
     if (this.client.send(dispFoul(p.x, p.y, side))) {
       const name = side === Side.Left ? 'left' : 'right';
-      this.status.showMessage(`Free kick ${name} at ${at(p)}`, 1000);
+      this.sent(`Free kick ${name} at ${at(p)}`, 1000);
     }
   }
 
@@ -98,7 +136,7 @@ export class Referee {
     }
     if (this.client.send(dispCard(target.side, target.unum, card))) {
       const name = card === 'yellow' ? 'Yellow' : 'Red';
-      this.status.showMessage(`${name} card (${sideToChar(target.side)} ${target.unum})`, 5000);
+      this.sent(`${name} card (${sideToChar(target.side)} ${target.unum})`, 5000);
     }
   }
 
@@ -119,7 +157,7 @@ export class Referee {
     for (const c of commands) {
       this.client.send(c);
     }
-    this.status.showMessage(`Change the play mode to ${playModeToString(mode)}`, 3000);
+    this.sent(`Change the play mode to ${playModeToString(mode)}`, 3000);
   }
 
   /**
@@ -142,14 +180,13 @@ export class Referee {
       { kind: 'separator' },
       ...this.cardItems(near, 'menu'),
       { kind: 'separator' },
-      this.changePlayModeMenu(p ?? this.ball(), 'menu'),
+      this.changePlayModeMenu(p, 'menu'),
     ];
   }
 
   /** The Referee menu of the menu bar (MainWindow::createMenuReferee). */
   menuBarItems(): MenuItem[] {
     // Without a point, Change Playmode starts from the ball (MainWindow::changePlayMode).
-    const ball = this.ball();
     return [
       {
         ...this.item('referee-kick-off', 'KickOff', () => this.kickOff()),
@@ -158,12 +195,19 @@ export class Referee {
       { kind: 'separator' },
       ...this.cardItems(null, 'referee'),
       { kind: 'separator' },
-      this.changePlayModeMenu(ball, 'referee'),
+      this.changePlayModeMenu(null, 'referee'),
     ];
   }
 
+  /**
+   * Where Change Playmode starts without a point: the ball on the screen,
+   * or, while the view is delayed, the newest one, the server's
+   * (docs/plan/2026-12-03-01_ball-flight-live-delay.md D4; rcssmonitor takes
+   * the one on the screen, seconds ago).
+   */
   private ball(): Vec2 {
-    return this.currentFrame()?.ball ?? { x: 0, y: 0 };
+    const delayed = this.delayed();
+    return (delayed ? delayed.newest : this.currentFrame())?.ball ?? { x: 0, y: 0 };
   }
 
   private item(id: string, label: string, action: () => void): ActionItem {
@@ -192,7 +236,8 @@ export class Referee {
     ];
   }
 
-  private changePlayModeMenu(p: Vec2, prefix: string): MenuItem {
+  /** Change Playmode from `p`, or from the ball when chosen (null; MainWindow::changePlayMode). */
+  private changePlayModeMenu(p: Vec2 | null, prefix: string): MenuItem {
     const off = !this.connected;
     const noCoach = !off && !this.coachMode;
     return {
@@ -206,7 +251,7 @@ export class Referee {
         return {
           id: `${prefix}-playmode-${name}`,
           label: name,
-          action: () => this.changePlayMode(mode, p),
+          action: () => this.changePlayMode(mode, p ?? this.ball()),
         };
       }),
     };

@@ -7,6 +7,7 @@
 // frames as the elapsed time covers are stepped, so intervals shorter than
 // a display frame (down to 5 ms) play at the right speed.
 import type { GameStore } from '../core/game-store';
+import { liveIndex } from './live-delay';
 
 export const DEFAULT_INTERVAL = 100;
 export const MIN_INTERVAL = 5;
@@ -243,24 +244,86 @@ export class Playback {
     }
   }
 
-  // ---- live mode (Phase 4)
+  // ---- live mode (Phase 4), delayed (Live Delay, W8)
 
-  /** Follows the newest frame (Ctrl+L). */
-  setLive(): void {
+  /**
+   * Frames a live game is drawn behind its newest (Live Delay; 0: the
+   * newest). The owner sets it from the settings and the server's step;
+   * applyLiveDelay() moves the view to it.
+   */
+  liveDelay = 0;
+
+  /** Live, drawn some frames behind the newest. */
+  get delayedLive(): boolean {
+    return this.liveValue && this.liveDelay > 0;
+  }
+
+  /**
+   * Follows the newest frame (Ctrl+L): there, or `liveDelay` behind it
+   * (rcssmonitor's LogPlayer::setLiveMode()).
+   * @param sinceNewest the simulation steps since the newest frame came
+   */
+  setLive(sinceNewest = 0): void {
     this.playingValue = false;
     this.liveValue = true;
     if (this.frameCount > 0) {
-      this.indexValue = this.frameCount - 1;
+      this.indexValue = this.liveTarget(sinceNewest);
     }
     this.notify();
   }
 
-  /** Call when frames were added; in live mode, moves to the newest one. */
+  /**
+   * Live, the delay changed (turned on or off, other seconds): the view
+   * jumps to where it puts it, back by the delay or on to the newest.
+   * Not live, nothing moves (rcssmonitor's LogPlayer::applyLiveDelay()).
+   */
+  applyLiveDelay(sinceNewest: number): void {
+    if (!this.liveValue || this.frameCount === 0) {
+      return;
+    }
+    const index = this.liveTarget(sinceNewest);
+    if (index !== this.indexValue) {
+      this.indexValue = index;
+      this.notify();
+    }
+  }
+
+  /**
+   * Live and delayed, at every screen frame: on toward where the delay puts
+   * the view, never back (a burst of frames after a late one does not take
+   * it back; rcssmonitor's LogPlayer::showDelayedLive(false)). With no new
+   * frame, on to the newest (the game is over, the connection is lost).
+   * @param sinceNewest the simulation steps since the newest frame came
+   */
+  followLive(sinceNewest: number): void {
+    if (!this.delayedLive || this.frameCount === 0) {
+      return;
+    }
+    const index = liveIndex(this.frameCount, this.liveDelay, sinceNewest);
+    if (index > this.indexValue) {
+      this.indexValue = index;
+      this.notify();
+    }
+  }
+
+  /** Call when frames were added; in live mode, moves to the newest one (delayed: followLive()). */
   framesAdded(): void {
-    if (this.liveValue && this.frameCount > 0 && this.indexValue !== this.frameCount - 1) {
+    if (
+      this.liveValue &&
+      this.liveDelay === 0 &&
+      this.frameCount > 0 &&
+      this.indexValue !== this.frameCount - 1
+    ) {
       this.indexValue = this.frameCount - 1;
       this.notify();
     }
+  }
+
+  /** Where live puts the view: the newest, or `liveDelay` behind it. */
+  private liveTarget(sinceNewest: number): number {
+    return this.liveDelay > 0
+      ? liveIndex(this.frameCount, this.liveDelay, sinceNewest)
+      : this.frameCount - 1;
   }
 
   private stepForwardImpl(): boolean {

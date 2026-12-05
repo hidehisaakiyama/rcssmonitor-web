@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { Side } from '../../src/core/constants';
 import type { Vec2 } from '../../src/core/geometry';
-import { dispFoul } from '../../src/io/live/commands';
+import { dispFoul, moveBall } from '../../src/io/live/commands';
 import type { FieldView } from '../../src/ui/field-view';
 import { ReplayServer, type ReplayServerOptions } from '../../tools/replay-server/replay-server';
 import { fixture, openApp, requireBuild } from './helpers';
@@ -257,4 +257,199 @@ test('disables the referee commands without a connection or the coach mode', asy
   await expect(page.locator('#menu-drop-ball')).toBeEnabled();
   await expect(page.locator('#menu-change-playmode')).toBeDisabled();
   await expect(page.locator('#menu-change-playmode')).toHaveAttribute('title', /coach mode/);
+});
+
+// ---- Live Delay (docs/plan/2026-12-03-01_ball-flight-live-delay.md 4.2, W8)
+
+interface Shown {
+  /** The frame shown (0-based), the frames, live, delayed. */
+  index: number;
+  count: number;
+  live: boolean;
+  delayed: boolean;
+  /** Of the frame shown: its time, and the 2D score board's text and the tool bar's label for it. */
+  time: number;
+  scoreBoard: string;
+  label: string;
+}
+
+/** What the page shows of a live game, read at once. */
+const shown = (page: Page) =>
+  page.evaluate((): Shown => {
+    const hook = window.rcssmonitorWeb as {
+      playback: {
+        index: number;
+        frameCount: number;
+        live: boolean;
+        delayedLive: boolean;
+        store: { frame(i: number): { time: number } | undefined } | null;
+      };
+      scoreBoard(): string;
+    };
+    const p = hook.playback;
+    return {
+      index: p.index,
+      count: p.frameCount,
+      live: p.live,
+      delayed: p.delayedLive,
+      time: p.store?.frame(p.index)?.time ?? -1,
+      scoreBoard: hook.scoreBoard(),
+      label: document.querySelector('#frame-label')?.textContent ?? '',
+    };
+  });
+
+/**
+ * Frames the frame shown is behind the newest, by the tool bar's "(i / n)":
+ * both written at the same screen frame (more frames may have come since,
+ * when the screen's frames are slower than the server's).
+ */
+const behind = async (page: Page) => {
+  const p = await position(page);
+  return p.count - p.index;
+};
+
+const delayButton = (page: Page) => page.locator('#live-delay-button');
+const speedLabel = (page: Page) => page.locator('#speed-label');
+const message = (page: Page) => page.locator('#status-message');
+
+test('draws a live game some seconds behind with Live Delay', async ({ page }) => {
+  // The frames come every 20 ms, faster than the server's step (100 ms):
+  // never a whole step after the newest, so the view is the delay behind it.
+  const { port } = await startServer({ loop: true });
+  // 1 s (as rcssmonitor's --live-delay 1): 10 frames of 100 ms.
+  await connectWithUrl(page, port, '&live_delay=1');
+  await expect(delayButton(page)).toHaveAttribute('aria-pressed', 'true');
+  await expect(delayButton(page)).toHaveAttribute('title', 'Live delay (1.0 s)');
+  await expect(speedLabel(page)).toHaveText('LIVE -1.0 s');
+  await expect.poll(() => behind(page)).toBe(10);
+  // The 2D score board and the tool bar's time are those of the frame shown.
+  // (The frames come between two screen frames, the label's count at the next.)
+  let s = await shown(page);
+  expect(s).toMatchObject({ live: true, delayed: true });
+  expect(s.scoreBoard).toMatch(new RegExp(` ${s.time}\\s*$`));
+  expect(s.label).toMatch(new RegExp(`^${s.time}(\\.\\d+)? \\(${s.index + 1} / \\d+\\)$`));
+
+  // Off from the tool bar: on to the newest frame; on again: back by the delay.
+  await delayButton(page).click();
+  await expect(message(page)).toHaveText('Live delay: off');
+  await expect(delayButton(page)).toHaveAttribute('aria-pressed', 'false');
+  await expect(speedLabel(page)).toHaveText('100 ms');
+  await expect.poll(() => behind(page)).toBe(0);
+  await delayButton(page).click();
+  await expect(message(page)).toHaveText('Live delay: 1.0 s');
+  await expect.poll(() => behind(page)).toBe(10);
+
+  // The Monitor menu has it after Live Mode, checked.
+  await page.locator('#menu-monitor').click();
+  const item = page.locator('#monitor-live-delay');
+  await expect(item).toHaveAttribute('aria-checked', 'true');
+  await expect(item).toHaveAttribute('title', /1\.0 s behind .*reach the server at once/);
+  await page.keyboard.press('Escape');
+
+  // A step leaves live mode; Ctrl+L goes back to the delayed view.
+  await page.keyboard.press('ArrowLeft');
+  await expect(liveButton(page)).toHaveAttribute('aria-pressed', 'false');
+  await expect(speedLabel(page)).toHaveText('100 ms');
+  await page.keyboard.press('Control+l');
+  await expect(speedLabel(page)).toHaveText('LIVE -1.0 s');
+  await expect.poll(() => behind(page)).toBe(10);
+
+  // The referee's operations reach the server at once, and say so (D3, D7).
+  await page.keyboard.press('Control+k');
+  await expect.poll(commands).toEqual(['(dispstart)']);
+  await expect(message(page)).toHaveText('Kick off (sent now; the view is 1.0 s behind)');
+  s = await shown(page);
+  expect(s.delayed).toBe(true);
+});
+
+test('waits for the frames of the delay, its seconds in the Show tab', async ({ page }) => {
+  const { server, port } = await startServer({ loop: true });
+  // 7 s: 70 frames, 1.4 s of frames at 20 ms.
+  await connectWithUrl(page, port, '&live_delay=7');
+  // On the first frame until more than 70 have come, also when they stop
+  // coming for a while (the server paused before 70).
+  await expect.poll(async () => (await shown(page)).count, { intervals: [20] }).toBeGreaterThan(5);
+  server.pause();
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 500)));
+  let s = await shown(page);
+  expect(s.count).toBeLessThanOrEqual(70);
+  expect(s.index).toBe(0);
+  expect(s.label).toMatch(/\(1 \/ \d+\)$/);
+  await expect(speedLabel(page)).toHaveText('LIVE -7.0 s');
+  server.resume();
+  await expect.poll(() => behind(page)).toBe(70);
+
+  // The Show tab's Live group: to the step (3.3 is 3.5), as rcssmonitor's.
+  await page.keyboard.press('Control+v');
+  const delay = page.locator('#config-live-delay');
+  const seconds = page.locator('#config-live-delay-seconds');
+  await expect(page.locator('#config-tab-show-page legend', { hasText: 'Live' })).toBeVisible();
+  await expect(delay).toBeChecked();
+  await expect(seconds).toHaveValue('7');
+  await expect(page.locator('label:has(#config-live-delay)')).toHaveAttribute(
+    'title',
+    /reach the server at once/,
+  );
+  await expect(page.locator('label[for="config-live-delay-seconds"]')).toHaveAttribute(
+    'title',
+    /Range: 1–7 s, in steps of 0.5 s/,
+  );
+  await seconds.fill('3.3');
+  await seconds.press('Enter');
+  await expect(seconds).toHaveValue('3.5');
+  await expect(speedLabel(page)).toHaveText('LIVE -3.5 s');
+  await expect.poll(() => behind(page)).toBe(35);
+  await delay.uncheck();
+  await expect.poll(() => behind(page)).toBe(0);
+  s = await shown(page);
+  expect(s.delayed).toBe(false);
+  await expect(delayButton(page)).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('draws the frames behind to the end when the connection ends', async ({ page }) => {
+  // Not looping: the server closes the connection at the end of the log.
+  const { port } = await startServer();
+  await connectWithUrl(page, port, '&live_delay=1');
+  await expect.poll(() => behind(page)).toBe(10);
+  await expect(status(page)).toBeHidden({ timeout: 15_000 });
+  // As rcssmonitor: on to the last frame at the server's speed, then the
+  // game stays to look at (without the delay, at the newest at once).
+  await expect.poll(async () => (await shown(page)).live, { timeout: 5000 }).toBe(false);
+  const s = await shown(page);
+  expect(s.index).toBe(s.count - 1);
+  await expect(liveButton(page)).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('starts Change Playmode from the newest ball while the view is delayed', async ({ page }) => {
+  const { server, port } = await startServer({ loop: true, coach: true });
+  // 5 s: 50 frames behind; stopped, the view takes 5 s to the newest.
+  await connectWithUrl(page, port, '&live_delay=5');
+  await expect.poll(() => behind(page)).toBe(50);
+  server.pause();
+  const balls = await page.evaluate(() => {
+    const p = (
+      window.rcssmonitorWeb as {
+        playback: {
+          index: number;
+          store: {
+            lastFrame?: { ball: { x: number; y: number } };
+            frame(i: number): { ball: { x: number; y: number } } | undefined;
+          };
+        };
+      }
+    ).playback;
+    return { newest: p.store.lastFrame?.ball, shown: p.store.frame(p.index)?.ball };
+  });
+  expect(balls.newest).not.toEqual(balls.shown);
+  // The Referee menu's Change Playmode, without a point: from the ball (D4).
+  await page.locator('#menu-referee').click();
+  await page.locator('#referee-change-playmode').hover();
+  await page.locator('#referee-playmode-play_on').click();
+  await expect
+    .poll(() => commands().slice(-2))
+    .toEqual([moveBall(balls.newest?.x ?? NaN, balls.newest?.y ?? NaN), '(change_mode play_on)']);
+  await expect(message(page)).toHaveText(
+    'Change the play mode to play_on (sent now; the view is 5.0 s behind)',
+  );
+  server.resume();
 });

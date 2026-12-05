@@ -86,6 +86,10 @@ export class FieldView {
   position: (() => { index: number; alpha: number }) | null = null;
   /** True while the 3D view should be drawn on every frame (playing, live). */
   animate: (() => boolean) | null = null;
+  /** True while a live game is drawn as its frames come (live mode): SceneSnapshot.live. */
+  live: (() => boolean) | null = null;
+  /** True while it is drawn some seconds behind (Live Delay): SceneSnapshot.delayedLive. */
+  delayedLive: (() => boolean) | null = null;
 
   constructor(readonly view: ViewState) {
     this.element = document.createElement('div');
@@ -240,7 +244,15 @@ export class FieldView {
     if (!frame) {
       return null;
     }
-    return { store, frameIndex: i, frame, next: store.frame(i + 1), alpha: pos.alpha };
+    return {
+      store,
+      frameIndex: i,
+      frame,
+      next: store.frame(i + 1),
+      alpha: pos.alpha,
+      live: this.live?.() ?? false,
+      delayedLive: this.delayedLive?.() ?? false,
+    };
   }
 
   private draw(): void {

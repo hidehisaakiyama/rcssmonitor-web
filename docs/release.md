@@ -23,8 +23,20 @@
 
 - `feature/*` を develop に、`hotfix/*` を main に取り込むときは、内容が機能のまとまりとして適切なら Squash Merge を使う。作業の段階ごとのコミットを残したいときは、通常の merge (マージコミットを作る) にする。
 - main と develop のあいだの取り込み (リリースのための develop → main、hotfix の後の main → develop) は、通常の merge で行う。Squash Merge にすると、取り込んだ側の履歴が元のブランチとつながらず、次に取り込むときに同じ変更がぶつかることがあるため。
-- CI は main、develop、`feature/**`、`hotfix/**` への push と、PR で動く。
+- CI は main、develop、`feature/**`、`hotfix/**` への push と、PR で動く。手でも動かせる (Actions の画面か `gh workflow run ci.yml --ref <ブランチ>`)。手で動かすときは、E2E テストのワーカーの数を選べる (`-f workers=3` など)。
+- CI のジョブは 3 つで、並べて動く。ブラウザを使わない確認 (`check`) と、ブラウザごとの E2E テスト (`e2e (chromium)`、`e2e (firefox)`)。片方のブラウザが落ちたときは、そのジョブだけを動かし直せる。
+- E2E のジョブは、Playwright のコンテナ (`mcr.microsoft.com/playwright:v<版>-resolute`) の中で動かす。ブラウザと、それが要るパッケージは、イメージに入っている。`@playwright/test` を上げるときは、`.github/workflows/ci.yml` のイメージの版も、同じコミットで上げる。版が違うと、E2E のジョブはテストの前に止まる。Release ワークフローは、今までどおり runner にブラウザを入れて動かす。
 - GitHub で PR を作るときは、宛先が既定で main になる。feature ブランチの PR は develop に向ける。
+
+## 依存パッケージ
+
+- 依存パッケージは、公開から 2 週間 (14 日) たった版だけを使う。プロジェクトの直下の `.npmrc` の `min-release-age=14` で、`npm install`、`npm update`、`npm audit fix` は、間接の依存も含めて、14 日たった版だけを選ぶ。
+- `npm ci` は `package-lock.json` のとおりに入れるので、この設定の影響を受けない。CI も同じ。
+- 直接の依存を上げるときは、版を名指しする (`npm install <名前>@<版>`)。`package.json` の範囲の下限も、その版に上がる。`npm audit fix` は lock だけを変え、範囲を上げない。
+- 14 日たっていない版を名指しすると、`npm install` は `ETARGET` (`No matching version found for <名前>@<版> with a date before ...`) で止まる。ただし、その版がほかのパッケージの peer 依存にも当たるとき (eslint など) は、誤りを出さずに終わらないことがある (npm 11.21.3。計画書 `docs/plan/2026-12-04-01_dev-deps-audit.md` §2.4)。止まらないときは中断し、名指しした版の公開日を `npm view <名前> time` で確かめる。
+- 14 日たっていない版がどうしても要るとき (急ぎの脆弱性の修正など) は、ユーザが決め、そのコマンドだけ `--min-release-age=0` を付ける。
+- 上げた後は、`npm audit` の結果と、変わったパッケージと版を確かめる。
+- `@playwright/test` を上げるときは、CI のイメージの版も同じコミットで上げる (上の「ブランチ」の節)。
 
 ## 初回だけ必要な設定 (GitHub の Web 画面)
 
@@ -32,6 +44,8 @@
 2. Settings > Environments > `github-pages` > Deployment branches and tags に、タグの規則 `v*` を加える。既定では main ブランチからの公開しか許されず、タグからの公開が拒否される。
 
 ## リポジトリを移したとき (rcsoccersim の Organization へ)
+
+2026-12-05 の時点で、移すことは計画していない (リポジトリは個人の管理のままにする)。移すと決めたときのための手順として残す。
 
 GitHub のドキュメント (Transferring a repository) によると、移しても次は保たれる。
 

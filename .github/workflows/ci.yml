@@ -6,10 +6,23 @@ on:
   push:
     branches: [main, develop, 'feature/**', 'hotfix/**']
   pull_request:
+  # By hand, e.g. to measure the time of the jobs:
+  #   gh workflow run ci.yml --ref <branch> [-f workers=3]
+  # (docs/plan/2026-12-04-00_ci-speedup.md S12)
+  workflow_dispatch:
+    inputs:
+      workers:
+        description: 'Playwright workers in each E2E job (default: half the cores)'
+        type: choice
+        options: [default, '1', '2', '3', '4']
+        default: default
 
 permissions:
   contents: read
 
+# Three jobs side by side: the checks without a browser, and the E2E tests
+# in a job per browser, so that a flaky browser's job can be run again
+# alone (docs/plan/2026-12-04-00_ci-speedup.md S1, S2).
 jobs:
   check:
     # Named, not ubuntu-latest, which moves to a new image now and then.
@@ -27,10 +40,68 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run build:single
-      - run: npx playwright install --with-deps chromium firefox
-      # On a virtual display: without one, headless Firefox has no WebGL (the 3D view).
-      - run: xvfb-run -a npm run test:e2e
       - uses: actions/upload-artifact@v7
         with:
           name: rcssmonitor-web-single
           path: dist-single/rcssmonitor-web.html
+
+  e2e:
+    runs-on: ubuntu-26.04
+    # Playwright's image for Ubuntu 26.04, with the browsers, the system
+    # packages they need and xvfb: nothing to fetch from the Ubuntu mirror,
+    # which took up to half an hour now and then
+    # (docs/plan/2026-12-04-00_ci-speedup.md §2.2, S6). Raise its version
+    # together with @playwright/test in package.json, in the same commit:
+    # a step below stops when they differ.
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-resolute
+      # As the runner's user, who owns the workspace and the home directory
+      # (as in Playwright's docs, CI); --ipc=host: shared memory for
+      # Chromium; --init: a PID 1 that reaps the processes left behind (both
+      # as in Playwright's docs, Docker).
+      options: --user 1001 --ipc=host --init
+    defaults:
+      run:
+        # In a container, the steps run in sh unless told otherwise.
+        shell: bash
+    strategy:
+      # Finish the other browser even when one fails.
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Check that the image is for this Playwright
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const image = JSON.parse(fs.readFileSync("/ms-playwright/.docker-info", "utf8"));
+            const project = require("@playwright/test/package.json").version;
+            if (image.driverVersion !== project) {
+              console.error(
+                `::error::the image ${image.dockerImageName} is for Playwright ${image.driverVersion}, ` +
+                  `the project has ${project}: change the image in .github/workflows/ci.yml`,
+              );
+              process.exit(1);
+            }
+            console.log(`Playwright ${project} in ${image.dockerImageName}`);
+          '
+      # The E2E tests open the single-file build (about a second to build).
+      - run: npm run build:single
+      # On a virtual display: without one, headless Firefox has no WebGL (the
+      # 3D view). Chromium does not need it, but the step is the same.
+      - name: E2E tests in ${{ matrix.browser }}
+        run: |
+          args=(--project="$BROWSER")
+          if [ -n "$WORKERS" ] && [ "$WORKERS" != default ]; then
+            args+=(--workers="$WORKERS")
+          fi
+          xvfb-run -a npx playwright test "${args[@]}"
+        env:
+          BROWSER: ${{ matrix.browser }}
+          WORKERS: ${{ inputs.workers }}
