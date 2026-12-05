@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 作成日 | 2026-12-02 |
-| 最終更新日 | 2026-12-03 |
+| 最終更新日 | 2026-12-05 |
 | 対象 | develop (`c99fbd5`。20.0.0-beta.4 に、再生ボタンの直し `a5d1605` を足したもの)。移植の元は rcssmonitor の develop (`70e9b72`) |
 | ブランチ | 計画書は develop から切った `docs/desktop-port-plan` で作り、PR で develop に取り込む。各章 (§A〜§F) は develop から切った `feature/*` で行う (§5.2) |
 | 計画 ID | RMW-01 |
@@ -28,6 +28,7 @@
 | — | 単独の計画: 人型の動き (§6.3。W29。U17) | — | (計画書を作るときに作る) |
 | — | プレリリース 20.0.0-beta.5 (§5.3。U1、U18) | 5.3.1 (2026-12-02) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/16 |
 | — | プレリリース 20.0.0-beta.6 (§5.3。§B〜§G と W2。U39) | 5.3.2 (2026-12-03) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/33 |
+| — | プレリリース 20.0.0-beta.7 (§5.3。W7、W8。U40〜U42) | 5.3.3 (2026-12-05) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/52 |
 
 ## 1. 目的と方針
 
@@ -128,6 +129,9 @@ W2 では、ログの一覧とログのファイルを、ブラウザから他�
 | U37 | §G: URL から読めないときは、エラーのダイアログにも、URL を新しいタブで開くリンク (Download) を置く (ステータスバーに置くときと同じとき)。rcssmonitor のメッセージボックスにはない | 2026-12-03 (§G の作成時) |
 | U38 | §G: 読めない形式のときの文に、読める形式の案内を足す。バイナリ (v1〜v3) では、rcssmonitor なら開けることも書く。ダイアログとステータスバーで同じ文にする | 2026-12-03 (§G の初め) |
 | U39 | §G を取り込んだ後に、プレリリース 20.0.0-beta.6 を出す。beta.5 の後に develop に入った §B〜§F、ログの一覧 (W2、RMW-02)、§G を出す (§5.3 の「beta.6 から」の決め方による) | 2026-12-03 (§G の取り込みの後) |
+| U40 | プレリリース 20.0.0-beta.7 を出す。beta.6 の後に develop に入った、宙を飛ぶボールと遅延ライブ (W7、W8、RMW-03) を出す。CI の高速化 (RMW-04) と開発用の依存パッケージの直し (RMW-05 の Phase 1) も入るが、配布物は変わらない。RMW-05 の Phase 2 (cross-spawn。2026-12-14 以降) は待たない | 2026-12-05 (RMW-05 の Phase 1 の取り込みの後) |
+| U41 | リポジトリは個人の管理のままにし、rcsoccersim の Organization への移転は当面計画しない。正式リリース 20.0.0 は、rcssserver 20.0.0 のリリースの後に出す。README とリリースノートには、そのことだけを書く。開発計画 §5「正式リリース 20.0.0 (rcsoccersim の Organization へ移転した後)」の移転の前提を改める (開発計画は直さず、20.0.0 に取りかかるときの計画書で扱う)。`docs/release.md` の「リポジトリを移したとき」の節は、移すと決めたときのための手順として残し、今は計画していないと書き添える | 2026-12-05 (beta.7 の準備の途中) |
+| U42 | Release ワークフローの E2E テストは、beta.7 では変えない (runner にブラウザとパッケージを入れるまま)。正式リリース 20.0.0 の前に、もう一度決める (`docs/todo.md` §2) | 2026-12-05 (beta.7 の準備の初め) |
 
 各項目の採否は、§4 の表を検討して決めたものから足す。
 
@@ -255,7 +259,8 @@ rcssmonitor の TODO §2 の W1〜W29 のうち、Web 版に入れるかを検�
 - **beta.5:** §A を取り込んだ後に出す (U18)。develop にある再生ボタンの直し (`docs/todo.md` §1) も一緒に出す。手順は `docs/release.md` に従い、タグはユーザが付ける。
 - **beta.6 から:** 章を取り込むたびに、出すかをユーザが決める。決めたら、ここと「Phase と Issue」の表に足す。
 - **beta.6:** §G を取り込んだ後に出す (U39)。§B〜§F、ログの一覧 (W2)、§G が入る。準備は 5.3.2。
-- **20.0.0:** 正式リリース 20.0.0 は開発計画 §5 で行う。この計画で入れると決めた項目が済んでから出す (U1)。
+- **beta.7:** RMW-05 の Phase 1 を取り込んだ後に出す (U40)。宙を飛ぶボールと遅延ライブ (W7、W8) が入る。準備は 5.3.3。
+- **20.0.0:** 正式リリース 20.0.0 は開発計画 §5 で行う。この計画で入れると決めた項目が済んでから出す (U1)。rcssserver 20.0.0 のリリースの後に出し、リポジトリは移さない (U41)。
 
 #### 5.3.1 20.0.0-beta.5 の準備 (2026-12-02)
 
@@ -285,6 +290,25 @@ rcssmonitor の TODO §2 の W1〜W29 のうち、Web 版に入れるかを検�
 - **`docs/parity.md`:** 各章で直してあり、beta.6 で足すことはなかった。
 - **`docs/release.md`:** 手順 1 を、develop から切った `feature/release-X.Y.Z` で行うように直した (develop と main には直接コミットしない。`feature/` の下にするのは、push で CI を動かすため)。手順 3 の取り込みを、手元の `git merge` と `git push` から、GitHub の PR に直した (リリースのブランチは develop に Squash Merge、develop は main に通常の merge)。
 - **この後:** コミットして `feature/release-20.0.0-beta.6` に push し、CI を確かめる。PR で develop に取り込む (Squash Merge)。その後、develop を main に取り込む PR (通常の merge) を作り、main の CI を確かめてから、ユーザがタグ `v20.0.0-beta.6` を付けて push する (`docs/release.md` の手順 3〜5)。
+
+#### 5.3.3 20.0.0-beta.7 の準備 (2026-12-05)
+
+RMW-05 の Phase 1 を develop (`4c5398a`) に取り込んだ後に、`docs/release.md` の手順 1〜2 を、develop から切った `feature/release-20.0.0-beta.7` で行った。
+
+- **入るもの:** beta.6 (`v20.0.0-beta.6`) の後に develop に入ったもののうち、使う人に見えるのは、宙を飛ぶボールと遅延ライブ (W7、W8。RMW-03、[`2026-12-03-01_ball-flight-live-delay.md`](2026-12-03-01_ball-flight-live-delay.md))。CI の高速化 (RMW-04) と開発用の依存パッケージの直し (RMW-05 の Phase 1) は、配布物を変えていない (RMW-05 では、ビルドの出力が上げる前とバイトまで同じことを確かめた)。
+- **版:** `npm version 20.0.0-beta.7 --no-git-tag-version` で、`package.json` と `package-lock.json` の版を 20.0.0-beta.7 にした (3 か所だけが変わった)。
+- **リリースノート:** `docs/release-notes/v20.0.0-beta.7.md` を書いた (英語)。beta.6 と同じ形で、次を書いた。
+  - 新しいもの: 3D で宙を飛ぶボール (設定、浮かせる理由、止めても戻しても同じ見た目、影と軌跡、サーバの高さのあるログ、考えの出典)、遅延ライブ (切り替える所、秒数と URL、`LIVE -3.0 s`、待ちと接続が切れたとき、審判の操作の知らせ、フレームが途切れたときの 3D)、遅延ライブで飛ぶボール。
+  - 変わったもの: Change Playmode を、選んだときのボールから始めること。遅延ライブでは最新のフレームのボールから始めること (rcssmonitor と違う所)。
+  - 入れていないもの: beta.6 の一覧に、キーパーの高低のキャッチ (W29 で入れる) を足した。
+  - 既知の制限と確かめた範囲: 確かめた範囲を、全長の試合ログと 3 秒遅らせた擬似サーバのライブでの手の確認、rcssmonitor のコードとの照らし合わせ (10 本のログで、ログの再生と遅延ライブ 1〜3 秒) に直した。まだ確かめていないものは beta.6 と同じ。
+  - 正式リリースの文は、U41 のとおり「The stable 20.0.0 will be released after rcssserver 20.0.0.」だけにした。
+- **README:** 「Beta.」の行の版を 20.0.0-beta.7 にし、正式リリースの文を U41 のとおりに直した。宙を飛ぶボールと遅延ライブの説明は、RMW-03 で書いてある。冒頭の「It adds a 3D view of the game (not in rcssmonitor)」は、リリース済みの rcssmonitor (19.0.1) に 3D がないので、そのままにした。rcssmonitor 20 が出るときに直す。
+- **`docs/parity.md`:** RMW-03 で直してあり、beta.7 で足すことはなかった。
+- **`docs/release.md`:** 「リポジトリを移したとき」の節に、今は移すことを計画していないことを書き添えた (U41)。
+- **Release ワークフロー:** 変えない (U42)。これまでの 5 回 (beta.2〜beta.6) は 2.7〜5.3 分で終わった。`docs/todo.md` の §1 の項目を片付け、20.0.0 の前にもう一度決める項目を §2 に足した。
+- **rcssmonitor への知らせ:** 追従 Issue https://github.com/rcsoccersim/rcssmonitor/issues/81 に、W29 を除いて、採用した項目がすべて片付いたことを、入ったベータとあわせてコメントで知らせる。beta.7 を出した後に書き込む (ユーザの了承を受けた)。
+- **この後:** コミットして `feature/release-20.0.0-beta.7` に push し、CI を確かめる。PR で develop に取り込む (Squash Merge)。その後、develop を main に取り込む PR (通常の merge) を作り、main の CI を確かめてから、ユーザがタグ `v20.0.0-beta.7` を付けて push する (`docs/release.md` の手順 3〜5)。
 
 ### 5.4 他のリポジトリ
 
@@ -1485,3 +1509,14 @@ W の番号はない (rcssmonitor のメッセージボックス)。U34〜U37。
 - この後:
   - その計画書のブランチ (`docs/ball-flight-live-delay-plan`) を PR で develop に取り込む。
   - その後、ユーザの確認を受けて、その計画の Phase 1 に着手する。
+
+### 2026-12-05: 20.0.0-beta.7 の準備
+
+- §6.2 (RMW-03) は、2026-12-04 に develop に取り込まれた (取り込みは、その計画の計画 Issue https://github.com/hidehisaakiyama/rcssmonitor-web/issues/36 に記録した)。その後に、CI の高速化 (RMW-04) と、開発用の依存パッケージの直しの Phase 1 (RMW-05) も取り込まれた。どちらもこの計画の外の計画で、配布物は変えていない。
+- RMW-05 の Phase 1 を develop (`4c5398a`) に取り込んだ後、ユーザが、次にプレリリース 20.0.0-beta.7 を出すと決めた (U40)。
+- プレリリースの Issue https://github.com/hidehisaakiyama/rcssmonitor-web/issues/52 を、この計画の計画 Issue のサブ Issue として作った (beta.6 の https://github.com/hidehisaakiyama/rcssmonitor-web/issues/33 と同じ形)。「Phase と Issue」の表に書いた。
+- ユーザが、Release ワークフローの E2E テストを beta.7 では変えないと決めた (U42)。
+- ユーザが、リポジトリを個人の管理のままにし、移転は当面計画しないこと、正式リリース 20.0.0 は rcssserver 20.0.0 の後に出すことを決めた (U41)。README とリリースノートの正式リリースの文を直し、`docs/release.md` に書き添えた。
+- 版を上げ、リリースノートを書き、README を直した。詳しくは 5.3.3。
+- 確かめたこと: lint、format:check、型検査、単体テスト 44 ファイル 553 件、2 つのビルド、Chromium の E2E テスト 100 件が通った。単一 HTML に版 20.0.0-beta.7 が入り、20.0.0-beta.6 は残っていない。
+- この後: 5.3.3 の「この後」のとおり。beta.7 を出した後に、rcssmonitor の追従 Issue https://github.com/rcsoccersim/rcssmonitor/issues/81 にコメントで知らせる。
