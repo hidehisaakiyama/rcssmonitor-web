@@ -1167,38 +1167,11 @@ test('stays 2D when WebGL fails, and can try again', async ({ page }) => {
   expect(test.info().annotations.some((a) => a.description?.includes('first try'))).toBe(true);
 });
 
-/** The app's message when the smooth edges cannot be changed (app.ts configure3d). */
-const NOT_CHANGED = 'The smooth edges could not be changed';
+/** The app's messages when the smooth edges change after the 3D view was made (app.ts configure3d). */
+const NEXT_PAGE = 'from the next time the page is opened';
+const AS_NOW = 'as drawn now';
 
-/**
- * Turns the smooth edges on or off in the 3D tab, which makes a new WebGL
- * context. As wait3d, once more if the browser could not make it (now and
- * then on the CI), noted in the report.
- */
-async function setSmoothEdges(page: Page, on: boolean): Promise<void> {
-  const box = page.locator('#config-antialias-3d');
-  const status = page.locator('#status-message');
-  const done = async () => {
-    await expect
-      .poll(
-        async () =>
-          (await scene(page))?.rendering.antialias === on ||
-          (await status.textContent())?.includes(NOT_CHANGED),
-      )
-      .toBe(true);
-    return (await scene(page))?.rendering.antialias === on;
-  };
-  await box.setChecked(on);
-  if (!(await done())) {
-    const message = (await status.textContent()) ?? '';
-    expect(message).toContain('Error creating WebGL context');
-    test.info().annotations.push({ type: 'warning', description: `smooth edges: ${message}` });
-    await box.setChecked(on);
-    expect(await done()).toBe(true);
-  }
-}
-
-test('shows the frames per second and changes the smooth edges, as set in the 3D tab', async ({
+test('shows the frames per second, and the smooth edges from the next page, as set in the 3D tab', async ({
   page,
 }) => {
   await openApp(page, '?view_3d=on&camera_3d=free&minimap_3d=all');
@@ -1232,12 +1205,19 @@ test('shows the frames per second and changes the smooth edges, as set in the 3D
     .toMatch(/^\d+ fps( · GPU \d+\.\d ms)?$/);
   await page.locator('#play-button').click();
 
-  // Without the smooth edges: a new renderer on a new canvas in the old one's
-  // place, which draws on, with the GPU timed as before.
-  const timed = (await scene(page))?.rendering.gpuTimer;
+  // Without the smooth edges: from the next time the page is opened. The
+  // renderer, its canvas and its WebGL context stay and draw on, and the
+  // status bar tells it (docs/plan/2026-12-06-00_smooth-edges.md D1, D2, S3).
+  const status = page.locator('#status-message');
+  const box = page.locator('#config-antialias-3d');
+  const before = (await scene(page))?.rendering;
+  await hook(page, (h) => {
+    h.field.renderer.canvas.dataset.first = 'yes';
+  });
   await page.keyboard.press('Control+v');
   await page.locator('#config-tab-3d').click();
-  await setSmoothEdges(page, false);
+  await box.uncheck();
+  await expect(status).toHaveText(`Smooth Edges Off: ${NEXT_PAGE}`);
   await expect(page.locator('.field-view canvas')).toHaveCount(2); // the 3D view and the HUD
   await hook(page, (h) => {
     h.showFrame(100);
@@ -1245,61 +1225,59 @@ test('shows the frames per second and changes the smooth edges, as set in the 3D
   await expect.poll(async () => (await scene(page))?.frameIndex).toBe(100);
   const s = await scene(page);
   expect(s?.drawCalls).toBeGreaterThan(0);
-  expect(s?.rendering).toEqual({
-    antialias: false,
-    contextAntialias: false,
-    renderers: 2,
-    gpuTimer: timed,
+  expect(s?.rendering).toEqual(before);
+  expect(s?.rendering).toMatchObject({ antialias: true, renderers: 1 });
+  expect(await hook(page, (h) => h.field.renderer.canvas.dataset.first)).toBe('yes');
+  // Back on: as drawn now. Off again, to be kept.
+  await box.check();
+  await expect(status).toHaveText(`Smooth Edges On: ${AS_NOW}`);
+  await box.uncheck();
+  await expect(status).toHaveText(`Smooth Edges Off: ${NEXT_PAGE}`);
+  // Another setting of the tab does not tell the smooth edges again.
+  await status.evaluate((e) => {
+    e.textContent = '';
   });
-  expect(await hook(page, (h) => h.field.renderer.canvas.isConnected)).toBe(true);
+  await page.locator('#config-sky-3d').uncheck();
+  await page.locator('#config-sky-3d').check();
+  await expect(status).toHaveText('');
+  expect((await scene(page))?.rendering).toEqual(before);
 
-  // Kept; Default sets the smooth edges on and the frames per second off.
+  // Kept: the next page draws without them. Default sets the smooth edges
+  // on, again for the next page, and the frames per second off.
   await page.reload();
   await wait3d(page);
-  expect((await scene(page))?.rendering).toMatchObject({ antialias: false, renderers: 1 });
+  expect((await scene(page))?.rendering).toMatchObject({
+    antialias: false,
+    contextAntialias: false,
+    renderers: 1,
+  });
   await page.keyboard.press('Control+v');
   await page.locator('#config-tab-3d').click();
   await expect(page.locator('#config-fps-3d')).toBeChecked();
-  await expect(page.locator('#config-antialias-3d')).not.toBeChecked();
+  await expect(box).not.toBeChecked();
   await page.locator('#config-3d-default').click();
-  await expect.poll(async () => (await scene(page))?.rendering.antialias).toBe(true);
+  await expect(box).toBeChecked();
+  await expect(status).toHaveText(`Smooth Edges On: ${NEXT_PAGE}`);
+  expect((await scene(page))?.rendering).toMatchObject({ antialias: false, renderers: 1 });
   await expect.poll(async () => (await hud()).fps).toBeNull();
 });
 
-test('keeps the renderer when WebGL cannot be had for the smooth edges', async ({ page }) => {
-  // The second WebGL context cannot be created.
-  await page.addInitScript(() => {
-    const proto = HTMLCanvasElement.prototype as unknown as {
-      getContext: (this: HTMLCanvasElement, type: string, ...rest: unknown[]) => unknown;
-    };
-    const get = proto.getContext;
-    let contexts = 0;
-    proto.getContext = function (type, ...rest) {
-      if (type.startsWith('webgl') && ++contexts === 2) {
-        return null;
-      }
-      return get.call(this, type, ...rest);
-    };
-  });
-  await openApp(page, '?view_3d=on');
-  await wait3d(page);
+test('makes the 3D view with the smooth edges set before it is first shown', async ({ page }) => {
+  // Set in 2D: the 3D view is made with them, and there is nothing to tell
+  // (docs/plan/2026-12-06-00_smooth-edges.md S1, S3).
+  await openApp(page);
   await page.keyboard.press('Control+v');
   await page.locator('#config-tab-3d').click();
-  await page.locator('#config-antialias-3d').click(); // turned back at once
-  await expect(page.locator('#status-message')).toContainText(
-    `${NOT_CHANGED}: THREE.WebGLRenderer: Error creating WebGL context`,
-  );
-  // The old one draws on, and the setting is as it was.
-  await expect(page.locator('#config-antialias-3d')).toBeChecked();
-  expect((await scene(page))?.rendering).toMatchObject({ antialias: true, renderers: 1 });
-  expect(await hook(page, (h) => h.field.renderer.canvas.isConnected)).toBe(true);
-  expect(
-    await page.evaluate(
-      () =>
-        (window.rcssmonitorWeb as { app: { settings: { antialias3d: boolean } } }).app.settings
-          .antialias3d,
-    ),
-  ).toBe(true);
+  await page.locator('#config-antialias-3d').uncheck();
+  await page.locator('#config-dialog-close').click();
+  await page.locator('#view-3d-button').click();
+  await wait3d(page);
+  expect((await scene(page))?.rendering).toMatchObject({
+    antialias: false,
+    contextAntialias: false,
+    renderers: 1,
+  });
+  await expect(page.locator('#status-message')).not.toContainText('Smooth Edges');
 });
 
 interface AimHook {

@@ -107,6 +107,11 @@ export class App {
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
   /** The 3D renderer, loaded the first time it is shown. */
   private render3d: Promise<Render3D> | null = null;
+  /**
+   * The smooth edges of the settings when the 3D renderer last took them
+   * (null before it is made), to tell a change in the status bar.
+   */
+  private smoothEdgesSeen: boolean | null = null;
   /** When the newest frame arrived (performance.now()), for the live 3D view. */
   private lastFrameAt = 0;
   private lastFrameCount = 0;
@@ -316,20 +321,19 @@ export class App {
   /** The settings of the 3D view's tabs, to the 3D renderer. */
   private configure3d(r: Render3D): void {
     const s = this.settings;
-    try {
-      r.setAntialias(s.antialias3d);
-    } catch (e) {
-      // WebGL could not be had again: the old renderer stays.
-      s.antialias3d = !s.antialias3d;
-      this.settingsChanged();
+    // The smooth edges stay as the renderer was made with them; a change
+    // takes effect the next time the page is opened, told in the status bar
+    // (docs/plan/2026-12-06-00_smooth-edges.md D1, D2, S3).
+    if (this.smoothEdgesSeen !== null && s.antialias3d !== this.smoothEdgesSeen) {
+      const state = `Smooth Edges ${s.antialias3d ? 'On' : 'Off'}`;
       this.status.showMessage(
-        `The smooth edges could not be changed: ${e instanceof Error ? e.message : String(e)}`,
+        s.antialias3d === r.antialias
+          ? `${state}: as drawn now`
+          : `${state}: from the next time the page is opened`,
         5000,
       );
-      if (this.config.panel.isOpen) {
-        this.config.refresh();
-      }
     }
+    this.smoothEdgesSeen = s.antialias3d;
     r.setFps(s.fps3d);
     r.setCloseup(closeupOptions(s));
     r.setPlayerCamera(playerCameraOptions(s));

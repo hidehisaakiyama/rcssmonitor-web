@@ -14,7 +14,7 @@
 
 | Phase | 内容 | 実装の記録 | Issue |
 |---|---|---|---|
-| 1 | なめらかな縁を、文脈を作り直さずに、次にページを開いたときから効かせる。設定ダイアログで知らせ、README に回避策を書く (§4.1。D1〜D3、S1〜S7) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/65 |
+| 1 | なめらかな縁を、文脈を作り直さずに、次にページを開いたときから効かせる。設定ダイアログで知らせ、README に回避策を書く (§4.1。D1〜D3、S1〜S7) | 4.1.2 (2026-12-06) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/65 |
 
 ## 1. 目的と方針
 
@@ -108,9 +108,30 @@
   - 総合の計画の U22 の行に、この計画で変えたことを書き足す (S6)。
   - `docs/todo.md` §2 の GPU の項目に、Smooth Edges のきっかけをなくしたことを書き足す。項目は閉じない。
 
-#### 4.1.2 実装
+#### 4.1.2 実装 (2026-12-06)
 
-(Phase 1 の実装と同じコミットで書く)
+- **`Render3D`:** `setAntialias()` を消した。`renderer` は `readonly` にし、なめらかな縁はコンストラクタで決まる公開の `readonly antialias` にした。ファイルの冒頭の説明と、`inspect()` の `rendering` の説明を直した (`renderers` は 1 のまま。S4)。
+- **`App`:** `configure3d()` から `setAntialias()` の呼び出しと、設定を戻す処理を消した。前に見た設定の値 (`smoothEdgesSeen`。レンダラを作る前は null) と比べて変わったときだけ、ステータスバーに 5 秒知らせる (S3)。文は次のとおりにした。
+  - レンダラと違う値: `Smooth Edges Off: from the next time the page is opened` (オンなら `On`)
+  - レンダラと同じ値に戻った: `Smooth Edges On: as drawn now` (オフなら `Off`)
+  - レンダラを作るときの `configure3d()` は値を覚えるだけなので、2D のうちに切り替えてから初めて 3D にしたときは出ない (S1)。
+- **ツールチップ:** 最後の文を「A change takes effect the next time the page is opened (or the 3D view is first shown in it), so that the 3D view is not made again.」にした。先頭の文は変えていない。
+- **README:** Usage の後に節「Known issues」を置き、Linux で AMD の GPU を使うときの Chrome の問題 (ANGLE が OpenGL で radeonsi を通る。GPU が止まり、デスクトップのセッションが落ちることがある)、Chromium を使うほかのアプリにも報告があること、回避策 (`chrome://flags` の Choose ANGLE graphics backend を Vulkan にするか `--use-angle=vulkan`、Firefox)、Smooth Edges が次にページを開いたときから効くことを書いた。Getting it の「It runs in current Chrome and Firefox」と、Usage の 3D の文から、その節を指した。
+- **文書:** `docs/parity.md` の 3D 表示の行、総合の計画の U22 の行 (S6)、`docs/todo.md` §2 の GPU の項目を直した。
+- **E2E テスト (`test/e2e/view3d.spec.ts`):**
+  - 「shows the frames per second and changes the smooth edges, as set in the 3D tab」を「shows the frames per second, and the smooth edges from the next page, as set in the 3D tab」に書き換えた。確かめること:
+    - 切っても `rendering` が切る前と同じ (`antialias: true`、`renderers: 1`) で、canvas も同じものが残る。
+    - オフ、オン、オフの知らせの文。
+    - 空の設定 (Sky) を切り替えても知らせが出ない。
+    - 読み込み直すと `antialias: false`、`contextAntialias: false` で描く。
+    - Default でオンに戻すと「from the next time the page is opened」が出て、そのページのレンダラは切れたまま。
+  - 「makes the 3D view with the smooth edges set before it is first shown」を足した。2D のうちに切ってから初めて 3D にすると、`antialias: false`、`contextAntialias: false`、`renderers: 1` で作られ、知らせは出ない。
+  - 「keeps the renderer when WebGL cannot be had for the smooth edges」と、補助の関数 `setSmoothEdges` を消した (S2)。
+- **確かめたこと:**
+  - `bash .tmp/check-all.sh` が通った: lint、format:check、typecheck、単体テスト (52 ファイル、637 件)、build、build:single、Chromium の E2E テスト (101 件。1 件を消し、1 件を足したので、数は前と同じ)。
+  - 書き換えた 2 つのテストを、Chromium で 5 回ずつ (2 並列) 動かし、10 回とも通った。
+  - Firefox はサンドボックスでは動かせないので、CI とユーザの `npm run test:e2e:firefox` で確かめる。
+  - ユーザが、ふだんの Chrome (ANGLE が OpenGL) で確かめた。Smooth Edges を切り替えても、今のところデスクトップは落ちていない。Smooth Edges を切り、芝 (Grass) を Realistic 以外にすると、全画面でも 60 fps 出た。
 
 ## 5. Phase
 
@@ -166,3 +187,13 @@
 - 計画 Issue https://github.com/hidehisaakiyama/rcssmonitor-web/issues/64 (ラベル `plan`) と、Phase 1 のサブ Issue https://github.com/hidehisaakiyama/rcssmonitor-web/issues/65 を作り、Project に加えた (Status は Todo)。総合の計画 RMW-01 のサブ Issue にはしない (D5)。
 - Issue の本文の計画書の URL は、作業ブランチ (`feature/smooth-edges-next-load`) のパスで書いた。取り込んだ後に、develop のパスへ直す。
 - この後: ユーザの確認を受けて、同じブランチで Phase 1 を始める。
+
+### 2026-12-06: Phase 1 なめらかな縁を次にページを開いたときから効かせる
+
+- `Render3D.setAntialias()` と、設定を戻す処理を消し、なめらかな縁をレンダラを作るときにだけ読むようにした。3D を表示した後に切り替えたときは、ステータスバーに知らせる (4.1.2)。
+- ツールチップ、README の節「Known issues」、`docs/parity.md`、総合の計画の U22、`docs/todo.md` §2 を直した。
+- E2E テストを 1 件書き換え、1 件足し、1 件消した。手元の確認 (単体テスト 637 件、Chromium の E2E テスト 101 件) が通り、書き換えた 2 つのテストは 5 回ずつ動かして揺らがなかった。
+- ユーザがふだんの Chrome で確かめ、今のところ落ちていない。Smooth Edges を切り、芝を Realistic 以外にすると、全画面でも 60 fps 出た。
+- ユーザが、rcssmonitor も全画面で 60 fps に戻ったこと (落ちる現象を繰り返していたころは 45〜50 fps) に気づいた。内蔵 GPU の VRAM の使用量を sysfs で読み (512 MiB のうち 474 MiB)、考えられる共通の原因 (VRAM の不足、ほかの負荷) と、次に fps が落ちたときに見ることを、`docs/todo.md` §2 の GPU の項目に書いた。
+- `docs/todo.md` §2 に、芝の Realistic のツールチップ (A little more for the GPU near the camera) を、全画面で GPU の時間を測ってから見直す項目を足した (ユーザ)。
+- この後: CI の結果を見て、ユーザに Phase 1 の確認を受ける。その後、PR で develop に取り込む。
