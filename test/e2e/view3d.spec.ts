@@ -560,9 +560,13 @@ test('switches the cameras', async ({ page }) => {
 test('shows a live game two cycles behind, to move smoothly', async ({ page }) => {
   // Two cycles, as rcssmonitor 20: the figures' actions start up to a cycle
   // before the frame before their bit's (docs/plan/2026-12-05-00_figure-motion.md D5).
+  // A frame every 100 ms, the server's step: the clock goes on a cycle in a
+  // step, so with slower frames (200 ms, once) it caught up with the newest
+  // and waited there, two cycles behind only just after connecting
+  // (https://github.com/hidehisaakiyama/rcssmonitor-web/issues/62).
   const server = await ReplayServer.fromFile(fixture('json-sample.rcg.gz'), {
     host: '127.0.0.1',
-    interval: 200,
+    interval: 100,
   });
   try {
     const port = await server.listen();
@@ -570,19 +574,35 @@ test('shows a live game two cycles behind, to move smoothly', async ({ page }) =
     await expect(page.locator('#connection-status')).toContainText('Connected');
     await page.keyboard.press('d');
     await wait3d(page);
-    // Often: until the next draw after a frame arrives (from software
-    // rendering, a good part of the time), the last one drawn is older.
-    await expect
-      .poll(
-        () =>
-          hook(page, (h) => {
-            const r = h.field.renderer.inspect?.();
+    // The frame drawn two cycles behind the newest (three before it), but
+    // for a moment before a frame comes: seen at most of 50 frames drawn, in
+    // the page (one cycle behind, none after the clock caught up just after
+    // connecting). How far behind each frame drawn was, to tell if it fails.
+    const behind = await hook(
+      page,
+      (h) =>
+        new Promise<{ draws: number; behind: Record<number, number> }>((resolve) => {
+          const until = performance.now() + 10_000;
+          const out = { draws: 0, behind: {} as Record<number, number> };
+          const look = () => {
+            const drawn = h.field.renderer.inspect?.()?.frameIndex ?? -1;
             const count = (h.playback as unknown as { frameCount: number }).frameCount;
-            return count >= 4 && r?.frameIndex === count - 3;
-          }),
-        { intervals: [50] },
-      )
-      .toBe(true);
+            if (count >= 4) {
+              const by = count - 1 - drawn;
+              out.behind[by] = (out.behind[by] ?? 0) + 1;
+              ++out.draws;
+            }
+            if (out.draws >= 50 || performance.now() > until) {
+              resolve(out);
+            } else {
+              requestAnimationFrame(look);
+            }
+          };
+          requestAnimationFrame(look);
+        }),
+    );
+    expect(behind.draws, JSON.stringify(behind)).toBeGreaterThanOrEqual(10);
+    expect(behind.behind[2] ?? 0, JSON.stringify(behind)).toBeGreaterThan(behind.draws / 2);
     // The ball does not fly in a live game as it comes, the next touches not
     // known yet (docs/plan/2026-12-03-01_ball-flight-live-delay.md 4.1, S14).
     expect((await scene(page))?.ballFlight).toMatchObject({ on: true, active: false });

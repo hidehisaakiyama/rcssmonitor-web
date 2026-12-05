@@ -19,6 +19,7 @@
 | 3 | 後ろと横の歩きと走り、その場の向き変え (§4.3。D4、D8、S6、S15) | 4.3.2 (2026-12-05) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/58 |
 | 4 | 動作のクリップ (§4.4。D8、S6、S16) | 4.4.2 (2026-12-05) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/59 |
 | 5 | 人の体と個性 (§4.5。D3、D8、S6、S7、S9、S17〜S19) | 4.5.2 (2026-12-05) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/60 |
+| — | CI の Firefox で続けて落ちた E2E テスト「shows a live game two cycles behind」の直し (§10 の 2026-12-05 の記録) | 10 (2026-12-05) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/62 |
 
 ## 1. 目的と方針
 
@@ -665,3 +666,16 @@ rcssmonitor の 7-4 (人の体) と 7-5 に当たる。初めに 3.3 の項目�
 - `docs/parity.md` の「3D 表示」と「人型の動き (3D)」の行 (済にした)、README の人型の説明と出典、`models/README.md` を直した。「3D 表示」の行に残っていた、目の高さに掛ける人型の拡大倍率 (前の 1.2 倍の固定) を、`figure_scale_3d` に直した。Phase 4 の CI で 1 回落ちた Firefox の E2E テスト (「shows a live game two cycles behind, to move smoothly」。動かし直すと通った) を、ユーザの了承を受けて、`docs/todo.md` の CI の E2E テストの揺らぎの項目に書き足した。
 - 確かめたこと: lint、format:check、型検査、単体テスト 52 ファイル 637 件、2 つのビルド、Chromium の E2E テスト 101 件が通った。単一 HTML は 2,153,771 バイト。
 - この後: コミットして push し、CI を確かめる。ユーザが、ANGLE を Vulkan にした Chrome か Firefox で、男女の体、髪型と色、ユニフォーム、選手視点で見た目が標準に近づくこと、出典の表示を確かめ、Firefox の E2E テストを動かす。その後、計画の全体を PR で develop に取り込む。
+
+### 2026-12-05: CI の Firefox で揺らいだ E2E テストの直し
+
+- Phase 4 と Phase 5 の CI で、Firefox の `test/e2e/view3d.spec.ts` の「shows a live game two cycles behind, to move smoothly」が続けて落ちた (どちらも、落ちたジョブを動かし直すと通った)。ユーザの了承を受けて、Phase に属さない作業として、同じ `feature/figure-motion` で直した (https://github.com/hidehisaakiyama/rcssmonitor-web/issues/62 )。
+- 調べてわかったこと: このテストの擬似サーバは、フレームを 200 ms ごとに送っていた (Phase 6 の 2026-11-10 に「one cycle behind」として作ったときの値で、ライブの時計を入れる前のもの)。時計はシミュレーションの 1 ステップ (100 ms) に 1 サイクル進むので、200 ms のうちに 2 サイクルの遅れを使い切り、毎回最新のフレームに追いついて待っていた。描いたフレームが最新の 3 つ前 (2 サイクル遅れ) になるのは、接続した直後に時計が後れている間だけで、テストはその間を 50 ms ごとの待ちで捉えたときだけ通っていた。遅い Firefox で、その間を待ちの前に過ぎると落ちる。
+- 直したこと: 擬似サーバの間隔を、サーバの 1 ステップ (100 ms。遅延ライブのテストと同じ) にした。描いたフレームが最新からいくつ遅れているかを、ページの中で `requestAnimationFrame` のたびに 50 回 (10 秒まで) 数え、半分より多くが 2 サイクル遅れであることを確かめる形にした。失敗したときは、数えた結果をメッセージに出す。
+- 確かめたこと:
+  - 接続から 3 秒後に 150 回数えると、2 サイクル遅れ (今の値) では 2 つ遅れが 124〜132 回、1 つ遅れが 18〜26 回だった。遅れを一時的に 1 サイクル (`LIVE_DELAY = 1`) にすると、2 つ遅れは 0 回だった。
+  - 遅れを 1 サイクルにすると、直したテストは 3 回とも落ちた (接続した直後の 7〜9 回だけが 2 つ遅れ)。元に戻すと通った。始めは「2 つ遅れを 5 回見たら通る」としたが、遅れを 1 サイクルにしても通ってしまったので、半分より多くとした。
+  - Chromium で、このテストが 2 並列と 4 並列で 20 回ずつ続けて通った。
+  - lint、format:check、型検査、単体テスト 52 ファイル 637 件、2 つのビルド、Chromium の E2E テスト 101 件が通った。
+- `docs/todo.md` の CI の E2E テストの揺らぎの項目に、2 回目に落ちたことと、原因と直したことを書き足した。
+- この後: コミットして push し、CI を確かめる。ユーザが、手元の Firefox でこのテストを 20 回続けて動かす。その後、計画の全体を PR で develop に取り込む。
