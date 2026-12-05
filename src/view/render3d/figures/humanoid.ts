@@ -482,6 +482,24 @@ export function clipDrift(model: SkeletonModel, rig: HumanoidRig, clip: Clip): n
   return Math.hypot(end.x - start.x, end.z - start.z);
 }
 
+/**
+ * How far the hips go from where they start at most across a clip,
+ * horizontally, in hip heights (sampled at 30 a second): a clip going
+ * somewhere (a slide), even if it comes back (rcssmonitor's clipTravel()).
+ */
+export function clipTravel(model: SkeletonModel, rig: HumanoidRig, clip: Clip): number {
+  const steps = Math.max(1, Math.ceil(clip.duration * 30 - 1e-3));
+  let start: Vector3 | null = null;
+  let most = 0;
+  for (let k = 0; k <= steps; ++k) {
+    const hips = poseAt(model, rig, clip, k === steps ? endOf(clip) : (clip.duration * k) / steps)
+      .pose.hips;
+    start ??= hips.clone();
+    most = Math.max(most, Math.hypot(hips.x - start.x, hips.z - start.z));
+  }
+  return most;
+}
+
 /** Where a clip put on a skeleton goes across the floor. */
 export enum ClipPlace {
   /** As the clip goes. */

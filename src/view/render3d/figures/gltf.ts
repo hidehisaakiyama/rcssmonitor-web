@@ -7,7 +7,9 @@
 // (figure-actions.ts) over them. So a frame shows the same however it is
 // reached, and stepping back walks back. The clips of walking and jogging
 // backward and sideways are BVH files (100STYLE), read and put on the
-// Mannequin's skeleton when the figures load (4.3).
+// Mannequin's skeleton when the figures load (4.3); those of the slide and
+// getting up are in Actions.glb, a skeleton of the Mannequin's bones
+// loaded with it (4.4).
 // The jersey material is copied for each player, in its color. A figure is
 // as tall as figureHeight() says (FigureInput.height).
 import {
@@ -41,7 +43,8 @@ import type { FigureInput, Figures, FigureState, FigureTime } from './figures';
 import { gaitTableOf, STILL } from './gait-table';
 import { boneBox } from './head-center';
 import { HumanBone, HumanoidRig, quaterniusBoneNames } from './humanoid';
-import { modelOf, type NodeTransform } from './skeleton';
+import { modelOf, type NodeTransform, type SkeletonModel } from './skeleton';
+import actionsUrl from './models/Actions.glb?url';
 import jogBackBvh from './models/JogBack.bvh?raw';
 import jogLeftBvh from './models/JogLeft.bvh?raw';
 import mannequinUrl from './models/Mannequin.glb?url';
@@ -52,6 +55,8 @@ import walkRightBvh from './models/WalkRight.bvh?raw';
 export interface ModelRig {
   readonly url: string;
   readonly clips: MotionClips;
+  /** The other model files of the clips (MotionClips' ModelClip), by name: their URLs. */
+  readonly files?: Readonly<Record<string, string>>;
   /** The materials painted in the jersey color. */
   readonly jersey: readonly string[];
 }
@@ -59,8 +64,9 @@ export interface ModelRig {
 /**
  * Quaternius' Mannequin (Universal Animation Library), an Unreal-like rig,
  * with the clips of walking and jogging backward and sideways of the
- * 100STYLE dataset (the other sides mirrored), as rcssmonitor's
- * figure.json bundles them.
+ * 100STYLE dataset (the other sides mirrored), and of the slide and
+ * getting up of the Universal Animation Library 2 (Actions.glb), as
+ * rcssmonitor's figure.json bundles them.
  */
 export const MANNEQUIN: ModelRig = {
   url: mannequinUrl,
@@ -70,7 +76,11 @@ export const MANNEQUIN: ModelRig = {
     jogBack: { name: 'JogBack.bvh', text: jogBackBvh },
     walkRight: { name: 'WalkRight.bvh', text: walkRightBvh },
     jogLeft: { name: 'JogLeft.bvh', text: jogLeftBvh },
+    tackle: { file: 'Actions.glb', clip: 'Slide_Start' },
+    tackleUp: { file: 'Actions.glb', clip: 'Slide_Exit' },
+    getUp: { file: 'Actions.glb', clip: 'LayToIdle' },
   },
+  files: { 'Actions.glb': actionsUrl },
   jersey: ['M_Main'],
 };
 
@@ -107,10 +117,18 @@ export class GltfFigures implements Figures {
     private readonly rig: ModelRig = MANNEQUIN,
     private readonly onReady: () => void = () => {},
   ) {
-    void new GLTFLoader()
-      .setMeshoptDecoder(MeshoptDecoder)
-      .loadAsync(rig.url)
-      .then((gltf) => this.build(gltf))
+    // the model, and the other files of its clips (skeletons with clips)
+    const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+    const files = Object.entries(rig.files ?? {});
+    void Promise.all([loader.loadAsync(rig.url), ...files.map(([, url]) => loader.loadAsync(url))])
+      .then(([gltf, ...others]) => {
+        const models = new Map<string, SkeletonModel>();
+        others.forEach((o, i) => {
+          const name = files[i]?.[0];
+          if (name !== undefined) models.set(name, modelOf(o.scene, o.animations));
+        });
+        this.build(gltf, models);
+      })
       .catch((e: unknown) => {
         this.failed = e instanceof Error ? e.message : String(e);
       });
@@ -295,11 +313,11 @@ export class GltfFigures implements Figures {
     this.figures = [];
   }
 
-  private build(gltf: GLTF): void {
+  private build(gltf: GLTF, files: ReadonlyMap<string, SkeletonModel>): void {
     try {
       const model = modelOf(gltf.scene, gltf.animations);
       const rig = new HumanoidRig(model, quaterniusBoneNames());
-      this.motion = motionOf(model, rig, this.rig.clips);
+      this.motion = motionOf(model, rig, this.rig.clips, files);
       this.headCenterInBone = this.findHeadCenter(
         gltf.scene,
         model.names[rig.node(HumanBone.Head)] ?? '',

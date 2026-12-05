@@ -18,3 +18,13 @@
   The figures read them when they load, put them on the Mannequin's
   skeleton, and mirror them for the other side (walking to the left,
   jogging to the right), as rcssmonitor does.
+- `Actions.glb`: the skeleton (no mesh) and three animations of the
+  [Universal Animation Library 2](https://quaternius.com/packs/universalanimationlibrary2.html)
+  [Standard] by Quaternius, CC0 1.0: `Slide_Start` (the sliding tackle),
+  `Slide_Exit` (getting up from it) and `LayToIdle` (getting up from the
+  ground, after a foul). It is rcssmonitor's `Actions.glb`
+  (`resources/figures/mannequin/`, written by its `pack_ual2_actions.py`
+  from `UAL2_Standard.glb`, without root motion), compressed with
+  glTF-Transform 4.5.1 (`gltf-transform meshopt`, without `resample`,
+  which made it larger and further from rcssmonitor's): 120 kB to 62 kB.
+  Its skeleton is the Mannequin's.

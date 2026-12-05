@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { readActions } from '../../src/view/render3d/figures/figure-actions';
 import { type FigureInstance, localPose } from '../../src/view/render3d/figures/figure-motion';
 import { GaitTable, TURN_STEPS_MAX } from '../../src/view/render3d/figures/gait-table';
-import { loadWaysMotion } from './figure-assets';
+import { loadBundledMotion } from './figure-assets';
 import { fixturePath, loadBytes } from './helpers';
 
 const LOGS = ['1-json.rcg.gz', '202207160432-HELIOS2022_1-vs-CYRUS_0.rcg.gz'];
@@ -19,7 +19,7 @@ for (const name of LOGS) {
       'walks the game, the steps on the spot going on at most TURN_STEPS_MAX a cycle, and poses 22 figures',
       { timeout: 120_000 },
       async () => {
-        const m = await loadWaysMotion();
+        const m = await loadBundledMotion();
         const { store } = await loadBytes(new Uint8Array(readFileSync(path)));
         const step = store.serverParam.simulator_step / 1000;
         const started = performance.now();

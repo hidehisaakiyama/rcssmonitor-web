@@ -6,8 +6,9 @@
 // with its forward clips and no clips of the actions (rcssmonitor's
 // forwardOnly(): the classic way, the actions' poses made by the code);
 // and those of Phase 3 (ways, reversed, feetStayWays, feetStayWaysOnTheLog,
-// waysMixed, turning), with the clips of walking and jogging backward and
-// sideways as the 3D view loads them.
+// waysMixed, turning) and Phase 4 (actionMixed; upSchedule, bundledActions),
+// with the clips of walking and jogging backward and sideways and of the
+// actions as the 3D view loads them.
 import { type Matrix4, Vector3 } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { MAX_PLAYER } from '../../src/core/constants';
@@ -17,7 +18,9 @@ import {
   CATCH_TAIL,
   type FigureActions,
   type FigureKick,
+  FOULED_FALL,
   FOULED_START,
+  FOULED_TAIL,
   KICK_LEAD,
   KICK_TAIL,
   KickKind,
@@ -25,9 +28,14 @@ import {
   TACKLE_TAIL,
 } from '../../src/view/render3d/figures/figure-actions';
 import {
+  actionAt,
+  type ActionClip,
+  ACTION_TRAVEL,
   analyzeGait,
   CATCH_ROLL,
   curve,
+  CYCLE_TIME,
+  DOWN_HIPS,
   type FigureInstance,
   type FigureMotionModel,
   type GaitClip,
@@ -36,9 +44,12 @@ import {
   KICK_TAP_WEIGHT,
   kickTarget,
   localPose,
+  MANNEQUIN_CLIPS,
   mixAt,
   modelMatrix,
+  motionOf,
   MOVING_FULL,
+  NO_ACTION_CLIPS,
   POINT_TURN_FROM,
   POINT_TURN_MAX,
   REACH_AFTER,
@@ -53,11 +64,21 @@ import {
   turnStepOf,
   TWIST_MAX,
   twistOf,
+  UP_BLEND,
+  UP_SPEED_MAX,
+  type UpSchedule,
+  upSchedule,
   wayClips,
   weightsOf,
 } from '../../src/view/render3d/figures/figure-motion';
 import { GaitTable, type FigureMotion, Way } from '../../src/view/render3d/figures/gait-table';
-import { HumanoidRig, quaterniusBoneNames } from '../../src/view/render3d/figures/humanoid';
+import {
+  clipTravel,
+  HUMAN_BONE_COUNT,
+  type HumanoidPose,
+  HumanoidRig,
+  quaterniusBoneNames,
+} from '../../src/view/render3d/figures/humanoid';
 import {
   type Channel,
   type Clip,
@@ -69,7 +90,7 @@ import {
   type SkeletonModel,
 } from '../../src/view/render3d/figures/skeleton';
 import { PERSON_HEIGHT } from '../../src/view/render3d/scene-math';
-import { loadMotion, loadWaysMotion, must } from './figure-assets';
+import { loadActions, loadBundledMotion, loadMannequin, loadMotion, must } from './figure-assets';
 
 const DEG = Math.PI / 180;
 
@@ -586,6 +607,19 @@ describe('the actions of the figures', () => {
     }
   });
 
+  it('mix halfway in: the pose between the clips and the action', () => {
+    const pelvis = (f: FigureInstance) => nodeAt(m, f, 0, 'pelvis').y;
+    const standing = pelvis(acting({}));
+    const down = pelvis(acting({ fouled: { phase: 3, last: 5 } }));
+    // halfway down
+    const half = pelvis(acting({ fouled: { phase: FOULED_START + 0.5 * FOULED_FALL, last: 5 } }));
+    expect(Math.abs(half - 0.5 * (standing + down))).toBeLessThan(0.02);
+    // still standing at the foul's moment, while the tackler slides in
+    expect(Math.abs(pelvis(acting({ fouled: { phase: 0.5, last: 5 } })) - standing)).toBeLessThan(
+      1e-4,
+    );
+  });
+
   it('catch low bending down, high with the hands up, toward the ball; point with the arm on its side', () => {
     const head = nodeAt(m, acting({}), 0, 'Head').y;
     const caught = { phase: 1, hold: 5, way: 0, side: 0, height: 0 };
@@ -728,7 +762,7 @@ describe('the motion of the figures by the ways', () => {
   let w: FigureMotionModel;
   let forward: FigureMotionModel;
   beforeAll(async () => {
-    w = await loadWaysMotion();
+    w = await loadBundledMotion();
     forward = await loadMotion();
   });
 
@@ -1075,5 +1109,186 @@ describe('the motion of the figures by the ways', () => {
     expect(
       leftFoot(forward, stepping(2.11)).distanceTo(leftFoot(forward, stepping(0.11))),
     ).toBeLessThan(1e-3);
+  });
+});
+
+// Phase 4 (docs/plan/2026-12-05-00_figure-motion.md 4.4): rcssmonitor's
+// upSchedule and bundledActions; the clips of the actions of the bundled
+// Actions.glb, read into the motion.
+describe('the clips of the actions', () => {
+  let bundled: FigureMotionModel;
+  let forward: FigureMotionModel;
+  beforeAll(async () => {
+    bundled = await loadBundledMotion();
+    forward = await loadMotion();
+  });
+
+  /** A clip of an action's pose at a time, kept in it. */
+  const poseOfClip = (c: ActionClip, time: number) => {
+    const local = restCopy(bundled.model.rest);
+    sampleClip(must(bundled.model.clips[c.clip]), actionAt(c, time), local);
+    return bundled.rig.poseOf(local);
+  };
+  /** How far two poses are apart: the roles' rotations (rad) and the hips' moves (hip heights). */
+  const apart = (a: HumanoidPose, b: HumanoidPose) => {
+    let most = a.hips.distanceTo(b.hips);
+    for (let r = 0; r < HUMAN_BONE_COUNT; ++r) {
+      most = Math.max(most, 2 * Math.acos(Math.min(1, Math.abs(a.get(r).dot(b.get(r))))));
+    }
+    return most;
+  };
+  /** A figure's pose (of the roles), as drawn. */
+  const posed = (f: FigureInstance) => bundled.rig.poseOf(localPose(bundled, f, 0));
+
+  it('schedules getting up to end with the action: at its own speed as late as it can, faster when short, its start left out', () => {
+    const ends = (s: UpSchedule, duration: number, end: number) =>
+      Math.abs(s.offset + s.speed * CYCLE_TIME * (end - s.start) - duration) < 1e-4;
+    // the slide's getting up (0.5 s) after a tackle held 10 cycles
+    let s = upSchedule(0.5, 0, 11.5);
+    expect(s.speed).toBe(1);
+    expect(s.start).toBeCloseTo(6.5, 4);
+    expect(s.offset).toBe(0);
+    expect(ends(s, 0.5, 11.5)).toBe(true);
+    // not the time: faster, from the body down
+    s = upSchedule(0.5, 0, 3.5);
+    expect(s.speed).toBeCloseTo(5 / 3.5, 4);
+    expect(s.start).toBeCloseTo(0, 4);
+    expect(s.offset).toBe(0);
+    expect(ends(s, 0.5, 3.5)).toBe(true);
+    // far from the time: twice as fast, its start left out
+    s = upSchedule(1.5, 1.8, 6.8);
+    expect(s.speed).toBe(UP_SPEED_MAX);
+    expect(s.start).toBe(1.8);
+    expect(s.offset).toBeCloseTo(0.5, 4);
+    expect(ends(s, 1.5, 6.8)).toBe(true);
+    // no time
+    s = upSchedule(0.5, 3, 2);
+    expect(s.start).toBe(2);
+    expect(s.offset).toBe(0.5);
+  });
+
+  it('slides by the clip from its moment and gets up by the clips to end with the action; sits down after a foul as made here', () => {
+    const a = bundled.actions;
+    const tackle = must(a.tackle);
+    const tackleUp = must(a.tackleUp);
+    const getUp = must(a.getUp);
+    const name = (c: ActionClip) => bundled.model.clips[c.clip]?.name;
+    expect(name(tackle)).toBe('Actions.glb:"Slide_Start"');
+    expect(name(tackleUp)).toBe('Actions.glb:"Slide_Exit"');
+    expect(name(getUp)).toBe('Actions.glb:"LayToIdle"');
+    expect(tackle.moment).toBeGreaterThan(0.15);
+    expect(tackle.moment).toBeLessThan(0.35);
+    expect(tackle.down).toBe(tackle.moment);
+    expect(Math.abs(tackleUp.duration - 0.5)).toBeLessThan(0.01);
+    expect(Math.abs(getUp.duration - 1.533)).toBeLessThan(0.01);
+    expect(forward.actions).toEqual(NO_ACTION_CLIPS);
+    // the slide's moment: the first sample of it (60 a second) with the
+    // hips down to DOWN_HIPS of their height
+    expect(poseOfClip(tackle, tackle.moment).hips.y).toBeLessThanOrEqual(DOWN_HIPS - 1);
+    expect(poseOfClip(tackle, tackle.moment - 1 / 60).hips.y).toBeGreaterThan(DOWN_HIPS - 1);
+
+    const pelvis = (m: FigureMotionModel, f: FigureInstance) => nodeAt(m, f, 0, 'pelvis').y;
+    const tackling = (phase: number, last: number) => acting({ tackle: { phase, last } });
+    // a tackle held 10 cycles: sliding feet first from the moment, up by its end
+    const standing = pelvis(bundled, acting({}));
+    expect(pelvis(bundled, tackling(0.5, 9))).toBeLessThan(0.3 * standing);
+    expect(nodeAt(bundled, tackling(0.5, 9), 0, 'foot_r').x).toBeGreaterThan(0.4); // facing +x
+    const end = 9 + TACKLE_TAIL;
+    const up = upSchedule(tackleUp.duration, 0, end);
+    expect(pelvis(bundled, tackling(up.start - 0.5, 9))).toBeLessThan(0.3 * standing); // still sliding
+    expect(pelvis(bundled, tackling(end - 1.2, 9))).toBeGreaterThan(0.55 * standing);
+    // a foul's tackle (one cycle): getting up at once, faster
+    const slid = pelvis(bundled, tackling(0.3, 0));
+    expect(pelvis(bundled, tackling(1.8, 0))).toBeGreaterThan(slid + 0.3);
+
+    // fouled: standing while the tackler slides in, sitting, getting up by the clip
+    const fouled = (phase: number) => acting({ fouled: { phase, last: 4 } });
+    expect(Math.abs(pelvis(bundled, fouled(0.5)) - standing)).toBeLessThan(1e-4);
+    const seated = pelvis(bundled, fouled(FOULED_START + FOULED_FALL));
+    expect(seated).toBeLessThan(0.25);
+    expect(Math.abs(seated - pelvis(forward, fouled(FOULED_START + FOULED_FALL)))).toBeLessThan(
+      1e-4,
+    ); // the pose made here
+    expect(pelvis(bundled, fouled(4 + FOULED_TAIL - 1.3))).toBeGreaterThan(seated + 0.3);
+  });
+
+  it('goes over to the clip of getting up over UP_BLEND cycles from when it starts, as scheduled', () => {
+    const tackle = must(bundled.actions.tackle);
+    const tackleUp = must(bundled.actions.tackleUp);
+    const getUp = must(bundled.actions.getUp);
+    // a tackle held 10 cycles: on the ground from the moment (ground 0), up
+    // at the clip's own speed as late as it can
+    const t = upSchedule(tackleUp.duration, 0, 9 + TACKLE_TAIL);
+    const tackling = (phase: number) => acting({ tackle: { phase, last: 9 } });
+    const upAt = (s: UpSchedule, c: ActionClip, cycles: number) =>
+      poseOfClip(c, s.offset + s.speed * CYCLE_TIME * cycles);
+    expect(
+      apart(posed(tackling(t.start)), poseOfClip(tackle, tackle.moment + CYCLE_TIME * t.start)),
+    ).toBeLessThan(1e-4);
+    // halfway over (the hips in a line), then the clip of getting up
+    const half = posed(tackling(t.start + 0.5 * UP_BLEND)).hips;
+    const slid = poseOfClip(tackle, tackle.moment + CYCLE_TIME * (t.start + 0.5 * UP_BLEND)).hips;
+    expect(half.distanceTo(slid.lerp(upAt(t, tackleUp, 0.5 * UP_BLEND).hips, 0.5))).toBeLessThan(
+      1e-4,
+    );
+    expect(apart(posed(tackling(t.start + UP_BLEND)), upAt(t, tackleUp, UP_BLEND))).toBeLessThan(
+      1e-4,
+    );
+    expect(apart(posed(tackling(t.start + 2.5)), upAt(t, tackleUp, 2.5))).toBeLessThan(1e-4);
+
+    // fouled, held 4 cycles: getting up from the body down (sitting from
+    // FOULED_START + FOULED_FALL), twice as fast, its start left out
+    const f = upSchedule(getUp.duration, FOULED_START + FOULED_FALL, 4 + FOULED_TAIL);
+    expect(f.start).toBeCloseTo(FOULED_START + FOULED_FALL, 6);
+    expect(f.speed).toBe(UP_SPEED_MAX);
+    expect(f.offset).toBeGreaterThan(0);
+    const fouled = (phase: number) => acting({ fouled: { phase, last: 4 } });
+    expect(apart(posed(fouled(f.start + UP_BLEND)), upAt(f, getUp, UP_BLEND))).toBeLessThan(1e-4);
+    expect(apart(posed(fouled(f.start + 2)), upAt(f, getUp, 2))).toBeLessThan(1e-4);
+  });
+
+  it('puts the clips of the actions as they go, pinned only going somewhere; tells a missing file or clip, or a slide that does not come down', async () => {
+    // the bundled clips (without root motion) go less than ACTION_TRAVEL:
+    // put on the Mannequin as they go (a clip going farther is pinned:
+    // humanoid.test.ts)
+    const actions = await loadActions();
+    const actionsRig = new HumanoidRig(actions, quaterniusBoneNames());
+    for (const a of [bundled.actions.tackle, bundled.actions.tackleUp, bundled.actions.getUp]) {
+      const put = must(bundled.model.clips[must(a).clip]);
+      const name = put.name.replace(/^Actions\.glb:"(.*)"$/, '$1');
+      const travel = clipTravel(actions, actionsRig, must(actions.clips[clipIndex(actions, name)]));
+      expect(travel, name).toBeGreaterThan(0.05);
+      expect(travel, name).toBeLessThan(ACTION_TRAVEL);
+      expect(Math.abs(clipTravel(bundled.model, bundled.rig, put) - travel), name).toBeLessThan(
+        1e-3,
+      );
+    }
+
+    const model = await loadMannequin();
+    const rig = new HumanoidRig(model, quaterniusBoneNames());
+    const tackle = { file: 'Actions.glb', clip: 'Slide_Start' };
+    expect(() => motionOf(model, rig, { ...MANNEQUIN_CLIPS, tackle })).toThrow(
+      'no file Actions.glb',
+    );
+    const files = new Map([
+      ['Actions.glb', actions],
+      ['Mannequin.glb', model],
+    ]);
+    expect(() =>
+      motionOf(
+        model,
+        rig,
+        { ...MANNEQUIN_CLIPS, getUp: { file: 'Actions.glb', clip: 'Nope' } },
+        files,
+      ),
+    ).toThrow('no clip "Nope" in Actions.glb');
+    expect(() =>
+      motionOf(
+        model,
+        rig,
+        { ...MANNEQUIN_CLIPS, tackle: { file: 'Mannequin.glb', clip: 'Walk_Loop' } },
+        files,
+      ),
+    ).toThrow('Mannequin.glb:"Walk_Loop" is not of falling (the hips do not come down)');
   });
 });

@@ -17,7 +17,7 @@
 | 1 | 土台と歩きと走り (§4.1。D6、D8、D9、S1〜S5、S8、S10〜S12) | 4.1.2 (2026-12-05) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/56 |
 | 2 | 動作とライブの 2 サイクル遅れ (§4.2。D2、D5、S13、S14) | 4.2.2 (2026-12-05) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/57 |
 | 3 | 後ろと横の歩きと走り、その場の向き変え (§4.3。D4、D8、S6、S15) | 4.3.2 (2026-12-05) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/58 |
-| 4 | 動作のクリップ (§4.4。D8、S6) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/59 |
+| 4 | 動作のクリップ (§4.4。D8、S6、S16) | 4.4.2 (2026-12-05) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/59 |
 | 5 | 人の体と個性 (§4.5。D3、D8、S6、S7、S9) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/60 |
 
 ## 1. 目的と方針
@@ -186,6 +186,7 @@ Web 版のマネキンと同じ手順 (glTF-Transform 4.5 の `resample` と `me
 | S13 | キックで送ったボールの速さと向きは、フレームのボールの速度 (`vx`、`vy`) で読む。rcssmonitor は、速度のないログでは位置の差で読むが、その道筋は移さない (2026-12-05、Phase 2) | Web 版が読むログ (テキストの v4〜v6、JSON) とライブのプロトコルは、どれもボールの速度を持つ。rcssmonitor でも、これらのログでは速度の道筋を通る |
 | S14 | 点検用の状態 (`inspect()`) の動作の数は、rcssmonitor の `View3DState` と同じく、その動作の姿勢が効いている (重みが 0 より大きい) 人型を数える。前の版の `pose.ts` と `figures.ts` の `actionRun()`、`curve()` は、`figure-actions.ts` と `figure-motion.ts` に替わったので消す (2026-12-05、Phase 2) | E2E テストが、rcssmonitor と同じ時刻で動作を確かめられる。使わなくなったものを残さない |
 | S15 | BVH のテストは、rcssmonitor の `test_bvh_model` のうち、移した道筋のものだけを移す。`mannequin` (マネキンの歩きを mixamo などの名前、cm、回転の順、上の軸を変えて BVH に書いたもの) と `blender` (Blender が書き出した BVH) は移さない。`settled` (撮った部屋からの落ち着け) は、BVH を書く道具 (`test_bvh.h`) を移さず、同梱の 4 本で確かめる。Phase 4 の `inPlace` のうち、クリップをその場に留める部分は、Phase 3 で使うので先に移す (2026-12-05、Phase 3) | 移さないテストは、xsens と quaternius のほかの骨格の既成と、上の軸や向きの補正 (S1。W9) を確かめるもの。同梱の 4 本は y が上で、補正は何もしない (照らし合わせで、rcssmonitor と同じ姿勢になることを確かめた) |
+| S16 | `Actions.glb` は、glTF-Transform 4.5.1 の `meshopt` だけで圧縮する。S6 の `resample` はしない (2026-12-05、Phase 4) | 両方を測った。`meshopt` だけでは 62,412 バイトで、圧縮前のクリップとの差は役割の回転で 7.3×10⁻⁵ rad、腰で 3.5×10⁻⁴ (腰の高さの単位)。`resample` も掛けると 65,916 バイトに増え、回転の差は 9.0×10⁻⁴ rad に増えた (キーの時刻がそろわなくなり、圧縮が効きにくくなる) |
 
 ### 3.3 Phase の初めに決めること
 
@@ -398,6 +399,34 @@ rcssmonitor の 9-5a のうち、同梱のクリップに要る分に当たる�
 - **出典** (D8): UAL2 Standard (Quaternius、CC0)。
 - **文書:** `docs/parity.md`、`models/README.md`。
 
+#### 4.4.2 実装 (2026-12-05)
+
+- **Phase の初めに決めること (3.3):** なかった。
+- **計画から決めたこと:** `Actions.glb` は、glTF-Transform の `meshopt` だけで圧縮する (`resample` はしない。S16)。
+- **計画と違ったこと:** 同梱の 3 つのクリップは、腰の水平の移動が腰の高さの 0.11 (`Slide_Start`)、0.16 (`Slide_Exit`)、0.17 (`LayToIdle`) で、どれも 0.3 (`ACTION_TRAVEL`) より小さい (UAL2 の、ルートモーションのないファイルから取ったため)。そのため、どれも留めずに、動くまま (`ClipPlace.AsItIs`) 載せる。rcssmonitor でも同じ (照らし合わせで同じ姿勢になった)。留める道筋 (`ClipPlace.Pinned`) は、移動の大きいクリップのために入れてあり、単体テストで確かめた。
+- **入れたもの** (`src/view/render3d/figures/`):
+  - `humanoid.ts`: クリップの腰の水平の移動の最大 (`clipTravel()`)。
+  - `figure-motion.ts`: rcssmonitor の動作のクリップの道筋のうち、同梱のクリップに要る分。
+    - 動作のクリップ (`ActionClip`、`actionAt()`)。モーションのモデルに、スライディング、その起き上がり、地面からの起き上がりのクリップ (`ActionClips`) を持たせた。
+    - 別のモデルのファイル (`ModelClip`。`motionOf()` に名前ごとに渡す) のクリップを、モーションの骨格と同じ骨の名前で読み、30 fps でマネキンに載せる。腰が `ACTION_TRAVEL` を超えて動けば始めに留める。名前は rcssmonitor と同じく `Actions.glb:"Slide_Start"` の形。
+    - スライディングの瞬間は、腰が腰の高さの 40% (`DOWN_HIPS`) まで下りた時刻 (`downTime()`。1 秒に 60 回の標本)。下りないクリップは、落ちるクリップとして読まない (エラー)。
+    - 起き上がりの時間割 (`upSchedule()`) と起き上がり (`rise()`)。`act()` で、タックルはクリップを自分の速さで瞬間をログの瞬間に合わせて流し (1 サイクルを `CYCLE_TIME` = 0.1 秒)、ファウルを受けた選手は Phase 2 の手続きの姿勢で座り込む。どちらも、動作の終わり (タックルはビットの最後 + 2.5、ファウルはビットの最後 + 2.8 サイクル) に終わるよう、起き上がりのクリップへ 1 サイクル (`UP_BLEND`) で移る。
+    - rcssmonitor の、落ちるクリップ (`fall`)、キック、キャッチ、横っ飛び、向き変えのクリップの道筋は移していない (同梱にない。S1)。
+  - `gltf.ts`: マネキンと一緒に `Actions.glb` を読み込み、モーションに渡す。
+  - `credits.ts`: UAL2 Standard の出典を足した。Model の下の行は変わらない (同じ作者と許諾は 1 回だけ書く)。ツールチップと About に 3 つ目の出典が出る。
+  - `models/`: `Actions.glb` (62,412 バイト)。`README.md` に出典と圧縮の手順を書いた。
+- **rcssmonitor との照らし合わせ** (D9。道具に、同梱のパックをそのまま使う `bclips`、`bposes`、`bact` を足した):
+  - 動作のクリップ (どのクリップか、長さ、瞬間、地面に下りる時刻) とモデルのクリップの並びと名前: 同じ (差は最大 7.8×10⁻⁹ 秒)。スライディングの瞬間は 0.2 秒。起き上がりの時間割 (24 通り): 差は最大 2.4×10⁻⁷。
+  - 動作のクリップの姿勢 (0.02 秒ごと、153 通り): 役割の回転の差は最大 7.2×10⁻⁵ rad、腰の差は 3.2×10⁻⁴ (腰の高さの単位)。どちらも圧縮による (圧縮前の rcssmonitor のファイルとの差。S16)。
+  - タックルとファウルを受けた姿勢の組み立て (速さ 2 × ビットの長さ 3 × 位相 31 × 2 つの動作。372 通り): 回転の差は最大 7.2×10⁻⁵ rad、位置の差は 3.2×10⁻⁴ m、配置の行列の差は 1.1×10⁻⁷。
+  - Phase 1〜3 の照らし合わせも、そのまま通った。
+- **テスト:**
+  - 単体テスト: `humanoid.test.ts` の `inPlace` に、行って戻るクリップの移動 (`clipTravel()`)、始めに留めること (`Pinned`)、動くままの移動を足した。`figure-motion.test.ts` に 5 件 (rcssmonitor の `actionMixed`、`upSchedule`、`bundledActions`。起き上がりのクリップへ時間割どおりに移ること。クリップを動くまま載せることと、ファイルやクリップがないとき、下りないクリップのエラー)。単体テストの資産の読み込み (`figure-assets.ts`) で `Actions.glb` も読み、3D 表示と同じモーションを `loadBundledMotion()` にした (前の `loadWaysMotion()`)。
+  - 確かめる箇所を一時的に壊すと失敗することを確かめた (10 通り: 起き上がりの速さ、移る長さ、始める時刻、スライディングの時刻、タックルとファウルの地面に下りる時刻、`DOWN_HIPS`、留める条件、スライディングの起き上がりのクリップ、`clipTravel()` の始め)。はじめは 3 通りを見逃したので、起き上がりのクリップへ移るテストと、瞬間が最初の標本であることのテストを足した。
+  - E2E テスト: 設定ダイアログの出典のツールチップと、About の出典に、UAL2 を足した。
+- **計測:** 同梱のクリップをすべて読んでモーションを作るのに、Node.js で 39 ms (BVH 4 本と `Actions.glb` の読み込みを含む)。全長の試合ログ 2 本で、22 体の姿勢は 1 フレームに 1.0〜1.1 ms。
+- **確かめたこと:** lint、format:check、型検査、単体テスト 50 ファイル 614 件、2 つのビルド、Chromium の E2E テスト 100 件が通った。単一 HTML は 1,659,353 バイト (Phase 3 から 86 kB 増。`Actions.glb` の base64 が 83 kB)。
+
 ### 4.5 Phase 5: 人の体と個性
 
 #### 4.5.1 設計
@@ -457,7 +486,7 @@ rcssmonitor の 7-4 (人の体) と 7-5 に当たる。初めに 3.3 の項目�
     - `gait-table.test.ts` に `waysMixed`、`twist`、`waysWalked`、`legs` を足す。
     - `figure-motion.test.ts` に `ways`、`reversed`、`feetStayWays`、`feetStayWaysOnTheLog`、`waysMixed`、`turning` を足す。
     - → 2026-12-05 に足した (4.3.2)。`bvh.test.ts` の `settled` は同梱の 4 本で確かめ、`mannequin` と `blender` は移さなかった (S15)。
-  - **Phase 4:** `figure-motion.test.ts` に `actionMixed`、`upSchedule`、`bundledActions` を足す。`humanoid.test.ts` に、クリップの移動とクリップを留めること (`inPlace`、`clipTravel()`) を足す。→ `inPlace` のうち、クリップをその場に留める部分は Phase 3 で足した (S15)。Phase 4 では、行って戻るクリップ (`clipTravel()`) と、始めに留めること (`Pinned`) を足す。
+  - **Phase 4:** `figure-motion.test.ts` に `actionMixed`、`upSchedule`、`bundledActions` を足す。`humanoid.test.ts` に、クリップの移動とクリップを留めること (`inPlace`、`clipTravel()`) を足す。→ `inPlace` のうち、クリップをその場に留める部分は Phase 3 で足した (S15)。Phase 4 では、行って戻るクリップ (`clipTravel()`) と、始めに留めること (`Pinned`) を足す。→ 2026-12-05 に足した (4.4.2)。起き上がりのクリップへ時間割どおりに移ることと、読み込みのエラーのテストも足した。
   - **Phase 5:**
     - `figure-looks.test.ts` (新規): `test_figure_looks` の `standards`、`own`、`blended`。種の値が rcssmonitor と同じこと (S7)。
     - `figure-uniform.test.ts` (新規): `test_figure_uniform` の `plane`、`parts`、`regions`、`scalpSynthetic`、`scalpBodies`、`colors`、`body`。
@@ -570,3 +599,14 @@ rcssmonitor の 7-4 (人の体) と 7-5 に当たる。初めに 3.3 の項目�
 - `docs/parity.md` の「人型の動き (3D)」の行、README の人型の説明と出典、`models/README.md`、`docs/todo.md` の W29 と W9 を直した。
 - 確かめたこと: lint、format:check、型検査、単体テスト 50 ファイル 609 件、2 つのビルド、Chromium の E2E テスト 100 件が通った。単一 HTML は 1,573,473 バイト。
 - この後: コミットして push し、CI を確かめる。ユーザが、全長の試合ログの 3D で、後ろと横へ動く選手 (足が滑らないこと、腰のひねり) と、止まって向きを変える選手の足踏みと腰の戻りを確かめ、設定ダイアログと About の出典の表示を確かめる。
+
+### 2026-12-05: Phase 4 動作のクリップ
+
+- ユーザが Phase 3 を確かめた (ブラウザでの動き、出典の表示、Firefox の E2E テスト)。ユーザの確認を受けて、同じ `feature/figure-motion` で Phase 4 に着手した。
+- Phase の初めに決めることはなかった。
+- rcssmonitor の 9-5a のうち、同梱のクリップに要る分を移した。`Actions.glb` (UAL2 Standard) を圧縮して置き、マネキンと一緒に読み込む。タックルはスライディングのクリップを、瞬間 (腰が下りた時刻) をログの瞬間に合わせて流す。タックルの後とファウルを受けた後は、動作の終わりに終わるよう、起き上がりのクリップへ移る。出典に UAL2 を足した。詳しくは 4.4.2。S16 を足した。
+- 同梱のクリップは移動が小さく、計画で留めるとしたスライディングも留めずに載せることになった (rcssmonitor と同じ。4.4.2)。
+- 照らし合わせの道具で、動作のクリップの読み取りと起き上がりの時間割が rcssmonitor のコードと同じこと、クリップとタックルとファウルの姿勢 (372 通り) の差が圧縮による 7.2×10⁻⁵ rad 未満であることを確かめた (4.4.2)。
+- `docs/parity.md` の「人型の動き (3D)」の行、README の人型の説明と出典、`models/README.md`、`docs/todo.md` の W29 と W9 を直した。
+- 確かめたこと: lint、format:check、型検査、単体テスト 50 ファイル 614 件、2 つのビルド、Chromium の E2E テスト 100 件が通った。単一 HTML は 1,659,353 バイト。
+- この後: コミットして push し、CI を確かめる。ユーザが、全長の試合ログの 3D で、スライディングとその起き上がり、ファウルを受けた後の起き上がりを確かめる。

@@ -46,6 +46,8 @@ import { type FigureMotion, GaitWays, Way, type WaysMix } from './gait-table';
 import {
   ClipPlace,
   clipDrift,
+  clipTravel,
+  HUMAN_BONE_COUNT,
   HumanBone,
   HumanoidPose,
   HumanoidRig,
@@ -322,13 +324,60 @@ export interface FigureMotionModel {
   /** Each leg and arm (left, right) from its rest to hanging down, in the model. */
   readonly legDown: readonly [Quaternion, Quaternion];
   readonly armDown: readonly [Quaternion, Quaternion];
+  /** The clips of the actions, if told (else the poses made here). */
+  readonly actions: ActionClips;
 }
+
+/**
+ * A clip of an action, as read from its motion: where in it the action's
+ * moment is, and when the body is down on the ground (rcssmonitor's
+ * ActionClip).
+ */
+export interface ActionClip {
+  /** In the motion model's clips. */
+  readonly clip: number;
+  /** s */
+  readonly duration: number;
+  /** s from its start: a slide on the ground. */
+  readonly moment: number;
+  /** s from its start: when the body comes down to the ground (negative: it does not). */
+  readonly down: number;
+}
+
+/** A time of an action's clip, kept in it (not looped back to its start). */
+export function actionAt(a: ActionClip, time: number): number {
+  return Math.min(Math.max(0, time), Math.max(0, a.duration - Math.min(1e-4, a.duration * 0.01)));
+}
+
+/**
+ * The clips of the actions of a motion (rcssmonitor's ActionClips, as far
+ * as the bundled ones go: the slide and getting up; the others' poses are
+ * made here). Those not told are null.
+ */
+export interface ActionClips {
+  /** The slide; its moment on the ground (the foot meeting the ball). */
+  readonly tackle: ActionClip | null;
+  /** Getting up from it (or else getUp). */
+  readonly tackleUp: ActionClip | null;
+  /** Getting up from the ground (after a foul). */
+  readonly getUp: ActionClip | null;
+}
+
+export const NO_ACTION_CLIPS: ActionClips = { tackle: null, tackleUp: null, getUp: null };
 
 /** A clip of another file: a BVH file's text, read and put on the motion's skeleton. */
 export interface ClipFile {
   /** The file's name (the clip's: rcssmonitor's figure.json writes it so). */
   readonly name: string;
   readonly text: string;
+}
+
+/** A clip of another model file (a glTF one of the motion's skeleton's bones), read before (motionOf()'s files). */
+export interface ModelClip {
+  /** The file's name. */
+  readonly file: string;
+  /** The clip's name in it. */
+  readonly clip: string;
 }
 
 /** The clips of a motion: of its model by their names, or of other files. */
@@ -344,6 +393,10 @@ export interface MotionClips {
   readonly walkRight?: ClipFile;
   readonly jogLeft?: ClipFile;
   readonly jogRight?: ClipFile;
+  /** The actions, if told: the sliding tackle, getting up from it, getting up from the ground. */
+  readonly tackle?: ModelClip;
+  readonly tackleUp?: ModelClip;
+  readonly getUp?: ModelClip;
 }
 
 /** The clips of the Mannequin (the Universal Animation Library [Standard]). */
@@ -365,16 +418,55 @@ const TRAVEL = [
   new Vector3(1, 0, 0),
 ];
 
+/** Seconds of a cycle of the game, for the clips of the actions. */
+export const CYCLE_TIME = 0.1;
+/** The hips at this part of their height or lower: the body down on the ground. */
+export const DOWN_HIPS = 0.4;
+/** An action's clip whose hips go farther than this (hip heights) is pinned: done where the player is. */
+export const ACTION_TRAVEL = 0.3;
+/** A clip of getting up plays at most this many times as fast, to end when the player can go. */
+export const UP_SPEED_MAX = 2;
+/** Cycles over which a pose goes over to a clip of getting up. */
+export const UP_BLEND = 1;
+/** Samples a second of a clip read for an action. */
+const ACTION_SAMPLES = 60;
+
+/** The times of an action's clip, at ACTION_SAMPLES a second (the last one kept in it). */
+function actionTimes(clip: Clip): number[] {
+  const steps = Math.max(2, Math.ceil(clip.duration * ACTION_SAMPLES - 1e-3));
+  const a = { clip: -1, duration: clip.duration, moment: 0, down: -1 };
+  const times: number[] = [];
+  for (let k = 0; k <= steps; ++k) times.push(actionAt(a, (clip.duration * k) / steps));
+  return times;
+}
+
+/** When the body comes down to the ground in a clip: the hips to DOWN_HIPS of their height (s; negative: never). */
+export function downTime(model: SkeletonModel, rig: HumanoidRig, clip: number): number {
+  const c = model.clips[clip];
+  if (!c) return -1;
+  for (const t of actionTimes(c)) {
+    const local = restCopy(model.rest);
+    sampleClip(c, t, local);
+    // the hips' place from their rest, in hip heights
+    if (rig.poseOf(local).hips.y <= DOWN_HIPS - 1) return t;
+  }
+  return -1;
+}
+
 /**
- * The motion of a model: its clips of standing, walking and running, and
- * of walking and jogging backward and sideways if told, of other files put
- * on its skeleton (rcssmonitor's Figures3D::motionOf()).
- * @throws if a clip is missing or is not of walking or running its way
+ * The motion of a model: its clips of standing, walking and running, of
+ * walking and jogging backward and sideways if told, and of the actions if
+ * told, of other files put on its skeleton (rcssmonitor's
+ * Figures3D::motionOf()).
+ * @param files the other model files of the clips (ModelClip), by their names
+ * @throws if a clip or a file is missing, or a clip is not of walking or
+ *   running its way, or of falling
  */
 export function motionOf(
   model: SkeletonModel,
   rig: HumanoidRig,
   clips: MotionClips,
+  files: ReadonlyMap<string, SkeletonModel> = new Map(),
 ): FigureMotionModel {
   const added: Clip[] = [];
   const own = model.clips.map((c) => c);
@@ -449,6 +541,52 @@ export function motionOf(
       if (g.speed > fastest) back.push({ ...g, reverse: true });
     }
   }
+
+  // the clips of the actions, if told: of another model file of the
+  // motion's skeleton's bones, put on the model as they go, but pinned if
+  // they go somewhere (a slide: done where the player is)
+  const roleNames = Array.from(
+    { length: HUMAN_BONE_COUNT },
+    (_, b) => model.names[rig.node(b)] ?? '',
+  );
+  const actionOf = (c: ModelClip) => {
+    const source = files.get(c.file);
+    if (!source) throw new Error(`no file ${c.file}`);
+    const i = clipIndex(source, c.clip);
+    const from = source.clips[i];
+    if (!from) throw new Error(`no clip "${c.clip}" in ${c.file}`);
+    const sourceRig = new HumanoidRig(source, roleNames);
+    const place =
+      clipTravel(source, sourceRig, from) > ACTION_TRAVEL ? ClipPlace.Pinned : ClipPlace.AsItIs;
+    added.push({
+      ...retargetClip(source, sourceRig, from, model, rig, place),
+      name: `${c.file}:"${c.clip}"`,
+    });
+    return own.length + added.length - 1;
+  };
+  const actionClip = (clip: number): ActionClip => ({
+    clip,
+    duration: at().clips[clip]?.duration ?? 0,
+    moment: 0,
+    down: downTime(at(), rig, clip),
+  });
+  // going down to the ground: the moment on it
+  const fallOf = (c: ModelClip | undefined): ActionClip | null => {
+    if (!c) return null;
+    const a = actionClip(actionOf(c));
+    if (a.down < 0)
+      throw new Error(`${c.file}:"${c.clip}" is not of falling (the hips do not come down)`);
+    return { ...a, moment: a.down };
+  };
+  // getting up: as it goes
+  const plainOf = (c: ModelClip | undefined): ActionClip | null =>
+    c ? actionClip(actionOf(c)) : null;
+  const actions: ActionClips = {
+    tackle: fallOf(clips.tackle),
+    tackleUp: plainOf(clips.tackleUp),
+    getUp: plainOf(clips.getUp),
+  };
+
   const motion = at();
   // each limb from its rest (a T pose) to hanging down
   const global = globals(motion, motion.rest, []);
@@ -474,6 +612,7 @@ export function motionOf(
       down(HumanBone.LeftUpperArm, HumanBone.LeftLowerArm),
       down(HumanBone.RightUpperArm, HumanBone.RightLowerArm),
     ],
+    actions,
   };
 }
 
@@ -864,6 +1003,77 @@ export function weightsOf(actions: FigureActions | undefined): Weights {
   return { kick, tackle, fouled, caught };
 }
 
+/** When a clip of getting up plays: from start (cycles of the action's phase), at speed times its own, from offset (s) into it. */
+export interface UpSchedule {
+  readonly start: number;
+  readonly speed: number;
+  readonly offset: number;
+}
+
+/**
+ * When a clip of getting up plays, to end when the action does (the player
+ * can go then): as late as it can at its own speed, after the body is
+ * down; faster if there is not the time, up to UP_SPEED_MAX; its start left
+ * out if that is not enough (rcssmonitor's Figures3D::upSchedule()).
+ * @param duration the clip's (s)
+ * @param ground when the body is down (cycles of the phase)
+ * @param end when the action ends (cycles of the phase)
+ */
+export function upSchedule(duration: number, ground: number, end: number): UpSchedule {
+  const room = end - ground; // cycles from the body down to the action's end
+  if (room <= 0) {
+    // no time: down to the end (the pose then goes over to walking)
+    return { start: end, speed: 1, offset: duration };
+  }
+  const length = duration / CYCLE_TIME; // cycles at its own speed
+  const speed = Math.min(UP_SPEED_MAX, Math.max(1, length / room));
+  const played = length / speed;
+  if (played <= room) return { start: end - played, speed, offset: 0 };
+  // its start left out
+  return { start: ground, speed, offset: duration - speed * CYCLE_TIME * room };
+}
+
+/**
+ * A pose of an action down on the ground getting up again: the pose down
+ * (of the action's clip, or made here), going over to a clip of getting up
+ * (upSchedule()) when it plays (rcssmonitor's Figures3D::rise()).
+ * @param down the pose down at the time
+ * @param up the clip of getting up (none: down as it is)
+ * @param phase the action's phase (cycles)
+ * @param ground when the body is down (cycles of the phase)
+ * @param end when the action ends (cycles of the phase)
+ */
+export function rise(
+  m: FigureMotionModel,
+  down: HumanoidPose,
+  up: ActionClip | null,
+  phase: number,
+  ground: number,
+  end: number,
+): HumanoidPose {
+  if (!up) return down;
+  const s = upSchedule(up.duration, ground, end);
+  if (phase <= s.start) return down;
+  const rising = sample(
+    m,
+    up.clip,
+    actionAt(up, s.offset + s.speed * CYCLE_TIME * (phase - s.start)),
+    restCopy(m.model.rest),
+  );
+  const blend = Math.max(1e-3, Math.min(UP_BLEND, 0.5 * (end - s.start)));
+  return HumanoidPose.mix(
+    down,
+    rising,
+    curve(
+      [
+        [0, 0],
+        [blend, 1],
+      ],
+      phase - s.start,
+    ),
+  );
+}
+
 /** How far a goalie leans to a ball to catch more than half a meter to the side, most from 2 m (degree; to the right positive). */
 export function rollOf(figure: FigureInstance): number {
   const c = figure.actions?.caught;
@@ -948,8 +1158,10 @@ export function setArm(
 /**
  * The head by the neck, the body's action (one at a time: the fall after
  * a foul, the tackle, the kick) and the arms' (the goalie's catch, or else
- * pointing) over the pose of the clips (rcssmonitor's Figures3D::act(),
- * without the clips of the actions: Phase 4).
+ * pointing) over the pose of the clips (rcssmonitor's Figures3D::act()):
+ * the slide by its clip and getting up by the clips, if the motion has
+ * them (the bundled ones; those of the kick, the fall, the catch and the
+ * dive are a figure pack's, W9: their poses are made here).
  */
 export function act(m: FigureMotionModel, figure: FigureInstance, pose: HumanoidPose): void {
   const actions = figure.actions;
@@ -973,24 +1185,47 @@ export function act(m: FigureMotionModel, figure: FigureInstance, pose: Humanoid
     rig.turnInModel(target, HumanBone.Chest, aboutX(0.5 * lean));
   };
 
-  // the body: one action at a time, the fall after a foul first
-  if (w.fouled > 0) {
-    // sitting on the ground, leaning back on the hands, from when the tackler has slid in
+  // the body: one action at a time, the fall after a foul first; by the
+  // clips of the motion if told, or else the poses made here
+  const clips = m.actions;
+  if (w.fouled > 0 && actions.fouled) {
+    // sitting on the ground, leaning back on the hands, from when the
+    // tackler has slid in; getting up by the clip to end with the action
+    // (the player goes then)
+    const f = actions.fouled;
     const target = pose.clone();
     body(target, 0.8, -70);
     setLeg(m, target, 0, { pitch: 88, yaw: -8, bend: 15 });
     setLeg(m, target, 1, { pitch: 90, yaw: 8, bend: 20 });
     setArm(m, target, 0, { pitch: -50, yaw: -25, bend: 10 });
     setArm(m, target, 1, { pitch: -50, yaw: 25, bend: 10 });
-    pose.copy(HumanoidPose.mix(pose, target, w.fouled));
-  } else if (w.tackle > 0) {
-    // sliding with the right leg ahead
-    const target = pose.clone();
-    body(target, 0.45, -35);
-    setLeg(m, target, 1, { pitch: 80, yaw: 0, bend: 5 });
-    setLeg(m, target, 0, { pitch: 25, yaw: 0, bend: 110 });
-    setArm(m, target, 0, { pitch: -40, yaw: -20, bend: 20 });
-    setArm(m, target, 1, { pitch: -40, yaw: 20, bend: 20 });
+    const ground = FOULED_START + FOULED_FALL;
+    const risen = rise(m, target, clips.getUp, f.phase, ground, f.last + FOULED_TAIL);
+    pose.copy(HumanoidPose.mix(pose, risen, w.fouled));
+  } else if (w.tackle > 0 && actions.tackle) {
+    // sliding with the right leg ahead (or by the clip, on the ground at
+    // the moment); getting up by the clip to end with the action
+    const t = actions.tackle;
+    const tackle = clips.tackle;
+    let target = pose.clone();
+    let ground = 0;
+    if (tackle) {
+      target = sample(
+        m,
+        tackle.clip,
+        actionAt(tackle, tackle.moment + CYCLE_TIME * t.phase),
+        restCopy(m.model.rest),
+      );
+      ground = Math.max(0, (tackle.down - tackle.moment) / CYCLE_TIME);
+    } else {
+      body(target, 0.45, -35);
+      setLeg(m, target, 1, { pitch: 80, yaw: 0, bend: 5 });
+      setLeg(m, target, 0, { pitch: 25, yaw: 0, bend: 110 });
+      setArm(m, target, 0, { pitch: -40, yaw: -20, bend: 20 });
+      setArm(m, target, 1, { pitch: -40, yaw: 20, bend: 20 });
+    }
+    const up = clips.tackleUp ?? clips.getUp;
+    target = rise(m, target, up, t.phase, ground, t.last + TACKLE_TAIL);
     pose.copy(HumanoidPose.mix(pose, target, w.tackle));
   } else if (w.kick > 0 && actions.kick) {
     // the leg on the ball's side swings back, through the ball at the

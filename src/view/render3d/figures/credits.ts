@@ -14,8 +14,8 @@ export interface FigureCredit {
 
 /**
  * The Mannequin and its motion (rcssmonitor's
- * resources/figures/mannequin/figure.json, as far as the clips bundled so
- * far: walking and jogging backward and sideways from Phase 3).
+ * resources/figures/mannequin/figure.json): its clips, walking and jogging
+ * backward and sideways (Phase 3), the slide and getting up (Phase 4).
  */
 export const MANNEQUIN_CREDITS: readonly FigureCredit[] = [
   {
@@ -30,6 +30,12 @@ export const MANNEQUIN_CREDITS: readonly FigureCredit[] = [
     author: 'Ian Mason',
     license: 'CC BY 4.0',
     url: 'https://www.ianxmason.com/100style/',
+  },
+  {
+    title: 'Universal Animation Library 2 [Standard] (the slide and getting up)',
+    author: 'Quaternius',
+    license: 'CC0 1.0',
+    url: 'https://quaternius.com/packs/universalanimationlibrary2.html',
   },
 ];
 

@@ -1,8 +1,8 @@
-// The humanoid layer (docs/plan/2026-12-05-00_figure-motion.md 4.1, 4.3):
-// the scenes of rcssmonitor's test/test_humanoid.cpp (roles, rest,
+// The humanoid layer (docs/plan/2026-12-05-00_figure-motion.md 4.1, 4.3,
+// 4.4): the scenes of rcssmonitor's test/test_humanoid.cpp (roles, rest,
 // roundTrip, retarget, mix, turnInModel; Phase 3: retargetClips on a
-// bundled BVH skeleton, inPlace without a clip's travel, mirrored,
-// mirrorClip), on the bundled Mannequin.
+// bundled BVH skeleton, mirrored, mirrorClip; inPlace, its clip's travel
+// and pinning from Phase 4), on the bundled Mannequin.
 import { readFileSync } from 'node:fs';
 import { Matrix3, Matrix4, Quaternion, Vector3 } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -10,6 +10,7 @@ import { readBvh } from '../../src/view/render3d/figures/bvh';
 import {
   clipDrift,
   ClipPlace,
+  clipTravel,
   HUMAN_BONE_COUNT,
   HumanBone,
   humanBoneName,
@@ -62,6 +63,13 @@ function modelPosition(m: SkeletonModel, local: readonly NodeTransform[], node: 
 function sampled(m: SkeletonModel, clip: string, time: number): NodeTransform[] {
   const local = restCopy(m.rest);
   sampleClip(must(m.clips[clipIndex(m, clip)]), time, local);
+  return local;
+}
+
+/** A model's nodes in a clip not of its own (made by a test) at a time. */
+function sampledClip(m: SkeletonModel, clip: Clip, time: number): NodeTransform[] {
+  const local = restCopy(m.rest);
+  sampleClip(clip, time, local);
   return local;
 }
 
@@ -288,7 +296,7 @@ describe('the humanoid layer', () => {
     }
   });
 
-  it('puts a clip going forward (a root motion) in place, the rest of its motion kept', () => {
+  it('puts a clip going forward (a root motion) in place, and pins one going there and back, the rest of its motion kept', () => {
     const walk = must(model.clips[clipIndex(model, 'Walk_Loop')]);
     expect(clipDrift(model, rig, walk)).toBeLessThan(1e-3);
     const root = nodeIndex(model, 'root');
@@ -298,22 +306,24 @@ describe('the humanoid layer', () => {
     const g = globals(model, model.rest, []);
     const ahead = new Vector3(0, 0, 1.28);
     if (p >= 0) ahead.applyMatrix3(new Matrix3().setFromMatrix4(must(g[p]).clone().invert()));
-    // (its keys sampled, the stride added in a line)
-    const times: number[] = [];
-    const values: number[] = [];
-    for (let k = 0; k <= 40; ++k) {
-      const t = (walk.duration * k) / 40;
-      const local = restCopy(model.rest);
-      sampleClip(walk, Math.min(t, walk.duration - 1e-4), local);
-      const at = must(local[root])
-        .t.clone()
-        .addScaledVector(ahead, k / 40);
-      times.push(t);
-      values.push(at.x, at.y, at.z);
-    }
-    const nodes = [...walk.nodes];
-    nodes[root] = { ...walk.nodes[root], t: { times, values, step: false } };
-    const forward: Clip = { ...walk, nodes };
+    /** The walk with its root moved ahead by a part of the stride (its keys sampled). */
+    const moved = (part: (k: number) => number): Clip => {
+      const times: number[] = [];
+      const values: number[] = [];
+      for (let k = 0; k <= 40; ++k) {
+        const t = (walk.duration * k) / 40;
+        const local = restCopy(model.rest);
+        sampleClip(walk, Math.min(t, walk.duration - 1e-4), local);
+        const at = must(local[root]).t.clone().addScaledVector(ahead, part(k));
+        times.push(t);
+        values.push(at.x, at.y, at.z);
+      }
+      const nodes = [...walk.nodes];
+      nodes[root] = { ...walk.nodes[root], t: { times, values, step: false } };
+      return { ...walk, nodes };
+    };
+    // the stride added in a line
+    const forward = moved((k) => k / 40);
     const drift = clipDrift(model, rig, forward) * rig.hipHeight;
     expect(Math.abs(drift - 1.28), `${drift}`).toBeLessThan(0.01);
 
@@ -328,6 +338,29 @@ describe('the humanoid layer', () => {
     }
     const kept = retargetClip(model, rig, forward, model, rig, ClipPlace.AsItIs);
     expect(Math.abs(clipDrift(model, rig, kept) * rig.hipHeight - 1.28)).toBeLessThan(0.01);
+
+    // a clip going there and back: no drift, but its travel
+    const there = moved((k) => Math.sin((Math.PI * k) / 40));
+    expect(clipDrift(model, rig, there)).toBeLessThan(1e-3);
+    const travel = clipTravel(model, rig, there) * rig.hipHeight;
+    expect(Math.abs(travel - 1.28), `${travel}`).toBeLessThan(0.02);
+    expect(clipTravel(model, rig, forward)).toBeGreaterThanOrEqual(
+      clipDrift(model, rig, forward) - 1e-4,
+    );
+    // pinned: the hips kept horizontally where they start, their height as it goes
+    const pinned = retargetClip(model, rig, there, model, rig, ClipPlace.Pinned);
+    expect(clipTravel(model, rig, pinned)).toBeLessThan(1e-3);
+    const start = rig.poseOf(sampledClip(model, there, 0)).hips;
+    for (const t of [0.2, 0.5, 0.9]) {
+      const got = rig.poseOf(sampledClip(model, pinned, t)).hips;
+      const want = rig.poseOf(sampled(model, 'Walk_Loop', t)).hips;
+      expect(Math.abs(got.x - start.x), `${t}`).toBeLessThan(1e-3);
+      expect(Math.abs(got.z - start.z), `${t}`).toBeLessThan(1e-3);
+      expect(Math.abs(got.y - want.y), `${t}`).toBeLessThan(1e-3);
+    }
+    // as it is: the same travel
+    const as = retargetClip(model, rig, there, model, rig, ClipPlace.AsItIs);
+    expect(Math.abs(clipTravel(model, rig, as) * rig.hipHeight - travel)).toBeLessThan(0.01);
   });
 
   it("mirrors a pose left to right: each role the other side's mirrored, the hips the other way", () => {
