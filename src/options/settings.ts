@@ -28,6 +28,7 @@ import {
 import { PLAYER_MODELS, type PlayerModel } from '../view/render3d/figures/figures';
 import {
   BALL_SIZE_3D,
+  FIGURE_SCALE_3D,
   GRASS_MODES,
   SHADOW_MODES,
   type GrassMode,
@@ -95,6 +96,8 @@ export interface AppSettings {
   banners3d: boolean;
   /** The players as cylinders or as human figures (the prototype: render3d/figures/). */
   playerModel3d: PlayerModel;
+  /** How much larger than life the human figures are (figures/; 1: life size). */
+  figureScale3d: number;
   /** The sun's shadows of the players (and with the detailed ones, the goals) in the 3D view. */
   shadows3d: ShadowMode;
   /** The scenery of the 3D view (render3d/grass.ts, scenery.ts, stands.ts, ball.ts). */
@@ -143,6 +146,7 @@ export const DEFAULT_APP_SETTINGS: Readonly<AppSettings> = Object.freeze({
   boards3d: true,
   banners3d: true,
   playerModel3d: 'simple',
+  figureScale3d: FIGURE_SCALE_3D.default,
   shadows3d: 'simple',
   grass3d: 'stripes',
   sky3d: true,
@@ -196,6 +200,7 @@ export const VIEW_3D_KEYS = [
 /** The Players & Ball tab: the players' model, the ball's look and the aids to find it. */
 export const PLAYERS_AND_BALL_3D_KEYS = [
   'playerModel3d',
+  'figureScale3d',
   'ballPattern3d',
   'ballFlight3d',
   'ballSize3d',
@@ -394,6 +399,11 @@ export const SETTINGS: readonly Entry[] = [
   appBool('boards_3d', 'boards3d'),
   appBool('banners_3d', 'banners3d'),
   appChoice('player_model_3d', 'playerModel3d', PLAYER_MODELS),
+  // Outside the range, not taken (rcssmonitor's Options).
+  appNumber('figure_scale_3d', 'figureScale3d', {
+    min: FIGURE_SCALE_3D.min,
+    max: FIGURE_SCALE_3D.max,
+  }),
   appChoice('shadows_3d', 'shadows3d', SHADOW_MODES, shadowsFromBool),
   appChoice('grass_3d', 'grass3d', GRASS_MODES, grassFromBool),
   appBool('sky_3d', 'sky3d'),

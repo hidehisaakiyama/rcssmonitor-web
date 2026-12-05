@@ -97,6 +97,7 @@ describe("the settings of the 3D view's tabs", () => {
         grass_stripes_3d: false,
         sky_3d: false,
         player_model_3d: 'figure',
+        figure_scale_3d: 1.2,
         ball_pattern_3d: false,
         ball_flight_3d: true,
         ball_size_3d: 0.5,
@@ -117,7 +118,7 @@ describe("the settings of the 3D view's tabs", () => {
         camera_3d: 'top',
         view_3d: true,
       }),
-    ).toHaveLength(30);
+    ).toHaveLength(31);
     return t.app;
   };
 
@@ -159,6 +160,20 @@ describe("the settings of the 3D view's tabs", () => {
     // The 2D view's ball size is its own.
     expect(t.options.ballSize).toBe(0.35);
     expect(snapshot(t)).toMatchObject({ ball_size_3d: 1, ball_size: 0.35 });
+  });
+
+  it('draw the human figures life size by default, 0.8 to 1.5 times (figure_scale_3d)', () => {
+    const t = defaultTargets();
+    expect(t.app.figureScale3d).toBe(1);
+    expect(PLAYERS_AND_BALL_3D_KEYS).toContain('figureScale3d');
+    expect(settingsFromUrl(new URLSearchParams('figure_scale_3d=1.2'))).toEqual({
+      figure_scale_3d: 1.2,
+    });
+    // outside the range, not taken (rcssmonitor's Options)
+    expect(applySettings(t, { figure_scale_3d: 2 })).toEqual([]);
+    expect(applySettings(t, { figure_scale_3d: 0.5 })).toEqual([]);
+    expect(applySettings(t, { figure_scale_3d: 1.25 })).toEqual(['figure_scale_3d']);
+    expect(snapshot(t)).toMatchObject({ figure_scale_3d: 1.25 });
   });
 });
 

@@ -6,9 +6,10 @@
 //
 // What the figures do comes from the log alone, the frame drawn and the
 // fraction to the next one, so that a paused, stepped or rewound view shows
-// the same pose as when it plays (pose.ts):
-// - walking and running by the distance walked up to the frame (gaitAt),
-//   backward when going back, and turning the head by the neck;
+// the same pose as when it plays (figure-motion.ts, pose.ts):
+// - walking and running by the cycles of the gait walked up to the frame
+//   (gait-table.ts), backward when going back, and turning the head by the
+//   neck;
 // - the kick, the tackle, the catch and being fouled from the runs of
 //   state bits around the frame (actionRun): rcssserver keeps the tackle's
 //   bits while it holds the player, which it does not after a foul, and
@@ -30,6 +31,8 @@ export interface FigureInput {
   readonly player: PlayerState;
   /** The jersey: the team or state color, grayed by the player camera's sight. */
   readonly color: Color;
+  /** From the ground to the top of the head (m): figureHeight(). */
+  readonly height: number;
 }
 
 /** The game's time line, for the actions and the animations. */

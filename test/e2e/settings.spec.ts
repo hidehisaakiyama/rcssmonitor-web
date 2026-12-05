@@ -190,9 +190,33 @@ test("has the 3D view's tabs of rcssmonitor, the details in tooltips", async ({ 
   await page.locator('#config-tab-players-ball').click();
   await expect(page.locator('#config-players-ball-default')).toHaveAttribute(
     'title',
-    'Set the defaults: Model Simple, Ball Pattern On, Flight Off, Size Real, Ring On (0.7 m), ' +
-      'Trail On (5 cycles)',
+    'Set the defaults: Model Simple, Figure Scale 1, Ball Pattern On, Flight Off, Size Real, ' +
+      'Ring On (0.7 m), Trail On (5 cycles)',
   );
+  // The figures' scale and their credits (docs/plan/2026-12-05-00_figure-motion.md D6, D8):
+  // only for the figures.
+  const scale = page.locator('#config-figure-scale-3d');
+  const credits = page.locator('#config-figure-credits-3d');
+  await expect(scale).toBeDisabled();
+  await expect(credits).toBeHidden();
+  await page.locator('#config-player-model-3d-figure').check();
+  await expect(scale).toBeEnabled();
+  await expect(scale).toHaveValue('1');
+  await expect(credits).toHaveText('Credits: Quaternius (CC0 1.0)');
+  await expect(credits).toHaveAttribute(
+    'title',
+    /Universal Animation Library \[Standard\] by Quaternius/,
+  );
+  await expect(page.locator('label[for="config-figure-scale-3d"]')).toHaveAttribute(
+    'title',
+    /a person's height \(1\.85 m\).*Range: 0\.8–1\.5;/,
+  );
+  await scale.fill('1.2');
+  await scale.press('Enter');
+  await expect(scale).toHaveValue('1.2');
+  await page.locator('#config-players-ball-default').click();
+  await expect(scale).toHaveValue('1');
+  await expect(credits).toBeHidden();
 
   // No line below a row (W17): the details are in the tooltips, and a dotted
   // line marks the texts that have one, the check boxes, the radio buttons
@@ -375,6 +399,15 @@ test('shows the shortcut keys and the version', async ({ page }) => {
   await page.locator('#menu-help').click();
   await page.locator('#help-about').click();
   await expect(page.locator('#about-version')).toHaveText(/^rcssmonitor-web \d+\.\d+\.\d+/);
+  // The credits of the human figures' assets (docs/plan/2026-12-05-00_figure-motion.md D8).
+  const credits = page.locator('#about-figure-credits');
+  await expect(credits).toContainText(
+    'Universal Animation Library [Standard] by Quaternius (CC0 1.0)',
+  );
+  await expect(credits.locator('a')).toHaveAttribute(
+    'href',
+    'https://quaternius.com/packs/universalanimationlibrary.html',
+  );
   await page.locator('#about-dialog-ok').click();
   await expect(page.locator('#about-dialog')).toHaveCount(0);
 });

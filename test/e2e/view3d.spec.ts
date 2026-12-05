@@ -1728,7 +1728,7 @@ test('draws the focus points with the lines of the same noise, and all with the 
 test('starts the line to the focus point from the center of the head drawn', async ({ page }) => {
   await openApp(
     page,
-    '?view_3d=on&camera_3d=broadcast&player_model_3d=figure&shadows_3d=off&show_focus_point=on',
+    '?view_3d=on&camera_3d=broadcast&player_model_3d=figure&figure_scale_3d=1.2&shadows_3d=off&show_focus_point=on',
   );
   await wait3d(page);
   await page.setInputFiles('#rcg-file', {
@@ -1743,8 +1743,9 @@ test('starts the line to the focus point from the center of the head drawn', asy
   });
   const eye = async () => (await scene(page))?.overlays.focusEye ?? null;
   // The left 1 stands at the center: the figure's head (1.2 times life
-  // size, its top at 2.2 m) is not where a cylinder's would be (1.98 m
-  // over the player), but around its own center, as its head bone holds it.
+  // size by figure_scale_3d, its top at 2.2 m) is not where a cylinder's
+  // would be (1.65 m over the player), but around its own center, as its
+  // head bone holds it.
   await expect.poll(eye).not.toBeNull();
   const figure = await eye();
   expect(figure?.y).toBeGreaterThan(1.9);
@@ -1950,10 +1951,27 @@ test('draws the players as human figures, but cylinders from above and when unse
     return s && { players: s.players, cylinders: s.cylinders, figures: s.figures?.drawn };
   };
   await expect.poll(counts).toEqual({ players: 22, cylinders: 0, figures: 22 });
-  // The numbers above the larger figures (1.2 times life size).
+  // The number 0.53 m above the head of the figure, life size by default
+  // (figure_scale_3d) and as tall as its type (its reach over the default's;
+  // docs/plan/2026-12-05-00_figure-motion.md D6).
+  const ratio = await hook(page, (h) => {
+    const store = (
+      h.field as unknown as {
+        gameStore: {
+          frame(i: number): { players: { type: number }[] };
+          playerType(id: number): { player_size: number; kickable_margin: number };
+          serverParam: { player_size: number; kickable_margin: number };
+        };
+      }
+    ).gameStore;
+    const type = store.playerType(store.frame(h.field.frameIndex).players[6]?.type ?? 0);
+    const sp = store.serverParam;
+    return (type.player_size + type.kickable_margin) / (sp.player_size + sp.kickable_margin);
+  });
+  expect(ratio).not.toBeCloseTo(1, 2); // a heterogeneous type: not as tall as the default
   const number = (await scene(page))?.numberPositions[6];
-  expect(number?.y).toBeCloseTo((1.65 + 0.75) * 1.2, 5);
-  // A right click on a figure's head, above where a cylinder would end, aims at it.
+  expect(number?.y).toBeCloseTo(1.85 * ratio + 0.53, 5);
+  // A right click on a figure's head (its center 0.22 m below its top) aims at it.
   const p7 = await hook(page, (h) => {
     const field = h.field as unknown as {
       gameStore: { frame(i: number): { players: { x: number; y: number }[] } };
@@ -1961,7 +1979,10 @@ test('draws the players as human figures, but cylinders from above and when unse
     const p = field.gameStore.frame(h.field.frameIndex).players[6];
     return { x: p?.x ?? 0, y: p?.y ?? 0 };
   });
-  expect((await aimAtNow(page, p7.x, p7.y, 2.0))?.player).toEqual({ side: Side.Left, unum: 7 });
+  expect((await aimAtNow(page, p7.x, p7.y, 1.85 * ratio - 0.22))?.player).toEqual({
+    side: Side.Left,
+    unum: 7,
+  });
 
   // From above, cylinders.
   await page.locator('#camera-select').selectOption('top');

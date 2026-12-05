@@ -1,14 +1,15 @@
-// The pose of a human figure from what the log says of the player
+// The actions of a human figure from what the log says of the player
 // (figures.ts), without three.js so that it can be tested: the figure's
-// clips walk and run (as far as gaitAt says it has walked), and the kick,
-// the tackle, the catch, the fall after a foul and the pointing arm of the
-// pose go over them (gltf.ts). Angles are in
+// clips walk and run (figure-motion.ts), and the kick, the tackle, the
+// catch, the fall after a foul and the pointing arm of the pose go over
+// them (figure-motion.ts actOver()). Angles are in
 // degrees: a limb's pitch swings it forward (+) or back (-), its yaw turns
 // it as the field's directions do (clockwise on the 2D screen: to the
 // player's right), and a bend folds the knee back or the elbow forward.
-import { MAX_PLAYER, PlayerStateBit } from '../../../core/constants';
-import { isAlive, type PlayerState } from '../../../core/frame';
-import type { GameStore } from '../../../core/game-store';
+// Phase 2 of docs/plan/2026-12-05-00_figure-motion.md puts rcssmonitor's
+// actions in their place.
+import { PlayerStateBit } from '../../../core/constants';
+import type { PlayerState } from '../../../core/frame';
 import { normalizeAngle, rotate, vectorAngle } from '../../../core/geometry';
 import { actionFrame, actionRun, curve, type FigureTime } from './figures';
 
@@ -33,9 +34,6 @@ export interface Pose {
   action: 'kick' | 'tackle' | 'catch' | 'fouled' | null;
 }
 
-/** Meters of a stride (both feet) at a walk and at full speed. */
-const STRIDE_WALK = 1.2;
-const STRIDE_RUN = 2.6;
 /** The speed (m/s) at which the swing is full. */
 const FULL_SPEED = 7;
 
@@ -47,76 +45,11 @@ export function speedOf(p: PlayerState, step: number): number {
   return Math.hypot(p.vx, p.vy) / Math.max(1e-3, step);
 }
 
-/** Farther than this in a cycle (m) is a move, not walking. */
-const TELEPORT = 2;
-const PLAYERS = 2 * MAX_PLAYER;
-
-/** How far each player has walked by each frame, by frame * PLAYERS + index. */
-interface GaitTable {
-  frames: number;
-  /** Meters, less when going backward. */
-  readonly distance: number[];
-  /** Radians of the gait: the distance over the stride, which grows with the speed. */
-  readonly phase: number[];
-}
-
-const gaits = new WeakMap<GameStore, GaitTable>();
-
-/** The gait table of `store`, extended to its last frame (a live game grows). */
-function gaitTable(store: GameStore, step: number): GaitTable {
-  let t = gaits.get(store);
-  if (!t) {
-    t = { frames: 0, distance: [], phase: [] };
-    gaits.set(store, t);
-  }
-  for (let i = t.frames; i < store.frameCount; ++i) {
-    const before = i > 0 ? store.frame(i - 1) : undefined;
-    const now = store.frame(i);
-    for (let k = 0; k < PLAYERS; ++k) {
-      // Out of step with each other from the start.
-      let distance = i > 0 ? (t.distance[(i - 1) * PLAYERS + k] ?? 0) : k * 0.37;
-      let phase = i > 0 ? (t.phase[(i - 1) * PLAYERS + k] ?? 0) : k * 1.7;
-      const a = before?.players[k];
-      const b = now?.players[k];
-      if (a && b && isAlive(a) && isAlive(b)) {
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
-        const d = Math.hypot(dx, dy);
-        if (d > 1e-4 && d < TELEPORT) {
-          const back = Math.abs(normalizeAngle(vectorAngle(dx, dy) - a.body)) > 110 ? -1 : 1;
-          const v = d / Math.max(1e-3, step);
-          const stride = lerp(STRIDE_WALK, STRIDE_RUN, clamp(v / FULL_SPEED, 0, 1));
-          distance += back * d;
-          phase += ((back * d) / stride) * 2 * Math.PI;
-        }
-      }
-      t.distance[i * PLAYERS + k] = distance;
-      t.phase[i * PLAYERS + k] = phase;
-    }
-  }
-  t.frames = store.frameCount;
-  return t;
-}
-
 /**
- * How far player `index` has walked at the time drawn (m, less when going
- * backward) and the gait's phase (radians), from the log: the same
- * whenever the frame is drawn, and back when stepping back.
+ * Walking and running: the legs and arms swing with the gait, more the
+ * faster. Only what the actions mix from (the clips walk and run, Phase 1
+ * of docs/plan/2026-12-05-00_figure-motion.md); `phase` in radians.
  */
-export function gaitAt(time: FigureTime, index: number): { distance: number; phase: number } {
-  const store = time.store;
-  if (!store || store.frameCount === 0) {
-    return { distance: 0, phase: 0 };
-  }
-  const t = gaitTable(store, time.step);
-  const i = clamp(time.frameIndex, 0, store.frameCount - 1);
-  const j = Math.min(i + 1, store.frameCount - 1);
-  const at = (a: readonly number[], frame: number) => a[frame * PLAYERS + index] ?? 0;
-  const between = (a: readonly number[]) => at(a, i) + (at(a, j) - at(a, i)) * time.alpha;
-  return { distance: between(t.distance), phase: between(t.phase) };
-}
-
-/** Walking and running: the legs and arms swing with the gait, more the faster. */
 export function locomotion(p: PlayerState, phase: number, step: number): Pose {
   const amp = clamp(speedOf(p, step) / FULL_SPEED, 0, 1);
   const s = Math.sin(phase);

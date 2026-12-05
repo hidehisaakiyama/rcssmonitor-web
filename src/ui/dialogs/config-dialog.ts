@@ -29,8 +29,9 @@ import { LIVE_DELAY_SECONDS, liveDelaySeconds } from '../../playback/live-delay'
 import { DEFAULT_FONTS, DEFAULT_PALETTE, type Fonts, type Palette } from '../../view/palette';
 import { BALL_AIDS } from '../../view/render3d/ball-aids';
 import { CLOSEUP_RANGE } from '../../view/render3d/cameras';
+import { creditLine, creditText, MANNEQUIN_CREDITS } from '../../view/render3d/figures/credits';
 import { DEFAULT_PLAYER_CAMERA } from '../../view/render3d/player-camera';
-import { BALL_SIZE_3D } from '../../view/render3d/scene-math';
+import { BALL_SIZE_3D, FIGURE_SCALE_3D } from '../../view/render3d/scene-math';
 import {
   MAX_FIELD_SCALE,
   MIN_FIELD_SCALE,
@@ -1028,6 +1029,22 @@ export class ConfigDialog {
     return page;
   }
 
+  /**
+   * The credits of the human figures' assets, under the Model while
+   * figures are chosen, in full in its tooltip (rcssmonitor's Credits
+   * line; docs/plan/2026-12-05-00_figure-motion.md D8).
+   */
+  private figureCredits(shown: () => boolean): HTMLElement {
+    const line = el('div', 'config-figure-credits');
+    line.id = 'config-figure-credits-3d';
+    line.textContent = `Credits: ${creditLine(MANNEQUIN_CREDITS)}`;
+    line.title = creditText(MANNEQUIN_CREDITS);
+    this.refreshers.push(() => {
+      line.hidden = !shown();
+    });
+    return line;
+  }
+
   /** How the players and the ball of the 3D view are drawn, and what helps to find the ball. */
   private playersBallTab(): HTMLElement {
     const page = el('div');
@@ -1046,6 +1063,25 @@ export class ConfigDialog {
           (v) => {
             app.playerModel3d = v;
           },
+        ),
+        this.figureCredits(() => app.playerModel3d !== 'simple'),
+        this.row(
+          ...this.number3d(
+            'config-figure-scale-3d',
+            'Figure Scale:',
+            FIGURE_SCALE_TOOLTIP,
+            () => app.figureScale3d,
+            (v) => {
+              app.figureScale3d = v;
+            },
+            {
+              min: FIGURE_SCALE_3D.min,
+              max: FIGURE_SCALE_3D.max,
+              step: FIGURE_SCALE_3D.step,
+              unit: '',
+            },
+            () => app.playerModel3d !== 'simple',
+          ),
         ),
       ),
       this.titledGroup(
@@ -1479,11 +1515,15 @@ const PLAYER_MODELS_3D: Choice<AppSettings['playerModel3d']>[] = [
   [
     'figure',
     'Figure',
-    'Human figures (the CC0 Mannequin by Quaternius), 1.2 times life size: they walk and run ' +
-      'by the speed, and kick, tackle, catch and point by the log. Cylinders from the top ' +
-      'camera, and for players whose directions the player camera does not see.',
+    'Human figures (the CC0 Mannequin by Quaternius): they walk and run by the speed, and ' +
+      'kick, tackle, catch and point by the log. Cylinders from the top camera, and for ' +
+      'players whose directions the player camera does not see.',
   ],
 ];
+const FIGURE_SCALE_TOOLTIP =
+  "How many times a person's height (1.85 m) the human figures are, to be seen better from " +
+  "afar; each player's height still differs by its type (its kickable area). Not for the " +
+  'Simple model.';
 const SHADOWS_TOOLTIP =
   "The sun's shadows on the ground. The sun is beyond the far touch line on the left, 44° up: " +
   'from the near side, the shadows fall toward the camera, on the right. Not from the Top ' +
@@ -1600,6 +1640,7 @@ function defaultPlayersBall3d(): string {
   const size = d.ballSize3d >= 0.01 ? `${d.ballSize3d} m` : 'Real';
   return [
     `Model ${choiceLabel(PLAYER_MODELS_3D, d.playerModel3d)}`,
+    `Figure Scale ${d.figureScale3d}`,
     `Ball Pattern ${onOff(d.ballPattern3d)}`,
     `Flight ${onOff(d.ballFlight3d)}`,
     `Size ${size}`,

@@ -14,7 +14,7 @@
 
 | Phase | 内容 | 実装の記録 | Issue |
 |---|---|---|---|
-| 1 | 土台と歩きと走り (§4.1。D6、D8、S1〜S5、S8) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/56 |
+| 1 | 土台と歩きと走り (§4.1。D6、D8、D9、S1〜S5、S8、S10〜S12) | 4.1.2 (2026-12-05) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/56 |
 | 2 | 動作とライブの 2 サイクル遅れ (§4.2。D2、D5) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/57 |
 | 3 | 後ろと横の歩きと走り、その場の向き変え (§4.3。D4、D8、S6) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/58 |
 | 4 | 動作のクリップ (§4.4。D8、S6) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/59 |
@@ -165,6 +165,7 @@ Web 版のマネキンと同じ手順 (glTF-Transform 4.5 の `resample` と `me
 | D6 | 人型の大きさは rcssmonitor と同じにする。身長は 1.85 m × 選手ごとの身長の比 × 拡大倍率。拡大倍率の設定 `figure_scale_3d` (0.8〜1.5、既定 1.0) を足す。今の 1.2 倍の固定より小さくなるので、リリースノートに書く。選手視点の目の高さ、当たり判定、簡易な影、背番号の位置も、描いた大きさに合わせる | 2026-12-05 (計画の作成時) |
 | D7 | Phase は 5 つにする。1: 土台と歩きと走り、2: 動作とライブの 2 サイクル遅れ、3: 後ろと横の歩きと走り、その場の向き変え、4: 動作のクリップ、5: 人の体と個性 | 2026-12-05 (計画の作成時) |
 | D8 | 素材の出典は、次の 3 か所に出す。100STYLE (CC BY 4.0) は出典の表示が要り、単一 HTML は 1 つのファイルで配るので、アプリの中に出す。(1) 設定ダイアログの Model の下の行と、そのツールチップ (rcssmonitor と同じ)。(2) Help > About (Web 版だけ。人型を選ばない人にも見える)。(3) README と `models/README.md` | 2026-12-05 (計画の作成時) |
+| D9 | rcssmonitor のコードを組んだ照らし合わせの道具を作る。rcssmonitor のクローンのソースを変えずに、`.tmp/` で Qt6 とリンクして組み、部品ごと (歩きと走りの解析、役割の姿勢、姿勢の組み立て、歩いた周期の表) に許容つきで比べる (S4)。道具はコミットしない。後の Phase でも使う | 2026-12-05 (Phase 1 の初め) |
 
 ### 3.2 設計上の判断 (Claude)
 
@@ -179,12 +180,15 @@ Web 版のマネキンと同じ手順 (glTF-Transform 4.5 の `resample` と `me
 | S7 | 選手ごとの見た目の種 (rcssmonitor の FNV-1a の 64 ビットと splitmix64) は、BigInt で計算する。rcssmonitor と同じ値になることを、単体テストで確かめる | 選手ごとに、チームの名前が変わったときに 1 回求めるだけで、速さは要らない。観客の柄 (総合の計画 S13) と違い、描くたびには求めない |
 | S8 | `player_model_3d` の値を `mannequin` と `human` にするのは、人の体を入れる Phase 5 で行う。Phase 1〜4 は `simple` と `figure` のまま | 選べる人型が 2 つになるのは Phase 5 から |
 | S9 | 人の体のユニフォームは、three.js の標準の材質に `onBeforeCompile` で式を差し込んで塗る。差し込む先の three.js の部品の名前がシェーダにあることを、単体テストで確かめる | 芝 (総合の計画 U27) と同じ作り。光と影は、ほかの立体と同じになる |
+| S10 | 骨の行列は、姿勢から求めた各骨の局所の回転と位置を three.js の骨 (`Object3D`) に書き、three.js に行列を求めさせる (3.3 の案のうち、骨に書く案)。人型の置き場所 (傾きと拡大を含む) は、複製したモデルの根の行列に書く (2026-12-05、Phase 1 の初め) | Node.js (ブラウザと同じ V8) で 22 体 × 65 本の骨を測ると、1 フレームに、姿勢の計算だけで 0.06〜0.09 ms、骨に書いて three.js に求めさせると 0.22〜0.25 ms、求めた行列を直接書くと 0.13 ms だった。差は 1 フレーム (16.7 ms) に比べて小さい。rcssmonitor の `HumanoidRig::apply()` も局所の変換を書く作りで、そのまま対応する。頭の中心 (`headCenter()`) と点検用の状態 (`inspect()`) も今のまま読める。行列を直接書くと、three.js が骨の行列を書き直さないよう止める必要があり、壊れやすい |
+| S11 | Phase 1 では、今の Web 版の動作 (`pose.ts` のキック、タックル、ファウル、キャッチ、指差し、首) を、新しい役割の層の上で、前と同じ回し方で重ねる (`actOver()`)。Phase 2 で rcssmonitor の動作に替える (2026-12-05、Phase 1) | rcssmonitor の 7-1 と 7-2 の人型は、歩きと走りだけで、首も動作も持っていなかった (動作は 7-3 の `d0b9580`)。Phase 1 の間に、今ある動きをなくさないため |
+| S12 | 人型と円柱の大きさの計算 (`playerHeights()`、`shownHeightRatio()`) と定数 (`PERSON_HEIGHT`、`FIGURE_PICK_SCALE`、`FIGURE_SCALE_3D` など) は、three.js に依存しない `scene-math.ts` に置く。`figure_scale_3d` は、範囲の外の値を読まない (保存した値と URL。rcssmonitor の `Options` と同じ)。設定ダイアログの欄では、範囲に収める (2026-12-05、Phase 1) | 設定 (`settings.ts`) が three.js を読み込まないようにするため (総合の計画 S15 と同じ)。範囲の扱いは rcssmonitor に合わせる |
 
 ### 3.3 Phase の初めに決めること
 
-- **Phase 1:**
-  - **骨の行列の書き方:** 骨 (`Bone`) の回転と位置を書いて three.js に行列を求めさせるか、rcssmonitor と同じく自分で求めた行列を `Skeleton.boneMatrices` に直接書くか。ブラウザで 22 体の 1 フレームの CPU の時間を測って決める。
-  - **rcssmonitor との照らし合わせ:** 単体テストの場面と値に加えて、宙を飛ぶボールの計画のように、rcssmonitor のコードを組んだ道具で同じログの姿勢を比べるか。rcssmonitor の人型は Qt の算術型に依存するので、道具は Qt とリンクして組むことになる。
+- **Phase 1:** (2026-12-05 に決めた。S10、D9、4.1.2)
+  - **骨の行列の書き方:** 骨 (`Bone`) の回転と位置を書いて three.js に行列を求めさせるか、rcssmonitor と同じく自分で求めた行列を `Skeleton.boneMatrices` に直接書くか。ブラウザで 22 体の 1 フレームの CPU の時間を測って決める。→ 骨に書いて three.js に求めさせる (S10)。差は 1 フレームに 0.1 ms ほどだった。
+  - **rcssmonitor との照らし合わせ:** 単体テストの場面と値に加えて、宙を飛ぶボールの計画のように、rcssmonitor のコードを組んだ道具で同じログの姿勢を比べるか。rcssmonitor の人型は Qt の算術型に依存するので、道具は Qt とリンクして組むことになる。→ 道具を作る (D9)。
 - **Phase 5:**
   - **大きさと重さ:** 圧縮した人の体を入れた単一 HTML の大きさと、GPU で動かしたブラウザで 22 体を描く重さ (`fps_3d` の GPU の時間) を測り、進めてよいかをユーザが確かめる (D3)。
   - **量子化:** 圧縮で骨の重みが 8 ビットになる。ユニフォームの塗り分け (重みの 0.5 の境) と頭皮の印が、rcssmonitor と同じに塗れるかを確かめる。違えば、重みを量子化しないで圧縮する。
@@ -231,6 +235,37 @@ rcssmonitor の 7-1 と 7-2 に当たる。動作の姿勢は、今と同じも�
   - Model のツールチップから「1.2 times life size」を除く。
 - **出典** (D8): Model の下に Credits の行 (ツールチップに全文)、Help > About に素材の出典を足す。Phase 1 ではマネキン (UAL1、CC0) だけ。Phase 3〜5 で素材を足すたびに足す。
 - **文書:** `docs/parity.md` (人型の作り、大きさ、出典)、README (人型と Figure Scale)。
+
+#### 4.1.2 実装 (2026-12-05)
+
+- **Phase の初めに決めたこと (3.3):** 骨の行列は、骨に局所の変換を書いて three.js に求めさせる (S10)。rcssmonitor のコードを組んだ照らし合わせの道具を作る (D9)。
+- **計画から決めたこと:** 今の Web 版の動作を、新しい層の上で前と同じ回し方で重ねる (S11)。大きさの計算を `scene-math.ts` に置き、`figure_scale_3d` の範囲の外の値は読まない (S12)。
+- **入れたもの** (`src/view/render3d/figures/`):
+  - `skeleton.ts` (新規): rcssmonitor の `GltfModel` のうち、骨格とクリップの部分。GLTFLoader が読んだモデルから、ノード (骨とその上のノード)、親、静止の変換、クリップのキーを読む (`modelOf()`)。最も低い点と高い点は、骨つきのメッシュの頂点を静止の姿勢で求める。キーの読み出し (`sampleChannel()`、`sampleClip()`) は rcssmonitor と同じ補間 (回転は短い回り方向の正規化した線形の混ぜ方、STEP は保つ、端の外は端のキー) にした (S5)。`globals()`。
+  - `humanoid.ts` (新規): 役割の層。22 の役割と親の役割、quaternius の骨の名前、`HumanoidPose` (`mix()`)、`HumanoidRig` (`poseOf()`、`apply()`、`turnInModel()`、`turnedInModel()`、`setTurnedInModel()`、`hipHeight`)。A ポーズの補正と、quaternius のほかの骨格の既成は移していない (S1)。
+  - `gait-table.ts` (新規): 歩いた周期の表 (`GaitTable`、`strideAt()`、`gaitTableOf()`)。前向きのクリップだけのとき (rcssmonitor の classic の道筋) の周期、速度、加速度。`GameStore` ごとに `WeakMap` に取っておき、歩幅かステップが変われば作り直す (S3)。今の `pose.ts` の表 (`gaitTable()`、`gaitAt()`) を置き換えた。
+  - `figure-motion.ts` (新規): `analyzeGait()`、`mixAt()`、`motionOf()`、`twistOf()`、`gaitPose()`、`localPose()`、`modelMatrix()`、Web 版の動作を重ねる `actOver()`。定数は rcssmonitor と同じ (`GAIT_SAMPLES` 240、`FOOT_DOWN` 0.15、`FOOT_LIFT` 0.01、`FOOT_BACK` 0.5、`MOVING_FULL` 0.8、`TWIST_MAX` 40、`TILT_MAX` 10、`TILT_ACCELERATION` 15、`IDLE_OFFSET` 0.53)。
+  - `credits.ts` (新規): 素材の出典 (rcssmonitor の `figure.json` の `credits` と同じ文) と、その 1 行と全文 (`creditLine()`、`creditText()`)。three.js に依存しない。
+  - `gltf.ts`: AnimationMixer と、骨を回して戻す仕組みをやめた。選手ごとに複製したモデルの各ノードに `localPose()` の変換を書き、根の行列に `modelMatrix()` を書く (S10)。人型の大きさは、入力の身長 (`FigureInput.height`) で決める。
+  - `pose.ts`: 歩いた距離の表を除いた。動作の姿勢 (`poseOf()`) は Phase 2 まで使う。歩きの振りの位相は、新しい表の周期 × 2π にした。
+  - `figures.ts`: `FigureInput` に身長を足した。
+- **大きさ** (`scene-math.ts`、`render3d.ts`): `playerHeights()` と `shownHeightRatio()` で、円柱と人型の胴、頭、頭の上端、当たり判定の半径、簡易な影の幅を決める。背番号は頭の上端から 0.53 m 上、背番号が縮む先は頭の上端。円柱の向きの印も胴と頭の高さに置く。選手視点の目の高さには、人型のとき `figure_scale_3d` を掛ける (`setFigureScale()`)。
+- **設定と画面:**
+  - `src/options/settings.ts`: `figure_scale_3d` (既定 1、0.8〜1.5)。Players & Ball タブの項目に入れ、タブの Default で戻る。
+  - `src/ui/dialogs/config-dialog.ts`: Players に、Model の下の出典の行 (`Credits: Quaternius (CC0 1.0)`、全文はツールチップ。人型のときだけ出す) と Figure Scale (0.05 刻み。Simple のときは薄くする)。Model のツールチップから「1.2 times life size」を除いた。Default のツールチップに `Figure Scale 1` を足した。文言は rcssmonitor と同じ。
+  - `src/ui/dialogs/help-dialogs.ts`: About に、人型の素材の出典と URL のリンク。
+  - `index.html`: 出典の行の見た目 (はみ出す所は「…」。rcssmonitor の省略する行)。
+- **rcssmonitor との照らし合わせ** (D9): 道具を `.tmp/fig-ref/` に作った (コミットしない)。rcssmonitor のクローン (develop `d68ce41`) のソースを変えずに、`.tmp/` のビルドの場所で Qt6 とリンクして組み、同梱のマネキンのパックから前向きのクリップだけを残して (rcssmonitor のテストの `forwardOnly()`) 書き出した。TypeScript の側は Vitest で読んで比べた。
+  - 歩きと走りの解析: 歩き 0.962 m/s、ジョグ 5.671 m/s、全力疾走 8.614 m/s、接地は 0.0056、0.0039、0.0333 秒。差は最大 1.6×10⁻⁵。腰の高さ 0.91619 m。
+  - クリップの姿勢 (4 つのクリップを 0.05 秒ごと): 役割の回転の差は最大 1.1×10⁻⁶ rad、腰の差は 2.8×10⁻⁷ (腰の高さの単位)。
+  - 姿勢の組み立て (速さ 8 通り × 向き 6 × 周期 4 × 身長 2 × 時刻 2 × 加速度 2 = 1,536 通り): ノードの回転の差は最大 5.7×10⁻⁶ rad、位置の差は 6.5×10⁻⁷ m、配置の行列の差は 4.6×10⁻⁷。
+  - 歩いた周期の表 (全長の試合ログ 2 本の全フレーム、全選手、割合 0 と 0.5): 周期の差は最大 0.0014 と 0.0018 周期 (試合の終わりで 132 と 432 周期)、速度の差は最大 0.00103 m/s、加速度の差は 0.0051 m/s²。速度の差が 10⁻⁴ を超えたのは 0.7% で、どれも 1 サイクルの移動がちょうど 0.0001 m (歩いたと数える下限) の所だった。ログの位置は小数第 4 位までなので、この境の移動はよくあり、単精度の rcssmonitor は丸めによって数えたり数えなかったりする (S4)。
+- **テスト:**
+  - 単体テスト: `humanoid.test.ts` (6 件)、`gait-table.test.ts` (6 件)、`figure-motion.test.ts` (9 件)、`figure-sizes.test.ts` (3 件) を足した。どれも rcssmonitor のテストの場面と値 (§6)。`settings.test.ts` に `figure_scale_3d` (1 件と、タブの Default の場面) を足した。`figures.test.ts` の歩いた距離のテストは、新しい表のテストに移し、曲線の確かめだけを残した。マネキンを読む補助を `figure-assets.ts` に置いた。
+  - 確かめる箇所を一時的に壊すと失敗することを確かめた (4 通り: 後ろ向きで周期を戻すこと、腰のひねりの向き、接地の時刻、傾きの横の向き)。
+  - E2E テスト: Figure Scale と出典の行 (`settings.spec.ts`)、About の出典を足した。人型のテストの背番号の高さを、選手タイプの身長の比から求めるようにし (実物大になったため)、頭を狙う高さを頭の中心にした。注視点の線のテストは、URL で `figure_scale_3d=1.2` を指定して前と同じ大きさで確かめる (URL の引数の確かめも兼ねる)。
+- **計測:** Node.js で、22 体の姿勢の組み立て (骨に書く前まで) は 1 フレームに 0.77 ms (rcssmonitor は C++ で 0.22〜0.34 ms)。単一 HTML は 1,477,160 バイト (20.0.0-beta.7 の 1,476,981 バイトとほぼ同じ)。
+- **確かめたこと:** lint、format:check、型検査、単体テスト 48 ファイル 578 件、2 つのビルド、Chromium の E2E テスト 100 件が通った。
 
 ### 4.2 Phase 2: 動作とライブの 2 サイクル遅れ
 
@@ -355,7 +390,7 @@ rcssmonitor の 7-4 (人の体) と 7-5 に当たる。初めに 3.3 の項目�
     - `humanoid.test.ts` (新規): rcssmonitor の `test_humanoid` の `roles`、`rest`、`roundTrip`、`retarget`、`mix`、`turnInModel`、`otherBones`。
     - `gait-table.test.ts` (新規): `test_gait_table` の `strideAt`、`walked`、`backward`、`notWalked`、`velocity`、`live` (少しずつ足しても一度に作っても同じ)。
     - `figure-motion.test.ts` (新規): `test_figures_3d` の `placed`、`pose` (同じ時刻で同じ骨の行列)、`headCenter`、`gaitClips`、`mixAt`、`mixed`、`feetStay`、`feetStayOnTheLog`、`twist`、`lean`。
-    - 大きさ: rcssmonitor の `test_scene_builder` の `heights`、`figureLabels` の場面 (身長の比、背番号の高さ、当たり判定、選手視点で混ぜる身長)。
+    - 大きさ: rcssmonitor の `test_scene_builder` の `heights`、`figureLabels` の場面 (身長の比、背番号の高さ、当たり判定、選手視点で混ぜる身長)。→ `figure-sizes.test.ts` (新規。2026-12-05)。
     - `settings.test.ts` に `figure_scale_3d` を足す。
     - 今の `figures.test.ts` は、新しいテストに移して消す。
   - **Phase 2:**
@@ -389,7 +424,9 @@ rcssmonitor の 7-4 (人の体) と 7-5 に当たる。初めに 3.3 の項目�
 
 | ファイル | 内容 |
 |---|---|
-| `src/view/render3d/figures/humanoid.ts` (新規) | 役割の層、クリップの読み出し (Phase 1)。焼き直し、鏡、落ち着け (Phase 3)。クリップを留めること (Phase 4) |
+| `src/view/render3d/figures/skeleton.ts` (新規) | 骨格とクリップのデータ、キーの読み出し (Phase 1。2026-12-05 に足した。4.1.2) |
+| `src/view/render3d/figures/credits.ts` (新規) | 素材の出典 (Phase 1。2026-12-05 に足した。4.1.2)。Phase 3〜5 で足す |
+| `src/view/render3d/figures/humanoid.ts` (新規) | 役割の層 (Phase 1)。焼き直し、鏡、落ち着け (Phase 3)。クリップを留めること (Phase 4) |
 | `src/view/render3d/figures/gait-table.ts` (新規) | 歩いた周期の表 (Phase 1)。進む向きの混ぜ方、脚の向き (Phase 3) |
 | `src/view/render3d/figures/figure-motion.ts` (新規) | 歩きと走りの解析と混ぜ方、傾き (Phase 1)。動作の姿勢、IK (Phase 2)。向きごとのクリップ、向き変え (Phase 3)。動作のクリップ (Phase 4)。体の歩幅 (Phase 5) |
 | `src/view/render3d/figures/figure-actions.ts` (新規) | 動作の読み取り (Phase 2) |
@@ -401,6 +438,7 @@ rcssmonitor の 7-4 (人の体) と 7-5 に当たる。初めに 3.3 の項目�
 | `src/playback/live-delay.ts` | 2 サイクル遅れ (Phase 2) |
 | `src/options/settings.ts`、`src/ui/dialogs/config-dialog.ts` | `figure_scale_3d`、出典の行 (Phase 1)。`player_model_3d`、`figure_bodies_3d` (Phase 5) |
 | `src/ui/dialogs/help-dialogs.ts` | About の出典 (Phase 1、3〜5) |
+| `src/ui/app.ts`、`index.html` | `figure_scale_3d` を 3D に渡す、出典の行の見た目 (Phase 1。2026-12-05 に足した。4.1.2) |
 | `test/unit/`、`test/e2e/view3d.spec.ts`、`test/e2e/live.spec.ts` | §6 |
 | `docs/parity.md`、README、`docs/todo.md` | 文書 |
 
@@ -446,3 +484,14 @@ rcssmonitor の 7-4 (人の体) と 7-5 に当たる。初めに 3.3 の項目�
 - この後:
   - このブランチを PR で develop に取り込む。
   - その後、ユーザの確認を受けて Phase 1 に着手する。ユーザが GitHub で develop から `feature/figure-motion` を作る。
+
+### 2026-12-05: Phase 1 土台と歩きと走り
+
+- ユーザの確認を受けて、develop (`7c40a27`) から切った `feature/figure-motion` で Phase 1 に着手した。
+- Phase の初めに決めたこと: 骨の行列は骨に書いて three.js に求めさせる (S10。Node.js で測った差は 1 フレームに 0.1 ms ほど)。ユーザが、rcssmonitor のコードを組んだ照らし合わせの道具を作ると決めた (D9)。
+- 調べたこと: rcssmonitor の 7-1 と 7-2 の人型は、歩きと走りだけで、首も動作も持っていなかった。そこで、今の Web 版の動作を新しい層の上で重ねることにした (S11)。
+- 役割の層、骨格とクリップのデータ、歩いた周期の表、歩きと走りの解析と混ぜ方、横への腰のひねり、傾き、大きさ (`figure_scale_3d`、選手ごとの身長の比)、素材の出典を実装した。AnimationMixer をやめた。詳しくは 4.1.2。S12 を足した。
+- 照らし合わせの道具で、rcssmonitor のコードと、歩きと走りの解析、役割の姿勢、姿勢の組み立て (1,536 通り) が 10⁻⁵ の桁まで同じこと、全長の試合ログ 2 本の歩いた周期の表の差が 0.002 周期未満であることを確かめた (4.1.2)。
+- `docs/parity.md` に「人型の動き (3D)」の行を足し、3D 表示の行からつないだ。README の人型の説明と出典を直した。`docs/todo.md` の W29 に、Phase 1 を書き添えた。
+- 確かめたこと: lint、format:check、型検査、単体テスト 48 ファイル 578 件、2 つのビルド、Chromium の E2E テスト 100 件が通った。単一 HTML は 1,477,160 バイト。
+- この後: コミットして push し、CI を確かめる。ユーザが、Firefox の E2E テストと、全長の試合ログの 3D で、歩きと走りの足の運び、傾き、大きさを確かめる。GPU で動かしたブラウザで重さも確かめる。

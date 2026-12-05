@@ -3,7 +3,7 @@ import { PlayerStateBit } from '../../src/core/constants';
 import { disabledPlayer, type Frame, type PlayerState } from '../../src/core/frame';
 import type { GameStore } from '../../src/core/game-store';
 import { actionRun, curve, type FigureTime } from '../../src/view/render3d/figures/figures';
-import { gaitAt, poseOf } from '../../src/view/render3d/figures/pose';
+import { poseOf } from '../../src/view/render3d/figures/pose';
 
 const B = PlayerStateBit;
 const player = (state: number, extra: Partial<PlayerState> = {}): PlayerState => ({
@@ -126,27 +126,7 @@ describe('the figures', () => {
     expect(pointing.armR.yaw).toBeCloseTo(80); // to the right, at most 80
   });
 
-  it('walk as far as the log says, the same however the frame is reached', () => {
-    // 0.5 m a cycle along +x, then 0.5 m back facing the same way, then a move.
-    const x = (i: number) => (i <= 10 ? i * 0.5 : i <= 15 ? 5 - (i - 10) * 0.5 : 40);
-    const walks = run(
-      20,
-      () => 0,
-      (i) => ({ x: x(i), body: 0 }),
-    );
-    const g = (k: number, alpha = 0) => gaitAt(at(walks, k, alpha), 0);
-    expect(g(0).distance).toBe(0);
-    expect(g(10).distance).toBeCloseTo(5);
-    expect(g(4, 0.5).distance).toBeCloseTo(2.25); // between the frames
-    expect(g(15).distance).toBeCloseTo(2.5); // backward: back on the clips
-    expect(g(16).distance).toBeCloseTo(2.5); // the move is not walked
-    expect(g(10).phase).toBeGreaterThan(g(5).phase);
-    expect(g(15).phase).toBeLessThan(g(10).phase);
-    // Stepping back and forth, or jumping, gives the same.
-    const again = [g(12), g(3), g(12)];
-    expect(again[0]).toEqual(again[2]);
-    // Players are out of step with each other.
-    expect(gaitAt(at(walks, 0, 0), 1).phase).not.toBe(g(0).phase);
+  it('ease the actions in and out by a curve through points', () => {
     expect(
       curve(
         [
