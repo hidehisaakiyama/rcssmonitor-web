@@ -1,0 +1,448 @@
+# 人型の動き (W29) 計画
+
+| 項目 | 内容 |
+|---|---|
+| 作成日 | 2026-12-05 |
+| 最終更新日 | 2026-12-05 |
+| 対象 | develop (`16ff570`。20.0.0-beta.7 の準備を取り込んだもの)。移植の元は rcssmonitor の develop (`d68ce41`) |
+| ブランチ | 計画書は develop から切った `docs/figure-motion-plan` で作り、PR で develop に取り込む。実装は develop から切った `feature/figure-motion` で、Phase ごとに行う |
+| 計画 ID | RMW-06 |
+| 計画 Issue | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/55 (総合の計画の計画 Issue https://github.com/hidehisaakiyama/rcssmonitor-web/issues/9 のサブ Issue) |
+| 関連 | 総合の計画 [`2026-12-02-00_desktop-port.md`](2026-12-02-00_desktop-port.md) §6.3 (範囲と課題)、U6 (W9 は W29 の後で決める)、U14 (W24 の遅れは W29 で決める)、U17 (W29 を入れる)、U21 (W25 の目の高さに拡大倍率を掛ける)、§F (ライブの時計。F.7 の測定)。総合の計画の計画 Issue https://github.com/hidehisaakiyama/rcssmonitor-web/issues/9 。[`docs/todo.md`](../todo.md) §4.3 の W29 と W24、§4.2 の W9、§2 の GPU の項目。宙を飛ぶボールの計画 [`2026-12-03-01_ball-flight-live-delay.md`](2026-12-03-01_ball-flight-live-delay.md) D5 (キーパーの高低のキャッチを W29 に回した)。rcssmonitor の 3D の計画 [`2026-11-11_3d-view.md`](https://github.com/rcsoccersim/rcssmonitor/blob/develop/docs/plan/2026-11-11_3d-view.md) §0.2 (W29、W9、W24)、§5.8、§5.9、§14 の 7-1〜7-5、9-4a〜9-5b の記録。rcssmonitor の [`docs/FIGURE_PACKS.md`](https://github.com/rcsoccersim/rcssmonitor/blob/develop/docs/FIGURE_PACKS.md)、[`docs/dev/FIGURE_ASSETS.md`](https://github.com/rcsoccersim/rcssmonitor/blob/develop/docs/dev/FIGURE_ASSETS.md)。rcssmonitor への追従 Issue https://github.com/rcsoccersim/rcssmonitor/issues/81 (TODO の W の状態。W29 だけが残っている) |
+
+## Phase と Issue
+
+| Phase | 内容 | 実装の記録 | Issue |
+|---|---|---|---|
+| 1 | 土台と歩きと走り (§4.1。D6、D8、S1〜S5、S8) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/56 |
+| 2 | 動作とライブの 2 サイクル遅れ (§4.2。D2、D5) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/57 |
+| 3 | 後ろと横の歩きと走り、その場の向き変え (§4.3。D4、D8、S6) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/58 |
+| 4 | 動作のクリップ (§4.4。D8、S6) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/59 |
+| 5 | 人の体と個性 (§4.5。D3、D8、S6、S7、S9) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/60 |
+
+## 1. 目的と方針
+
+### 目的
+
+rcssmonitor 20 の 3D 表示は、人型の動きを Web 版から移した後に大きく改善した (rcssmonitor の TODO の W29)。それを Web 版に移す (総合の計画 U17)。
+
+- **歩きと走り:** クリップの左足の接地をそろえて混ぜる。後ろと横へ進むときは、その向きのクリップを混ぜる。加速と減速、曲がるときに体を傾ける。止まって向きを変えるときは、脚を遅らせて足踏みする。
+- **動作:** キックの足の接触を、ログの瞬間 (ビットの 1 フレーム前) に合わせる。首の回転を、胸、首、頭に分ける。キーパーのキャッチは、ボールの高さで低い姿勢と高い姿勢を混ぜる (宙を飛ぶボールの計画 D5)。スライディングと起き上がりはクリップで動かす。
+- **人の体:** マネキンのほかに、男女の人の体を選べる。選手ごとに体、髪型、肌と髪の色を変え、ユニフォームを着せる。
+- **大きさ:** 選手ごとの身長の比と、拡大倍率の設定を掛ける。
+- **ライブ:** 3D を 2 サイクル遅れで描き、ライブでもキックなどの振りかぶりをログと同じに見せる (W24。総合の計画 U14)。
+
+### 方針
+
+- **移し方:**
+  - コードは共有しない。rcssmonitor の振る舞いと数値を TypeScript で書き直す。
+  - rcssmonitor の今の振る舞いを正とし、単体テストの場面と値を手本にする (総合の計画 S3、S4)。
+  - rcssmonitor と変えるところは、`docs/parity.md` に書く。
+- **状態を持たない:** 姿勢は、描くたびに、フレームと補間の割合だけから作る。同じフレームは、どうたどり着いても同じ姿勢になる (今の Web 版と rcssmonitor の原則)。three.js の AnimationMixer はやめ、クリップのキーを自前で読む。
+- **層:** 姿勢の計算は WebGL に依存させず、Vitest で確かめる。three.js の描画に関わるのは、モデルの読み込み、骨の行列を GPU に渡す所、材質だけにする (S2)。
+- **範囲:** rcssmonitor に同梱の 2 つのパック (マネキンと人の体) が使うものだけを移す。ユーザの人型パック (W9) だけが使うものは移さない (S1、総合の計画 U6)。
+- **素材:** rcssmonitor と同じ素材を使う。glb は、Web 版の今のマネキンと同じく圧縮する。BVH は rcssmonitor と同じファイルを置く (S6)。
+
+## 2. 現状
+
+### 2.1 Web 版 (develop `16ff570`)
+
+- **人型** (`src/view/render3d/figures/`):
+
+  | ファイル | 行数 | 中身 |
+  |---|---|---|
+  | `figures.ts` | 159 | 型、動作のビットの続く範囲 (`actionRun()`)、曲線 |
+  | `gltf.ts` | 475 | 読み込み、選手ごとのモデルの複製と AnimationMixer、骨を回して戻す (`Overlay`) |
+  | `pose.ts` | 270 | 歩いた距離の表 (`gaitTable()`)、手続きの姿勢 |
+  | `head-center.ts` | 42 | 頭の中心 (総合の計画 U31) |
+  | `models/Mannequin.glb` | 346,224 バイト | Quaternius の UAL1 Standard のマネキンと 4 つのクリップ (CC0)。glTF-Transform で圧縮した |
+
+- **動き:**
+  - 待機、歩き、ジョグ、全力疾走のクリップを、速さで重みを決めて混ぜる。各クリップは「歩いた距離 / そのクリップの速さ」の時刻で読む。速さは目で合わせた 1.4、3.6、6.5 m/s。
+  - 動作 (キック、タックル、ファウルを受けた、キャッチ、指差し) は、手続きの姿勢をクリップの上に重ねる。首は頭の骨だけで回す。
+  - キックの接触は、ビットのあるフレームに置く。rcssmonitor より 1 サイクル遅い。
+  - キャッチは、両手を上げる 1 つの姿勢で、ボールの高さを使わない。
+  - AnimationMixer は値の変わらない骨を書き直さない。そのため、重ねた回転を描くたびに戻している (`undoTurns()`)。
+- **大きさ:**
+  - 人型は 1.2 倍に固定している (`gltf.ts` と `render3d.ts` の `FIGURE_SCALE`)。
+  - 選手ごとの身長の比 (`scene-math.ts` の `heightRatio()`) は、選手視点の目の高さにだけ掛ける (W25)。人型と円柱には掛けない。
+  - 当たり判定の円柱、簡易な影 (`blobShadow()`)、背番号の高さは、`FIGURE_SCALE` を掛けた大きさで決める。
+- **設定:**
+  - `player_model_3d` は `simple` と `figure`。設定ダイアログの Players & Ball タブの Players の Model。
+  - Model のツールチップに「the CC0 Mannequin by Quaternius, 1.2 times life size」とある。
+  - Help > About には、ライセンスの行 (`License: GPL-3.0-or-later. Parts are ported from rcssmonitor.`) だけがある。README の License の節に、マネキンの出典がある。
+- **ライブ:** 3D は最新の 1 サイクル前を描く (`src/playback/live-delay.ts` の `LIVE_DELAY` = 1)。遅延ライブは `max(LIVE_DELAY, 遅れのフレーム数)` で遅らせる。
+- **ボールの高さ:** 宙を飛ぶボール (`ball-flight.ts`) は、キャッチしたときの高さを返す `heightAtFrame()` を持つ (宙を飛ぶボールの計画 D5)。
+- **単一 HTML:** 20.0.0-beta.7 の添付で 1,476,981 バイト。
+  - vite-plugin-singlefile が、`Mannequin.glb` を base64 の data URI で埋め込む (461,632 文字。全体の 31%)。
+  - 分割ビルドでは別のファイルで、人型を選んだときに読む (`figures/gltf.ts` を動的に import する)。
+- **テスト:**
+  - 単体テスト `test/unit/figures.test.ts` (5 件。動作の範囲、キックとタックル、ファウル、キャッチと指差し、歩いた距離)。
+  - E2E テスト `test/e2e/view3d.spec.ts` の 3 件 (人型と円柱の描き分け、「plays the figures from the log: fouls, and the same pose however a frame is reached」、人型の後の円柱の位置)。
+  - 揺らぎ: 2026-12-04 の develop の CI で、Firefox の「plays the figures from the log ...」が、ログの読み込みの 5 秒の待ちで落ちた (`docs/todo.md` §6)。
+
+### 2.2 rcssmonitor (develop `d68ce41`)
+
+- **ソース** (`src/view3d/`)。どれも OpenGL に依存しない計算で、Qt の算術型 (`QQuaternion`、`QMatrix4x4`) を使う。
+
+  | ファイル | 行数 | 中身 | W9 だけのもの |
+  |---|---|---|---|
+  | `figures_3d` | 2,910 | パックの読み込み、歩きと走りの解析と混ぜ方、動作 (手続きの姿勢とクリップ)、向き変え、IK、配置の行列 | パックの読み込みの多く、同梱にない動作のクリップ |
+  | `humanoid` | 1,444 | 人型の役割の層、骨格の既成、焼き直し (`retargetClip`)、鏡 (`mirrorClip`)、撮った部屋からの落ち着け (`settleCapture`) | mixamo、vroid、vrm の既成、A ポーズの補正、`restAs` |
+  | `gait_table` | 729 | 歩いた周期の表 (`GaitTable`)、進む向きの混ぜ方 (`GaitWays`)、脚の向き | — |
+  | `figure_actions` | 428 | 状態のビットから動作を読む (`FigureActionLog`) | — |
+  | `figure_looks` | 408 | 選手ごとの体、髪型、肌と髪の色 | ほかのパックの体 |
+  | `figure_uniform` | 684 | ユニフォームの境目の面、頭皮の印。シェーダ `skinned.frag` と対 | — |
+  | `bvh_model` | 434 | BVH の読み込み | — |
+  | `gltf_model` | 1,235 | glTF の読み込み (cgltf)、キーの読み出し | テクスチャ、VRM、拡張 |
+  | `figure_pack`、`fbx_model` | 1,265、626 | `figure.json`、フォルダの探索、FBX | すべて |
+
+- **姿勢の作り** (`frame_builder_3d.cpp`、`Figures3D::localPose()`):
+  1. 歩いた周期の表を最新にする。選手ごとに、周期、速度、加速度、脚の向きを読む (`GaitTable::motion()`)。
+  2. まわりのフレームから動作を読む (`FigureActionLog::read()`。2 フレーム先から 16 フレーム前まで)。
+  3. 待機、歩きと走りのクリップを混ぜ、腰のひねり、足踏み、脚の遅れを加える。
+  4. 首と動作の姿勢を重ね、キックの足を IK でボールに寄せる。
+  5. 傾きと拡大を掛けて、骨の行列を作る。
+  - 描くたびにフレームと割合だけから作る。歩いた周期の表 (ログ全体から一度求める) だけを取っておく。
+- **区切りとコミット:** 7-1 骨つきの人型 (`91833e5`)、7-2 歩きと走り (`63a07bb`)、7-3 動作 (`d0b9580`)、ライブの 2 サイクル遅れと時計 (`d1f53d8`、`02c896f`)、7-4 仕上げと人の体 (`5f0b552`)、7-5 人の体の個性 (`1f45db8`)、9-4a BVH (`e63ccfb`)、9-4b 後ろと横の歩きと走り (`de88dab`)、9-5a 動作のクリップ (`d95c985`)、9-5b その場の向き変え (`c467131`、`657bfba`)。キーパーの高低のキャッチは 7-3 (`d0b9580`) で入った。
+- **素材** (`resources/figures/`):
+
+  | ファイル | 中身 | ライセンス | 大きさ |
+  |---|---|---|---|
+  | `mannequin/Mannequin.glb` | マネキンと 4 つのクリップ。Web 版の `Mannequin.glb` から圧縮を外したもので、中身は同じ | CC0 1.0 (Quaternius の UAL1 Standard) | 683,916 |
+  | `mannequin/WalkBack.bvh`、`JogBack.bvh`、`WalkRight.bvh`、`JogLeft.bvh` | 後ろ歩き、後ろ走り、右歩き、左走りを 1 周期ずつ。100STYLE の Neutral から切り出し、つなぎ、約 30 fps にした (`cut_100style.py`)。反対側は鏡に映す | CC BY 4.0 (Ian Mason の 100STYLE) | 78,053 (4 本) |
+  | `mannequin/Actions.glb` | 骨格と 3 つのクリップ (`Slide_Start`、`Slide_Exit`、`LayToIdle`) | CC0 1.0 (Quaternius の UAL2 Standard) | 120,460 |
+  | `human/BaseCharacterMale.glb`、`BaseCharacterFemale.glb` | 男女の体、眉、目、体ごとの髪型 3 つ。マネキンと同じ 65 本の骨で、クリップはない | CC0 1.0 (Quaternius の Universal Base Characters Standard) | 584,668、858,060 |
+
+- **出典の表示:** 設定ダイアログの Players & Ball タブで、Model の下に「Credits: Quaternius (CC0 1.0); Ian Mason (CC BY 4.0)」の行を出し、URL つきの全文をツールチップに出す (`src/config_dialog.cpp`)。About には出さない。出典の全文は、各パックの `figure.json` の `credits` にある。
+- **設定:** `player_model_3d` (`simple`、`mannequin`、`human`。前の `figure` は `mannequin` として読む)、`figure_scale_3d` (既定 1.0、0.8〜1.5、0.05 刻み)、`figure_bodies_3d` (`mixed`、`male`、`female`。既定 `mixed`)。
+- **ライブの 2 サイクル遅れ** (3D の計画の記録「2026-11-14: ライブの 2 サイクル遅れ」): 振りかぶりは動作の瞬間の最大 1 サイクル前から始まり、瞬間はビットのフレームの 1 つ前にある。ビットのフレームが届いてから 2 サイクル分を描けば、ライブでも振りかぶりがログと同じに見える。加速による傾きまで変わらないようにするには 3 サイクル要る (2 サイクルでは、新しいフレームで少し変わりうる)。
+- **テスト** (`test/`): 人型に関わるテストは 8,376 行。
+  - W9 なしで関係するのは約 5,300 行 (`test_figures_3d` 1,736、`test_humanoid` の 573、`test_gait_table` 630、`test_figure_actions` 339、`test_figure_looks` の 247、`test_figure_uniform` 433、`test_frame_builder_3d` の 379、`test_figure_pack` の 299、`test_gltf_model` の約 370、`test_bvh_model` の約 316)。
+  - W9 だけのものは約 2,800 行。
+  - 同じ姿勢の確かめ: `test_frame_builder_3d` の `samePose` (同じフレームを何度も描く、進んで戻る、跳んで戻る、別の組み立てで描く、ライブで後からフレームが来る。骨の行列を完全に一致で比べる)。
+- **計測** (rcssmonitor、Release、作業マシン):
+  - 22 体の姿勢: 1 フレームに 0.22〜0.49 ms (全員がキックで IK のとき 0.49 ms)。
+  - 歩いた周期の表 (全試合のログ): 6,209 フレームで 5.9 ms、8,406 フレームで 7.8 ms。
+  - 読み込み: マネキンのパックで 11.3〜11.9 ms。人の体で約 40 ms (うち頭皮の印付けが約 30 ms)。
+  - GPU (内蔵 GPU、2480×1395 画素、影なし): 円柱 0.8〜1.0 ms、マネキン 22 体 1.5〜1.7 ms (7-4)、人の体 22 体 (男女混合) 2.3〜2.4 ms (7-5。頭皮の印を足した後は 2.7〜3.0 ms)。
+- **rcssmonitor にも残っていること:** 足の IK で接地を固めること (斜めでは足が最大 9 cm 滑る)、横走り (1.36 m/s) より速い横の動き、キーパーのタックルをパンチングにすること。
+
+### 2.3 素材の大きさ (2026-12-05 に測った)
+
+Web 版のマネキンと同じ手順 (glTF-Transform 4.5 の `resample` と `meshopt`。量子化を含む) で圧縮して測った。道具は `.tmp/glb-size/` に入れ、プロジェクトの依存には加えていない。
+
+| 素材 | rcssmonitor | 圧縮後 | 圧縮後の base64 |
+|---|---|---|---|
+| `Mannequin.glb` (今の Web 版) | 683,916 | 346,224 | 461,632 |
+| `Actions.glb` | 120,460 | 65,916 | 87,888 |
+| BVH 4 本 | 78,053 | (テキストのまま) | — |
+| `BaseCharacterMale.glb` | 584,668 | 156,196 | 208,264 |
+| `BaseCharacterFemale.glb` | 858,060 | 199,960 | 266,616 |
+
+- 圧縮しても、頂点と三角形の数は変わらない。位置は 16 ビット、法線は 8 ビット、骨の重みは 8 ビットに量子化される。
+- 単一 HTML の見込み (今は 1.48 MB。コードは 80 KB 前後増える見込み):
+
+  | 範囲 | 見込み |
+  |---|---|
+  | マネキンだけ (動作のクリップ、BVH、コードを足す) | 約 1.7 MB |
+  | 人の体も入れる (圧縮して入れる) | 約 2.2 MB |
+  | 人の体を圧縮しないで入れる | 約 3.7 MB |
+
+- 総合の計画 §6.3 の「素材 2.3 MB、単一 HTML 3.5 MB 前後」は、rcssmonitor のマネキン (圧縮なし) を数えたものだった。
+
+## 3. 決定事項
+
+### 3.1 ユーザの決定
+
+| # | 決定 | 決めた日 |
+|---|---|---|
+| D1 | W29 (人型の動きの改善) を入れる。単独の計画書にし、総合の計画の最後に行う。この計画書で Phase に分け、人の体を入れるかなどの範囲を決める (総合の計画 U17、§6.3) | 2026-12-02 (総合の計画のレビュー) |
+| D2 | キーパーの高低のキャッチ (キャッチしたボールの高さ 0.3〜1.5 m で、低い姿勢と高い姿勢を混ぜる) を、この計画で入れる。ボールの高さは、宙を飛ぶボールの `heightAtFrame()` を使う (宙を飛ぶボールの計画 D5) | 2026-12-03 (宙を飛ぶボールの計画の作成時) |
+| D3 | 人の体を入れる。男女の体、選手ごとの髪型と肌と髪の色、ユニフォームの塗り分け、設定 `figure_bodies_3d`。最後の Phase にする。素材は圧縮して、分割ビルドと単一 HTML の両方に入れる。その Phase の初めに、実際の大きさと GPU での重さを測ってから進める。`player_model_3d` は rcssmonitor と同じく `simple`、`mannequin`、`human` にし、前の `figure` は `mannequin` として読む | 2026-12-05 (計画の作成時) |
+| D4 | 同梱の 100STYLE の BVH 4 本は、rcssmonitor と同じく、実行時に読んでマネキンの骨格へ焼き直す。BVH の読み込みを rcssmonitor から移す。ファイルは rcssmonitor とバイトまで同じものを置く。前もって glb に焼く案は採らない | 2026-12-05 (計画の作成時) |
+| D5 | W24: ライブの 3D の遅れを、1 サイクルから 2 サイクルにする (`LIVE_DELAY` = 2。rcssmonitor と同じ)。動作の瞬間を 1 サイクル早める Phase 2 で一緒に変える。遅らせないライブでは、3D が 2D より 2 サイクル遅れる。遅延ライブは変わらない | 2026-12-05 (計画の作成時) |
+| D6 | 人型の大きさは rcssmonitor と同じにする。身長は 1.85 m × 選手ごとの身長の比 × 拡大倍率。拡大倍率の設定 `figure_scale_3d` (0.8〜1.5、既定 1.0) を足す。今の 1.2 倍の固定より小さくなるので、リリースノートに書く。選手視点の目の高さ、当たり判定、簡易な影、背番号の位置も、描いた大きさに合わせる | 2026-12-05 (計画の作成時) |
+| D7 | Phase は 5 つにする。1: 土台と歩きと走り、2: 動作とライブの 2 サイクル遅れ、3: 後ろと横の歩きと走り、その場の向き変え、4: 動作のクリップ、5: 人の体と個性 | 2026-12-05 (計画の作成時) |
+| D8 | 素材の出典は、次の 3 か所に出す。100STYLE (CC BY 4.0) は出典の表示が要り、単一 HTML は 1 つのファイルで配るので、アプリの中に出す。(1) 設定ダイアログの Model の下の行と、そのツールチップ (rcssmonitor と同じ)。(2) Help > About (Web 版だけ。人型を選ばない人にも見える)。(3) README と `models/README.md` | 2026-12-05 (計画の作成時) |
+
+### 3.2 設計上の判断 (Claude)
+
+| # | 判断 | 理由 |
+|---|---|---|
+| S1 | 同梱の 2 つのパックが使うものだけを移す。`figure.json` は読まず、同梱のパックの中身 (クリップの名前、骨格、塗り方、髪型、出典) は TypeScript の定数で書く。ユーザのパックだけが使うものは移さない: `figure.json` とフォルダの探索、FBX、VRM、VRMA、テクスチャ、quaternius と xsens のほかの骨格の既成、A ポーズの補正、骨格を立てる・向ける補正、同梱にない動作のクリップ (キック、キャッチ、横っ飛び、向き変え) とその瞬間を求めること、`moment` の上書き | W9 (人型パック) は W29 の後で決める (総合の計画 U6)。役割の層は rcssmonitor と同じ作りにするので、W9 を入れるときに足せる |
+| S2 | 姿勢の計算は `src/view/render3d/figures/` の、WebGL に依存しないモジュールに置く。算術は three.js の算術のクラス (`Vector3`、`Quaternion`、`Matrix4`) を使う。モジュールは rcssmonitor のファイルに合わせる: `humanoid.ts` (`humanoid`)、`gait-table.ts` (`gait_table`)、`figure-actions.ts` (`figure_actions`)、`figure-motion.ts` (`figures_3d` の計算)、`bvh.ts` (`bvh_model`)、`figure-looks.ts` (`figure_looks`)、`figure-uniform.ts` (`figure_uniform`) | three.js の算術のクラスは WebGL を使わず、Vitest で動く。rcssmonitor の Qt の算術型に当たる。ファイルを合わせると、rcssmonitor のテストと照らし合わせやすい |
+| S3 | ログ全体から一度求める表 (歩いた周期の表) は、`GameStore` ごとに `WeakMap` に取っておき、フレームが増えた分だけ足す。rcssmonitor の、ライブで古いフレームを捨てたときの扱い (`M_dropped`) は移さない | 今の `pose.ts` の表と、宙を飛ぶボール (`ball-flight.ts`) と同じ取っておき方。Web 版の `GameStore` は追記だけで、フレームを捨てない |
+| S4 | 計算は倍精度 (JavaScript の数) で行う。rcssmonitor の単精度 (float) にビットまではそろえず、テストは rcssmonitor の許容で比べる | 姿勢は連続した量で、丸めの差は目に見えない。宙を飛ぶボール (宙を飛ぶボールの計画 S15) は 1,500 の候補から選ぶので丸めをそろえたが、人型にはそのような選び方がない |
+| S5 | クリップのキーの読み出しは、rcssmonitor の `GltfModel::sample()` と同じ補間にする (three.js の補間は使わない) | 姿勢を rcssmonitor と同じ値にするため。AnimationMixer をやめるので、three.js の再生の仕組みは使わない |
+| S6 | 素材の持ち方: glb (`Actions.glb`、人の体) は、Web 版のマネキンと同じく glTF-Transform で圧縮 (`resample`、`meshopt`) し、手順と版を `models/README.md` に書く。glTF-Transform はプロジェクトの依存に加えない。BVH は rcssmonitor のファイルをそのまま置き、文字列として読み込む (Vite の `?raw`)。分割ビルドでは、どれも人型を選んだときに読む | 今のマネキンと同じ扱い。BVH は同じファイルなので、出典の「加工した」の説明 (切り出し、つなぎ、間引き) が rcssmonitor と同じになる (D4) |
+| S7 | 選手ごとの見た目の種 (rcssmonitor の FNV-1a の 64 ビットと splitmix64) は、BigInt で計算する。rcssmonitor と同じ値になることを、単体テストで確かめる | 選手ごとに、チームの名前が変わったときに 1 回求めるだけで、速さは要らない。観客の柄 (総合の計画 S13) と違い、描くたびには求めない |
+| S8 | `player_model_3d` の値を `mannequin` と `human` にするのは、人の体を入れる Phase 5 で行う。Phase 1〜4 は `simple` と `figure` のまま | 選べる人型が 2 つになるのは Phase 5 から |
+| S9 | 人の体のユニフォームは、three.js の標準の材質に `onBeforeCompile` で式を差し込んで塗る。差し込む先の three.js の部品の名前がシェーダにあることを、単体テストで確かめる | 芝 (総合の計画 U27) と同じ作り。光と影は、ほかの立体と同じになる |
+
+### 3.3 Phase の初めに決めること
+
+- **Phase 1:**
+  - **骨の行列の書き方:** 骨 (`Bone`) の回転と位置を書いて three.js に行列を求めさせるか、rcssmonitor と同じく自分で求めた行列を `Skeleton.boneMatrices` に直接書くか。ブラウザで 22 体の 1 フレームの CPU の時間を測って決める。
+  - **rcssmonitor との照らし合わせ:** 単体テストの場面と値に加えて、宙を飛ぶボールの計画のように、rcssmonitor のコードを組んだ道具で同じログの姿勢を比べるか。rcssmonitor の人型は Qt の算術型に依存するので、道具は Qt とリンクして組むことになる。
+- **Phase 5:**
+  - **大きさと重さ:** 圧縮した人の体を入れた単一 HTML の大きさと、GPU で動かしたブラウザで 22 体を描く重さ (`fps_3d` の GPU の時間) を測り、進めてよいかをユーザが確かめる (D3)。
+  - **量子化:** 圧縮で骨の重みが 8 ビットになる。ユニフォームの塗り分け (重みの 0.5 の境) と頭皮の印が、rcssmonitor と同じに塗れるかを確かめる。違えば、重みを量子化しないで圧縮する。
+  - **描き方:** 選手ごとにモデルを複製するか (今のマネキンと同じ)、体ごとにまとめるか。髪型の出し分けを、メッシュの表示の切り替えにするか、rcssmonitor と同じく頂点シェーダで消すか。
+
+## 4. 設計
+
+### 4.1 Phase 1: 土台と歩きと走り
+
+#### 4.1.1 設計
+
+rcssmonitor の 7-1 と 7-2 に当たる。動作の姿勢は、今と同じもの (rcssmonitor の 7-1 の時点と同じ、`pose.ts` の値) を新しい層の上で作る。
+
+- **人型の役割の層** (`humanoid.ts`。rcssmonitor の `humanoid`):
+  - 骨を、名前ではなく役割 (VRM の Humanoid の名前: hips、spine、chest、neck、head、upperArm、upperLeg など) で扱う。骨格の既成は quaternius だけ (Phase 3 で xsens を足す)。
+  - `HumanoidRig`: 役割の骨と静止の向き。役割の骨をモデルの中で回す (`turnInModel()`)。
+  - `HumanoidPose`: 役割ごとの回転と、腰の移動。混ぜる (`mix()`) ときは、回転は短い回り方向、腰の移動は線形。
+  - 回転は静止からの回転で表す (骨の向き G と静止の向き R から D = G·R⁻¹、親の役割の D で割って N = D(親)⁻¹·D)。腰の移動は腰の高さを単位にする。役割のない骨 (指) は、静止から回った分だけ回す。
+- **クリップを自前で読む:** マネキンの 4 つのクリップ (Idle_Loop、Walk_Loop、Jog_Fwd_Loop、Sprint_Loop) のキーを、rcssmonitor と同じ補間で読む (S5)。AnimationMixer と、骨を回して戻す仕組み (`Overlay`) をやめる。モデルは今のとおり選手ごとに複製し、骨の行列を姿勢から作る (書き方は 3.3)。
+- **歩きと走りの解析** (rcssmonitor の `Figures3D::analyzeGait()`):
+  - クリップの 1 周期を 240 回読む。足首とつま先の低いほうが、最も低い所から、最も高く上がった分の 15% 以内にある最も長い区間を「足が低い」とする。その中で、後ろへ動く速さの中央値の半分以上で動く最も長い部分を「足が地面にある」とする。
+  - 左足が着く時刻を周期の 0 とする。地面にあるあいだに足が後ろへ動く速さ (両足の中央値の平均) を、そのクリップの速さとする。身長 1.85 m に直す。
+  - 足の上がりがモデルの高さの 1% 未満のクリップは、歩きと読まない。
+  - rcssmonitor のマネキンの結果は、歩き 0.96 m/s、ジョグ 5.67 m/s、全力疾走 8.61 m/s。今の Web 版の値 (1.4、3.6、6.5 m/s) を置き換える。
+- **歩いた周期の表** (`gait-table.ts`。rcssmonitor の `GaitTable`): 今の `pose.ts` の表を置き換える。
+  - 選手ごとに、フレームまでに歩いた周期 (移動 / その速さの歩幅) をログから一度だけ求める (S3)。体の向きから 90° を超える向きへの移動は、周期を戻す (Phase 3 で、進む向きの混ぜ方に替わる)。
+  - 1 サイクルに 2 m を超える移動と、試合にいない選手は数えない。最初の周期は、選手ごとに 0.29 周期ずつずらす。
+  - 速度は、移動ごとの速度をその移動の真ん中の時刻に置いて、線でつなぐ。加速度は、前後 2 サイクルの速度の差。
+- **混ぜ方** (rcssmonitor の `mixAt()`):
+  - どのクリップも、同じ位相 (左足の接地を 0) で読む。位相は、歩いた周期 × 1.85 / 身長。
+  - 歩きの速さの 0.8 倍までは待機と歩きを混ぜ、その上は隣り合う 2 つのクリップを速さで線形に混ぜる。全力疾走より速いときは、全力疾走の歩幅のまま足の運びを速める。
+  - 待機のクリップは、試合の時刻に選手ごとに 0.53 秒ずつずらして読む (今と同じ)。
+- **横への移動** (横のクリップがないときの作り。Phase 3 で替わる): 進む向きへ腰をひねる (40° × sin 2δ。δ は体の向きと進む向きの差)。胸は体の向きのままにする (背骨と胸で半分ずつ戻す)。歩きより遅いときは小さくする。
+- **傾き:** 加速度の向きへ、足元を中心に 10° × tanh(加速度 / 15 m/s²) 傾ける。加速で前、減速で後ろ、曲がるときは内側に傾く。
+- **大きさ** (D6):
+  - 身長 = 1.85 m × 身長の比 × `figure_scale_3d`。身長の比は今の `heightRatio()`。
+  - 円柱の胴の高さにも身長の比を掛ける (拡大倍率は掛けない。rcssmonitor と同じ)。
+  - 選手視点で背番号が確かでない選手は、背番号の不透明度 c で、身長の比を 1 + (比 − 1) × c にする (人型も円柱も。rcssmonitor の 7-5)。
+  - 当たり判定の円柱の半径は、player_size × 1.2 × 身長 / 1.85 m。円柱と頭の高さは描いた高さ。
+  - 背番号は頭の上端から 0.53 m 上。簡易な影は描いた頭の上端の高さと、描いた体の幅で決める。選手視点の目の高さの拡大倍率 (総合の計画 U21 の 1.2) は、設定の値にする。
+- **設定:**
+  - `figure_scale_3d` (0.8〜1.5、既定 1.0)。URL の引数でも指定できる。
+  - Players & Ball タブの Players に Figure Scale を置く (rcssmonitor と同じ位置と文言、0.05 刻み)。Model が Simple のときは薄くする。タブの Default で戻る。
+  - Model のツールチップから「1.2 times life size」を除く。
+- **出典** (D8): Model の下に Credits の行 (ツールチップに全文)、Help > About に素材の出典を足す。Phase 1 ではマネキン (UAL1、CC0) だけ。Phase 3〜5 で素材を足すたびに足す。
+- **文書:** `docs/parity.md` (人型の作り、大きさ、出典)、README (人型と Figure Scale)。
+
+### 4.2 Phase 2: 動作とライブの 2 サイクル遅れ
+
+#### 4.2.1 設計
+
+rcssmonitor の 7-3 と、ライブの 2 サイクル遅れに当たる。
+
+- **動作の読み取り** (`figure-actions.ts`。rcssmonitor の `FigureActionLog`): 今の `actionRun()` を置き換える。
+  - 描くフレームのまわり (2 フレーム先から 16 フレーム前まで。1 つの続きは 50 フレームまで) のビットから、キック、タックル、ファウルを受けた (FOUL_CHARGED)、キャッチを読む。
+  - 動作の瞬間は、ビットの最初のフレームの 1 つ前 (rcssserver は、コマンドを実行してからボールを動かすため)。続けて立ったキックのビットは 1 つのキックにし、ボールが最も速くなったキックを瞬間にする。
+  - キックの種類: キックの後のボールの速さが 1.0 m/サイクル未満なら軽く触る。2.0 以上で、相手のゴールまで 45 m 以内、ポストの 2 m 外までに向かうならシュート。ほかはパス。蹴る足は、キックの前にボールがあった側。
+  - まわりの動作のうち、始まっている最も新しいものを、終わっていなければ使う。
+  - 時間 (瞬間からのサイクル数):
+
+    | 動作 | 前 | 後 |
+    |---|---|---|
+    | キック (触る、パス、シュート) | 0.6、0.9、1.0 | 0.8、1.3、1.5 |
+    | タックル | 0.6 | ビットの最後から 2.5 |
+    | ファウルを受けた | 瞬間の 1.0 後から 0.8 で倒れる | ビットの最後から 2.8 |
+    | キャッチ | 1.0 | `catch_ban_cycle` の後 2.0 |
+
+  - 重みは、この中でなめらかに上がって下がる。触るキックは走りを少し残す (重み 0.8)。
+- **姿勢** (rcssmonitor の `act()`、`catchPose()`):
+  - 脚はモデルの向き (地面に対する向き)、腕は胸の向きで決める。体の動作は 1 つずつ (ファウル、タックル、キックの順)。腕はキャッチ、指差しの順。
+  - キック: 蹴る脚を後ろへ振り上げて膝を曲げ、瞬間にボールを通って前へ振り抜く。シュート、パス、触るの順に大きい。パスは足の内側を向ける (脚を外へ 30°)。反対の腕を横に出す (触るときは出さない)。
+  - タックル、ファウルを受けた: rcssmonitor の手続きの姿勢 (タックルは腰を落として右脚を前に、ファウルは腰を地面近くまで落として手を後ろの地面につく)。
+  - キャッチ (D2): ボールの高さ h から、高さの割合 high = clamp((h − 0.3) / 1.2)、low = 1 − high。腰を前へ 40° × low、腰の高さの 0.35 × low だけ落とし、上体を 45 × low + 5 × high 前へ傾け、腕を 85° + 65° × high 上げる。体をボールの向きへ 50° まで回す。ボールが横に 0.5 m より離れていれば、その側へ足元を中心に傾く (2 m で最大 35°)。
+  - キャッチのボールの高さ: 宙を飛ぶボールを使っているときは `heightAtFrame()`、そうでなければフレームのボールの高さ (`ball.z`)。今のサーバのログには高さがないので、宙を飛ぶボールを使わなければ、いつも低い姿勢になる (rcssmonitor と同じ。今の Web 版はいつも両手を上げる)。
+  - 首: 首の角度を、胸 20%、首 40%、頭 40% に分けて回す。
+  - 指差し: 指す側の腕で指す。60° より横や後ろを指すときは、胸を残りの半分 (最大 60°) そちらへ回し、首で戻して頭の向きを保つ。肘を少し曲げ、近くを指すときは下へ向ける (肩の高さ 1.4 m から指す点へ、30° より下げない)。
+- **キックの足の IK:** 瞬間の 0.4 サイクル前から 0.3 サイクル後まで、蹴る脚を 2 つの骨の IK で動かし、つま先を瞬間のボールの後ろの面 (描いたボールの半径、ボールの中心の高さ) に寄せる。膝は前へ曲げ、足の向きは保つ。タックルとファウルのあいだは寄せない。
+- **ライブの 2 サイクル遅れ** (D5):
+  - `LIVE_DELAY` を 2 にする。フレームがまだ 2 つか 3 つのときは、ある分だけ遅れる (今の `liveTime()` の扱い)。
+  - 遅延ライブ (`max(LIVE_DELAY, 遅れのフレーム数)`)、待ち (`waitingLive()`)、2D の描くフレームは変わらない。
+  - `docs/parity.md` のライブの 3D の行を直す。
+- **文書:** `docs/parity.md` (動作、キャッチ、ライブの遅れ)、README。
+
+### 4.3 Phase 3: 後ろと横の歩きと走り、その場の向き変え
+
+#### 4.3.1 設計
+
+rcssmonitor の 9-4a (同梱の BVH に要る分だけ)、9-4b、9-5b に当たる。
+
+- **BVH の読み込み** (`bvh.ts`。rcssmonitor の `BvhModel`。D4):
+  - ROOT と JOINT が骨、End Site は `<関節>_End` の骨。静止は OFFSET の所で回さない。動きは 1 つのクリップ。
+  - 回転のチャンネルは書いた順に合成する (`Zrotation Xrotation Yrotation` は R = Rz Rx Ry)。位置のチャンネルは、OFFSET の代わりに親の中の位置にする。長さは腰の高さを単位にする。動きの途中で切れたファイルは、そろった分を読む。
+  - 骨の名前の既成 `xsens` (100STYLE): spine は Chest、chest は Chest2、upperChest は Chest4、肩は Collar、上腕は Shoulder、ももは Hip。quaternius で読めなければ xsens として読む。
+  - 撮った部屋からの落ち着け (`settleCapture()`): 静止を原点の上の地面に立たせ、クリップを、原点の上から始まり、全体で +z を向き、地面まで下りるよう動かして回す。
+  - マネキンの骨格へ、人型の役割の層を通して 30 fps で焼き直す (`retargetClip()`)。
+- **鏡** (`mirrorClip()`、`HumanoidPose.mirrored()`): 役割の左右を入れ替え、回転の軸を x = 0 の面で映し、腰の移動の x を逆にする。役割のない骨はそのまま。
+- **向きごとのクリップ:** 後ろ歩き (`WalkBack.bvh`)、後ろ走り (`JogBack.bvh`)、右歩き (`WalkRight.bvh`)、左走り (`JogLeft.bvh`)。左歩きと右走りは、反対側を鏡に映す。後ろは、後ろのクリップより速いところで、前向きのクリップを逆に流したものを混ぜる (逆に流したクリップは、左足が地面を離れる時刻を周期の 0 にする)。
+- **進む向きの混ぜ方** (`GaitWays`):
+  - 進む向きの両側の 2 つの向き (前と右、右と後ろなど) を、それぞれの向きの中で速さで混ぜる。2 つの向きは、足が地面で進む向きへ動くよう、歩幅の重み w_b = s_a sin θ / (s_a sin θ + s_b cos θ) で混ぜる。そのときの歩幅 s_a s_b / (s_a sin θ + s_b cos θ) で、歩いた周期を進める (歩いた周期の表も同じ歩幅)。
+  - 前と後ろから 30° (`TWIST_FULL`) までは、そちらへ腰をひねって前 (後ろ) のクリップのままにする。その先から真横までで、ひねりを 0 へ、クリップの向きを横へ移す。
+  - 周期はどの向きでも進む (後ろへ戻さない)。Phase 1 の横の腰のひねり (40° × sin 2δ) と、90° を超えると戻す周期は、これに替わる。
+- **その場の向き変え** (rcssmonitor の 9-5b):
+  - 脚の向き (歩いた周期の表): 体の向きを、直前の 3 サイクル (`TURN_LAG`) で平均したもの。体の向きはフレームのあいだを短い回り方向で一直線に結び、その和で平均を求める。前のフレームだけから求めるので、ライブでも同じ。
+  - 体の向きとの差 (遅れ)、回る速さ (前後 0.25 サイクルの差)、足踏みの歩数の累計 (脚が 90° 回るごとに 1 歩、1 サイクルに 0.75 歩まで) を持つ。2 m を超える移動と、試合にいない選手のあとは、脚は体の向きから始め直す。
+  - 姿勢: 止まっている分 (歩きの混ぜ方の残り) だけ、腰を遅れの分 (45° まで) 脚の向きへひねり戻し、背骨と胸で半分ずつ戻して胸は体の向きにする。止まっていれば、脚の回る速さ (180°/s で全部) で足踏みを混ぜる。足踏みは、歩きのクリップを半分の重みで、2 歩で 1 周期として流す (同梱に向き変えのクリップはない)。
+- **出典** (D8): 100STYLE (Ian Mason、CC BY 4.0。Neutral から 1 周期ずつ切り出し、つなぎ、約 30 fps に間引いたこと、反対側は鏡に映すこと)。rcssmonitor の `figure.json` と同じ文。`models/README.md` には、rcssmonitor の `cut_100style.py` と元のデータ (https://zenodo.org/records/8127870) を書く。
+- **文書:** `docs/parity.md`、README、`models/README.md`。
+
+### 4.4 Phase 4: 動作のクリップ
+
+#### 4.4.1 設計
+
+rcssmonitor の 9-5a のうち、同梱のクリップに要る分に当たる。
+
+- **素材:** `Actions.glb` (UAL2 Standard、CC0) を圧縮して置く (S6)。`Slide_Start` をタックル、`Slide_Exit` をスライディングからの起き上がり、`LayToIdle` をファウルの後の起き上がりに使う。骨格はマネキンと同じ。
+- **瞬間:** スライディングは、腰が腰の高さの 40% まで下りた時刻 (`downTime()`)。
+- **流し方:**
+  - 動作の時間 (重みの上がり下がり) は、Phase 2 の手続きの姿勢と同じ。クリップは自分の速さで、瞬間をログの瞬間 (滑り込みが届く) に合わせて流す。1 サイクルを 0.1 秒として進める (rcssmonitor と同じ)。
+  - 腰の水平の移動が腰の高さの 30% を超えるクリップ (スライディング) は、腰を始めの水平の位置に留める (`ClipPlace::Pinned`)。位置はログが決める。
+  - ファウルを受けた選手は、Phase 2 の手続きの姿勢で座り込み、`LayToIdle` で起き上がる。
+- **起き上がり** (`upSchedule()`、`rise()`): 動作の終わり (タックルはビットの最後 + 2.5、ファウルはビットの最後 + 2.8 サイクル) に終わるよう、地面に下りた後で、自分の速さでできるだけ遅く始める。時間が足りなければ 2 倍まで速め、それでも足りなければクリップの初めを除く。下りた姿勢から 1 サイクルで移る。
+- **出典** (D8): UAL2 Standard (Quaternius、CC0)。
+- **文書:** `docs/parity.md`、`models/README.md`。
+
+### 4.5 Phase 5: 人の体と個性
+
+#### 4.5.1 設計
+
+rcssmonitor の 7-4 (人の体) と 7-5 に当たる。初めに 3.3 の項目を決める。
+
+- **体:** `BaseCharacterMale.glb`、`BaseCharacterFemale.glb` を圧縮して置く (S6)。
+  - 動きはマネキンのクリップで、人型の役割の層を通して体に載せる。首、動作の姿勢、足の IK は、描く体の上で作る。役割のない骨 (指) は、マネキンの骨が静止から回った分だけ、体の骨を回す。
+  - 体の歩幅: クリップを体に載せて足の動きを測り (歩きと走りの解析に体を渡す)、マネキンとの速さの比の平均を倍率にする (rcssmonitor では男性 1.039、女性 1.041)。
+- **見た目** (`figure-looks.ts`。rcssmonitor の `FigureLooks`):
+  - 種は、チーム名、サイド、背番号の FNV-1a (64 ビット) で、乱数は splitmix64 (S7)。同じチームの同じ選手は、どの試合でも同じ見た目になる。
+  - 体 (男女混合なら半々)、髪型 (男性は SimpleParted か Buzzed を半々、3 割にひげ。女性は Buns、Long、BuzzedFemale を 3 分の 1 ずつ)、肌の色 (明るい色から濃い色までの 6 色の、隣り合う 2 色の間)、髪の色 (黒 3 割、こげ茶 3 割、茶、暗い金、金、赤毛)。
+  - 選手視点: 背番号の不透明度 c で、肌と髪の色を標準と本人の色の間 (c の割合) にする。c が 1 未満なら、体と髪型を標準 (男性の SimpleParted。女性だけなら BuzzedFemale) にする。
+- **ユニフォーム** (`figure-uniform.ts` と材質。S9):
+  - 頂点ごとに、骨の重みで腕と脚と胴を決める (頭は胴に数える)。腕と脚は、骨の重みを画素ごとに補間し、0.5 を境にする。左右は両肩の中間の面で分ける。
+  - 静止の骨格から境目の面を決める: 袖は上腕の 0.4、短パンの裾はももの 0.5、靴下は膝から 0.12、靴は足首から膝へ 0.08、腰は腰と背骨の中間。
+  - 襟は、首の軸のまわりの円錐 (首の 0.7 の高さの肌の断面の、軸からの距離の中央値の 1.3 倍。上へ高さの 0.5 倍ずつ広がる) の中で、首の付け根より上 (4 cm 下まで) を肌にし、首の長さの 0.4 より上はすべて肌にする。
+  - 色: シャツと靴下はチームの色 (状態とスタミナの色を含む)、短パンはその 0.4 倍、靴は黒に近い灰色、肌は選手の色。眉は髪の色、目は決まった色。
+- **頭皮** (`paintScalp()`): 読み込みのときに、髪型ごとに、髪の三角形から 1.2 cm 以内で、髪が肌の外側 (肌の法線から 60° 以内) にある肌の頂点に印を付ける (3 mm 以内なら向きによらない)。格子に分けて近くだけを調べる。選手がかぶる髪型の印が 0.5 を超える所を、髪の色で塗る。
+- **設定:**
+  - `player_model_3d` を `simple`、`mannequin`、`human` にする。前の `figure` は `mannequin` として読む (S8。総合の計画 U25 と同じ読み替え)。
+  - `figure_bodies_3d` (`mixed`、`male`、`female`。既定 `mixed`)。Players & Ball タブの Players に Bodies を置き、Human のときだけ選べる。タブの Default で戻る。
+- **出典** (D8): Universal Base Characters Standard (Quaternius、CC0)。Human を選んだときは、マネキンのモーションの出典も出す (rcssmonitor と同じ)。
+- **文書:** `docs/parity.md`、README、`models/README.md`。
+
+## 5. Phase
+
+| # | 作業 | 完了条件 |
+|---|---|---|
+| 1 | 土台と歩きと走り (4.1)。3.3 の Phase 1 の項目を決める | 単体テスト、E2E テスト (Chromium と Firefox)、CI が通る。止めても戻しても同じ姿勢になる。ユーザが、全長の試合ログの 3D で、歩きと走りの足の運び、傾き、大きさ (Figure Scale、選手ごとの身長) を確かめる。ユーザが、GPU で動かしたブラウザで重さを確かめる |
+| 2 | 動作とライブの 2 サイクル遅れ (4.2) | 単体テスト、E2E テスト、CI が通る。ユーザが、全長の試合ログで、キック (振りかぶりと瞬間、足がボールに届く)、タックル、ファウル、キーパーの低いキャッチと高いキャッチ (宙を飛ぶボール)、首、指差しを確かめる。擬似サーバのライブで、振りかぶりが見えることを確かめる |
+| 3 | 後ろと横の歩きと走り、その場の向き変え (4.3) | 単体テスト、E2E テスト、CI が通る。ユーザが、後ろと横へ動く選手と、止まって向きを変える選手の足踏みを確かめる。出典の表示を確かめる |
+| 4 | 動作のクリップ (4.4) | 単体テスト、E2E テスト、CI が通る。ユーザが、スライディングとその起き上がり、ファウルを受けた後の起き上がりを確かめる |
+| 5 | 人の体と個性 (4.5)。3.3 の Phase 5 の項目を決める | 単体テスト、E2E テスト、CI が通る。ユーザが、男女の体、髪型と色、ユニフォーム、選手視点で見た目が標準に近づくことを確かめる。ユーザが、GPU で動かしたブラウザで重さを確かめる |
+
+## 6. テスト
+
+- **方針:**
+  - rcssmonitor の単体テストの場面と値を手本にする (総合の計画 S4)。W9 だけのテスト (2.2) は移さない。
+  - E2E テストは、単一 HTML を file:// で開いて行う。3D は、テスト用のフック (`window.rcssmonitorWeb`) で、人型の数、動作の数、左膝の位置、頭の向きを確かめる (今の `inspect()`)。
+  - 3D の fps は E2E テストでは測らない (CLAUDE.md)。重さは、ユーザが GPU で動かしたブラウザで `fps_3d` を使って確かめる。
+- **単体テスト (Vitest):**
+  - **Phase 1:**
+    - `humanoid.test.ts` (新規): rcssmonitor の `test_humanoid` の `roles`、`rest`、`roundTrip`、`retarget`、`mix`、`turnInModel`、`otherBones`。
+    - `gait-table.test.ts` (新規): `test_gait_table` の `strideAt`、`walked`、`backward`、`notWalked`、`velocity`、`live` (少しずつ足しても一度に作っても同じ)。
+    - `figure-motion.test.ts` (新規): `test_figures_3d` の `placed`、`pose` (同じ時刻で同じ骨の行列)、`headCenter`、`gaitClips`、`mixAt`、`mixed`、`feetStay`、`feetStayOnTheLog`、`twist`、`lean`。
+    - 大きさ: rcssmonitor の `test_scene_builder` の `heights`、`figureLabels` の場面 (身長の比、背番号の高さ、当たり判定、選手視点で混ぜる身長)。
+    - `settings.test.ts` に `figure_scale_3d` を足す。
+    - 今の `figures.test.ts` は、新しいテストに移して消す。
+  - **Phase 2:**
+    - `figure-actions.test.ts` (新規): `test_figure_actions` の `kickMoment` (瞬間はビットの 1 フレーム前)、`kickRuns`、`kickKind`、`runs`、`caught`、`drawn`。
+    - `figure-motion.test.ts` に、`test_figures_3d` の `curve`、`weights`、`neck`、`kick`、`downs`、`arms`、`footToBall` を足す。キャッチの高さに、宙を飛ぶボールの `heightAtFrame()` を使うこと。
+    - `live-clock.test.ts` などを、2 サイクル遅れに直す。
+  - **Phase 3:**
+    - `bvh.test.ts` (新規): `test_bvh_model` の `isBvh`、`small`、`shortMotion`、`broken`、`loaded`、`bundled` (同梱の 4 本: xsens、約 30 fps、終わりが始めにつながる、進む向き)。
+    - `humanoid.test.ts` に `mirrored`、`mirrorClip`、`retargetClips` (同梱の BVH の骨格で) を足す。
+    - `gait-table.test.ts` に `waysMixed`、`twist`、`waysWalked`、`legs` を足す。
+    - `figure-motion.test.ts` に `ways`、`reversed`、`feetStayWays`、`feetStayWaysOnTheLog`、`waysMixed`、`turning` を足す。
+  - **Phase 4:** `figure-motion.test.ts` に `actionMixed`、`upSchedule`、`bundledActions` を足す。`humanoid.test.ts` に、クリップの移動とクリップを留めること (`inPlace`、`clipTravel()`) を足す。
+  - **Phase 5:**
+    - `figure-looks.test.ts` (新規): `test_figure_looks` の `standards`、`own`、`blended`。種の値が rcssmonitor と同じこと (S7)。
+    - `figure-uniform.test.ts` (新規): `test_figure_uniform` の `plane`、`parts`、`regions`、`scalpSynthetic`、`scalpBodies`、`colors`、`body`。
+    - `figure-motion.test.ts` に `humanBody` を足す。差し込む先のシェーダの部品の名前 (S9)。
+    - `settings.test.ts` に `player_model_3d` の読み替えと `figure_bodies_3d` を足す。
+  - **全長の試合ログ** (`test/fixtures/full/`) があるときだけ: 歩いた周期の表を作る時間、22 体の姿勢を作る時間、足踏みの歩数。
+- **E2E テスト** (`view3d.spec.ts`):
+  - 今の 3 つのテスト (人型と円柱の描き分け、同じ姿勢、人型の後の円柱) を保つ。同じ姿勢のテストは、どの Phase でも通す。
+  - Phase 1: Figure Scale (設定ダイアログ、URL、Default) と、描いた大きさ。Model の下の出典の行と About。
+  - Phase 2: キックの瞬間の数、キャッチ。擬似サーバのライブで 2 サイクル遅れて描くこと (今の「shows a live game one cycle behind, to move smoothly」を直す)。
+  - Phase 5: Human と Bodies (設定ダイアログ、URL、Default)、前の `figure` の読み替え、男女の体が描かれること。
+  - 人型の E2E テストは、ソフトウェア描画では重い。Firefox の CI の揺らぎ (2.1) に気をつける。
+- **各 Phase のコミットの前:**
+  - CI と同じ確認: `bash .tmp/check-all.sh` (lint、format:check、typecheck、test、build、build:single、Chromium の E2E)。
+  - Firefox の E2E は、ユーザに `npm run test:e2e:firefox` を頼むか、CI で見る。
+  - 単一 HTML の大きさを記録に書く。
+
+## 7. 変更するファイル (見込み)
+
+| ファイル | 内容 |
+|---|---|
+| `src/view/render3d/figures/humanoid.ts` (新規) | 役割の層、クリップの読み出し (Phase 1)。焼き直し、鏡、落ち着け (Phase 3)。クリップを留めること (Phase 4) |
+| `src/view/render3d/figures/gait-table.ts` (新規) | 歩いた周期の表 (Phase 1)。進む向きの混ぜ方、脚の向き (Phase 3) |
+| `src/view/render3d/figures/figure-motion.ts` (新規) | 歩きと走りの解析と混ぜ方、傾き (Phase 1)。動作の姿勢、IK (Phase 2)。向きごとのクリップ、向き変え (Phase 3)。動作のクリップ (Phase 4)。体の歩幅 (Phase 5) |
+| `src/view/render3d/figures/figure-actions.ts` (新規) | 動作の読み取り (Phase 2) |
+| `src/view/render3d/figures/bvh.ts` (新規) | BVH の読み込み (Phase 3) |
+| `src/view/render3d/figures/figure-looks.ts`、`figure-uniform.ts` (新規) | 見た目、ユニフォーム、頭皮 (Phase 5) |
+| `src/view/render3d/figures/figures.ts`、`gltf.ts`、`pose.ts` | AnimationMixer をやめ、新しい層で描く (Phase 1)。`pose.ts` は `figure-motion.ts` に移して消す見込み。人の体の描画 (Phase 5) |
+| `src/view/render3d/figures/models/` | BVH 4 本 (Phase 3)、`Actions.glb` (Phase 4)、`BaseCharacterMale.glb`、`BaseCharacterFemale.glb` (Phase 5)、`README.md` |
+| `src/view/render3d/render3d.ts`、`scene-math.ts` | 大きさ、当たり判定、簡易な影、背番号、目の高さ (Phase 1)。人の体 (Phase 5) |
+| `src/playback/live-delay.ts` | 2 サイクル遅れ (Phase 2) |
+| `src/options/settings.ts`、`src/ui/dialogs/config-dialog.ts` | `figure_scale_3d`、出典の行 (Phase 1)。`player_model_3d`、`figure_bodies_3d` (Phase 5) |
+| `src/ui/dialogs/help-dialogs.ts` | About の出典 (Phase 1、3〜5) |
+| `test/unit/`、`test/e2e/view3d.spec.ts`、`test/e2e/live.spec.ts` | §6 |
+| `docs/parity.md`、README、`docs/todo.md` | 文書 |
+
+## 8. 対象外
+
+- **W9 (人型パック) だけで使うもの:** S1 に挙げたもの。W9 を入れるかは、この計画の後で決める (総合の計画 U6)。`docs/todo.md` の W9 に書いた。
+- **同梱にない動作のクリップ:** キック、キャッチ、横っ飛び、向き変えは、rcssmonitor と同じく手続きの姿勢 (向き変えは歩きのクリップの足踏み) のまま。
+- **rcssmonitor にもないもの:** 足の IK で接地を固めること、横走りより速い横の動きのクリップ、キーパーのタックルをパンチングにすること (2.2)。rcssmonitor が入れたら、そのときに移すかを決める。
+- **三角形の並べ替え:** rcssmonitor の頂点のキャッシュのための並べ替え (Tipsify) は移さない。glTF-Transform の `meshopt` が並べ替える。
+- **2D:** 2D の選手は変えない。
+
+## 9. リスク
+
+- **GPU の重さ:** 人型 22 体をなめらかな縁つきで描き続けて、GPU が止まったことがある (`docs/todo.md` §2)。人の体は三角形がマネキンより多い (男性 約 1.75 万、女性 約 2.21 万)。Phase 1 と Phase 5 で、ユーザが GPU で動かしたブラウザで重さを確かめる (§5)。
+- **E2E テストの重さと揺らぎ:** 姿勢の計算が増えると、ソフトウェア描画の E2E テストが遅くなる。Firefox で、人型のテストがログの読み込みの待ちで落ちたことがある (2.1)。
+- **規模:** rcssmonitor で、動きの中心だけで約 5,400 行、関係するテストで約 5,300 行。これまでの計画で最も大きい。Phase ごとに区切って確かめる。
+- **量子化:** 圧縮で骨の重みが 8 ビットになり、ユニフォームの境目が rcssmonitor と少し変わりうる (3.3 の Phase 5)。
+
+## 10. 記録
+
+### 2026-12-05: 計画の作成
+
+- 総合の計画 §6.3 の単独の計画書として作った。
+- 調べたこと:
+  - Web 版 (develop `16ff570`) の人型、大きさ、設定、ライブの遅れ、単一 HTML への埋め込み方、テスト (2.1)。
+  - rcssmonitor (develop `d68ce41`) の人型のソース、テスト、素材とライセンス、出典の表示、3D の計画の記録 (7-1〜7-5、ライブの 2 サイクル遅れ、9-4a〜9-5b)、`d0b9580` (7-3 の動作。キーパーの高低のキャッチを含む) (2.2)。
+  - 素材を Web 版のマネキンと同じ手順で圧縮した大きさ (2.3)。
+- ユーザが決めたこと: D3〜D8。
+- 気づいたこと: 総合の計画 §6.3 の「素材 2.3 MB、単一 HTML 3.5 MB 前後」は、rcssmonitor のマネキン (Web 版の `Mannequin.glb` から圧縮を外したもの) を数えた値だった。圧縮すれば、人の体を入れても約 2.2 MB の見込み (2.3)。
+- `docs/todo.md` の W29、W24、W9 に、この計画書と決めたことを書き添えた。総合の計画書の §6.3 と「Phase と Issue」の §6.3 の行に、この計画書を書いた。
+- この後: 計画を確定する。計画 ID を振り、計画 Issue (総合の計画の計画 Issue のサブ Issue) と、Phase のサブ Issue の案を示す。
+
+### 2026-12-05: 計画の確定
+
+- ユーザが計画書の案を確かめ、Issue の案を了承した。
+- 計画 ID を RMW-06 にした。このリポジトリで 6 つ目の計画 Issue。
+- 計画 Issue (ラベル `plan`): https://github.com/hidehisaakiyama/rcssmonitor-web/issues/55 。総合の計画の計画 Issue https://github.com/hidehisaakiyama/rcssmonitor-web/issues/9 のサブ Issue にした。
+- Phase のサブ Issue: https://github.com/hidehisaakiyama/rcssmonitor-web/issues/56 〜 https://github.com/hidehisaakiyama/rcssmonitor-web/issues/60 。「Phase と Issue」の表に書いた。
+- rcssmonitor には、新しい Issue を作らなかった。W29 は追従 Issue https://github.com/rcsoccersim/rcssmonitor/issues/81 に残っている項目なので、この計画を終えたときに、そこへコメントで知らせる。
+- これらを Project (owner `hidehisaakiyama`、number 4) に加え、Status を Todo にした。
+- Issue の本文にある計画書への URL は、作業ブランチ `docs/figure-motion-plan` のパスで書いた。develop に取り込んだ後、develop のパスへ直す。
+- 総合の計画書の §6.3 と「Phase と Issue」の §6.3 の行に、計画 ID と計画 Issue を書いた。
+- この後:
+  - このブランチを PR で develop に取り込む。
+  - その後、ユーザの確認を受けて Phase 1 に着手する。ユーザが GitHub で develop から `feature/figure-motion` を作る。
