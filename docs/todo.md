@@ -120,6 +120,7 @@ rcssmonitor の 3D の計画で決めたこと。詳しくは 3D の計画 §0.2
   - Chromium のこのテストは、2026-12-02 の develop (上の実行の 1 回目) でも落ちた (2 回目)。`test/e2e/view3d.spec.ts` の 446 行目の `expect.poll` が、5 秒のうちに真にならなかった (`Timeout 5000ms exceeded while waiting on the predicate`)。Firefox のフレークと同じ実行で起きたが、エラーは WebGL ではなく待ち時間切れなので、別の原因と見ている (確かめていない)。
   - 2026-12-02 の手元 (`feature/icons-color-scheme`) の Chromium の E2E テストの全体の実行で、`test/e2e/view3d.spec.ts` の「sends the referee commands aimed in 3D」が 1 回落ちた (`page.evaluate: TypeError: Cannot read properties of undefined (reading 'players')`)。擬似サーバからのライブのテストで、止まるフレームは、それまでに届いたフレームの数で変わる。単独で 5 回動かすと 5 回とも通り、全体をもう一度動かすと通った。
     - 2026-12-04 に、計画 RMW-04 の Phase 1 で `fullyParallel` にした後、このテストが CI の Firefox で 2 回、3D が 5 秒のうちに開かずに落ちた。3D を開いてから接続する形に直した (計画書 [`2026-12-04-00_ci-speedup.md`](plan/2026-12-04-00_ci-speedup.md) 4.1.2)。
+  - 2026-12-04 の develop (計画 RMW-05 の計画書を取り込んだ後、https://github.com/hidehisaakiyama/rcssmonitor-web/actions/runs/47347078874 の 1 回目) で、Firefox の `test/e2e/view3d.spec.ts` の「plays the figures from the log: fouls, and the same pose however a frame is reached」が落ちた。3D の人型を開いたままログ (`json-sample.rcg.gz`) を読み込み、`loadLog` (`test/e2e/helpers.ts`) の待ち時間 (`expect` の既定の 5 秒) のうちに読み込みが終わらなかった (`#load-result` が「Decompressing json-sample.rcg.gz… 100%」のままだった)。WebGL の揺らぎとは別のもので、このテストでは初めて。文書だけの変更で、同じ中身の PR の CI は通っていた。失敗したジョブを動かし直すと通った。
   - 抑える案: CI のときだけ、失敗したテストを 1 回やり直す (Playwright の `retries`)。ただし本当の失敗も隠れやすくなるので、先に原因を調べる。
   - 動かし直しの手間は、CI の高速化の計画 RMW-04 ([`2026-12-04-00_ci-speedup.md`](plan/2026-12-04-00_ci-speedup.md)) で減らす。E2E テストをブラウザごとのジョブに分け、落ちたブラウザのジョブだけを動かし直せるようにする。揺らぎの原因を調べることと `retries` は、その計画の対象外。
 - [ ] E2E テストを詰めて、CI をさらに短くする。計画 RMW-04 の後、E2E テストはブラウザごとに 1.7〜2.7 分で、縮むのは 1 分未満の見込みなので、見送った (計画書 [`2026-12-04-00_ci-speedup.md`](plan/2026-12-04-00_ci-speedup.md) 4.3、D5)。案は次のとおり。
@@ -132,7 +133,7 @@ rcssmonitor の 3D の計画で決めたこと。詳しくは 3D の計画 §0.2
   - `ws` (自動の pong の応答でメモリを使い尽くす DoS、`>=8.0.0 <8.23.0`、high)。擬似サーバと E2E テストで使う。
   - 上げるときは、公開から 2 週間以上たった版を選ぶ (CLAUDE.md の設計の規則)。
   - Claude Code のサンドボックスの中で、Firefox の WebGL が毎回作れないこと (Unix ドメインソケットが止められている) とは別の問題。
-  - → 2026-12-04 に、計画書 [`2026-12-04-01_dev-deps-audit.md`](plan/2026-12-04-01_dev-deps-audit.md) を作った。Phase 1 で、2 週間たった版で直せる 10 件を直す。cross-spawn は、直った版 (7.1.0〜7.1.2、2026-11-28〜29 公開) がまだ 2 週間たっていないので、Phase 2 (2026-12-14 以降) で直す (計画書 D1)。
+  - → 2026-12-04 に、計画書 [`2026-12-04-01_dev-deps-audit.md`](plan/2026-12-04-01_dev-deps-audit.md) を作った。Phase 1 で、2 週間たった版で直せる 10 件を直す。cross-spawn は、直った版 (7.1.0〜7.1.2、2026-11-28〜29 公開) がまだ 2 週間たっていないので、Phase 2 (2026-12-14 以降) で直す (計画書 D1)。2026-12-04 に Phase 1 で、eslint 10.15.0、typescript-eslint 8.73.0、ws 8.23.0 に上げて 10 件を直し、`.npmrc` (`min-release-age=14`) を置いた (計画書 4.1.2)。`npm audit` は cross-spawn の 1 件だけになった。
 - [ ] 依存パッケージの脆弱性に気づく仕組みを考える。今は、CI の `npm ci` の出力に `npm audit` の件数が出るだけで、CI は落ちない。案は、CI で `npm audit` を検査する (配布物に入る依存だけなら `npm audit --omit=dev`)、GitHub の Dependabot alerts を有効にする (2026-12-04 の時点で無効)。2026-12-04 に、脆弱性の計画で対象外にした (計画書 [`2026-12-04-01_dev-deps-audit.md`](plan/2026-12-04-01_dev-deps-audit.md) §8)。
 - [ ] 依存パッケージを、公開から 2 週間たった新しい版にまとめて上げる。脆弱性の計画では、直すのに要るものだけを上げる (計画書 [`2026-12-04-01_dev-deps-audit.md`](plan/2026-12-04-01_dev-deps-audit.md) S3、§8)。`@playwright/test` を上げるときは、CI のイメージの版も同じコミットで上げる (`docs/release.md`)。
 
