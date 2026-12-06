@@ -47,8 +47,9 @@ import { BOARDS, parseRgb } from './scene-math';
 /**
  * How many times rcssmonitor's size the rows, the seats and the people are:
  * rcssmonitor's people, seated within a riser of 0.42 m, are about half as
- * large as real ones, too small beside players drawn 1.2 times life size
- * (docs/plan/2026-12-02-00_desktop-port.md U28). The rows are fewer by as
+ * large as real ones, too small beside the players (then drawn 1.2 times
+ * life size, now life size by default; docs/plan/2026-12-02-00_desktop-port.md
+ * U28). The rows are fewer by as
  * much (8 of 16), so that a stand is about as high and as deep; a person
  * keeps its pixels, stretched over the larger seat.
  */

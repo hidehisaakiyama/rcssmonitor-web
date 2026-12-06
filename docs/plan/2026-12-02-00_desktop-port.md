@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 作成日 | 2026-12-02 |
-| 最終更新日 | 2026-12-06 |
+| 最終更新日 | 2026-12-07 |
 | 対象 | develop (`c99fbd5`。20.0.0-beta.4 に、再生ボタンの直し `a5d1605` を足したもの)。移植の元は rcssmonitor の develop (`70e9b72`) |
 | ブランチ | 計画書は develop から切った `docs/desktop-port-plan` で作り、PR で develop に取り込む。各章 (§A〜§F) は develop から切った `feature/*` で行う (§5.2) |
 | 計画 ID | RMW-01 |
@@ -30,6 +30,7 @@
 | — | プレリリース 20.0.0-beta.5 (§5.3。U1、U18) | 5.3.1 (2026-12-02) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/16 |
 | — | プレリリース 20.0.0-beta.6 (§5.3。§B〜§G と W2。U39) | 5.3.2 (2026-12-03) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/33 |
 | — | プレリリース 20.0.0-beta.7 (§5.3。W7、W8。U40〜U42) | 5.3.3 (2026-12-05) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/52 |
+| — | プレリリース 20.0.0-beta.8 (§5.3。W29、W24、RMW-07、§H。U46) | 5.3.4 (2026-12-07) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/69 |
 
 ## 1. 目的と方針
 
@@ -136,6 +137,7 @@ W2 では、ログの一覧とログのファイルを、ブラウザから他�
 | U43 | 観客席 (W28) の最上段の観客が、脚だけ描かれている (`docs/todo.md` §4.3) のを、この計画の章 §H で直す。計画 RMW-07 の後、プレリリース 20.0.0-beta.8 の前に行う | 2026-12-06 |
 | U44 | §H: 最上段は床だけにする (座席と観客を描かない)。最上段の後ろに上半身を描いた壁を足す案は採らない | 2026-12-06 |
 | U45 | §H: rcssmonitor も同じ作りなので、rcsoccersim/rcssmonitor に追従 Issue を作って知らせる | 2026-12-06 |
+| U46 | プレリリース 20.0.0-beta.8 を出す。beta.7 の後に develop に入った、人型の動きと人の体、ライブの 3D の 2 サイクル遅れ (W29、W24、RMW-06)、次にページを開いたときから効く Smooth Edges と README の「Known issues」(RMW-07)、観客席の最上段の通路 (§H) を出す。Release ワークフローは変えない (U42 と同じ)。出した後に、rcssmonitor の追従 Issue https://github.com/rcsoccersim/rcssmonitor/issues/81 に、W29 が beta.8 に入ったことを知らせる | 2026-12-06 (出すこと)、2026-12-07 (beta.8 の準備の初め。Release ワークフローと知らせ) |
 
 各項目の採否は、§4 の表を検討して決めたものから足す。
 
@@ -270,6 +272,7 @@ rcssmonitor の TODO §2 の W1〜W29 のうち、Web 版に入れるかを検�
 - **beta.6 から:** 章を取り込むたびに、出すかをユーザが決める。決めたら、ここと「Phase と Issue」の表に足す。
 - **beta.6:** §G を取り込んだ後に出す (U39)。§B〜§F、ログの一覧 (W2)、§G が入る。準備は 5.3.2。
 - **beta.7:** RMW-05 の Phase 1 を取り込んだ後に出す (U40)。宙を飛ぶボールと遅延ライブ (W7、W8) が入る。準備は 5.3.3。
+- **beta.8:** §H を取り込んだ後に出す (U46)。人型の動きと人の体 (W29、RMW-06)、ライブの 3D の 2 サイクル遅れ (W24)、Smooth Edges (RMW-07)、観客席の最上段 (§H) が入る。準備は 5.3.4。
 - **20.0.0:** 正式リリース 20.0.0 は開発計画 §5 で行う。この計画で入れると決めた項目が済んでから出す (U1)。rcssserver 20.0.0 のリリースの後に出し、リポジトリは移さない (U41)。
 
 #### 5.3.1 20.0.0-beta.5 の準備 (2026-12-02)
@@ -319,6 +322,27 @@ RMW-05 の Phase 1 を develop (`4c5398a`) に取り込んだ後に、`docs/rele
 - **Release ワークフロー:** 変えない (U42)。これまでの 5 回 (beta.2〜beta.6) は 2.7〜5.3 分で終わった。`docs/todo.md` の §1 の項目を片付け、20.0.0 の前にもう一度決める項目を §2 に足した。
 - **rcssmonitor への知らせ:** 追従 Issue https://github.com/rcsoccersim/rcssmonitor/issues/81 に、W29 を除いて、採用した項目がすべて片付いたことを、入ったベータとあわせてコメントで知らせる。beta.7 を出した後に書き込む (ユーザの了承を受けた)。
 - **この後:** コミットして `feature/release-20.0.0-beta.7` に push し、CI を確かめる。PR で develop に取り込む (Squash Merge)。その後、develop を main に取り込む PR (通常の merge) を作り、main の CI を確かめてから、ユーザがタグ `v20.0.0-beta.7` を付けて push する (`docs/release.md` の手順 3〜5)。
+
+#### 5.3.4 20.0.0-beta.8 の準備 (2026-12-07)
+
+§H を develop (`a82aa37`) に取り込んだ後に、`docs/release.md` の手順 1〜2 を、develop から切った `feature/release-20.0.0-beta.8` で行った。
+
+- **入るもの:** beta.7 (`v20.0.0-beta.7`) の後に develop に入ったもの。
+  - 人型の動きと人の体 (W29)、ライブの 3D の 2 サイクル遅れ (W24) (RMW-06、[`2026-12-05-00_figure-motion.md`](2026-12-05-00_figure-motion.md))。
+  - 次にページを開いたときから効く Smooth Edges と、README の「Known issues」(RMW-07、[`2026-12-06-00_smooth-edges.md`](2026-12-06-00_smooth-edges.md))。この計画の外の計画。
+  - 観客席の最上段の通路 (§H)。
+- **版:** `npm version 20.0.0-beta.8 --no-git-tag-version` で、`package.json` と `package-lock.json` の版を 20.0.0-beta.8 にした (3 か所だけが変わった)。
+- **リリースノート:** `docs/release-notes/v20.0.0-beta.8.md` を書いた (英語)。beta.7 と同じ形で、次を書いた。
+  - 新しいもの (rcssmonitor 20 と同じ): 人型の動き (歩きと走り、後ろと横、傾き、向き変え、動作の瞬間とキックの種類と足、スライディングと起き上がり、指差し、首、キーパーの高低のキャッチ、同じフレームなら同じ姿勢)、人の体 (`player_model_3d=human`、ユニフォーム、選手ごとの見た目、`figure_bodies_3d`、選手視点での標準の見た目)、素材の出典。
+  - 変わったもの (rcssmonitor 20 と同じ): 人型が既定で実物大になり、前 (1.2 倍で固定) より小さくなること (RMW-06 の D6 のとおり、リリースノートに書いた)。大きくする `figure_scale_3d` (Figure Scale)。前の版の `figure` は、保存した設定でも URL でも `mannequin` として読むこと。ライブの 3D の 2 サイクル遅れ。
+  - 変わったもの (Web 版だけ): Smooth Edges は次にページを開いたときから効くこと (そのページでまだ 3D にしていなければ、初めて 3D にしたときから)。観客席の最上段は通路にしたこと。
+  - 入れていないもの: beta.7 の「キーパーの高低のキャッチは人型の新しい動きと一緒に入る」を消した。rcssmonitor 20 の人型パック (W9) が入っていないことを足した (今後どうするかは書いていない)。
+  - 既知の制限と確かめた範囲: GPU の項目を、Linux で AMD の GPU を使う Chrome の問題と回避策 (README の「Known issues」と同じ) に書き直した。描く速さに、人の体 22 体の GPU の時間 (内蔵 GPU、2480×1395、影なしで約 3 ms。RMW-06 の 2.3) と、4K の画面と内蔵 GPU では Smooth Edges を切り、芝を Realistic 以外にするのが最も効くこと (RMW-07 の 4.1.2) を足した。単一 HTML が約 2.2 MB になったこと (beta.7 は 1,476,981 バイト) を足した。確かめた範囲に、人型を rcssmonitor のコードと照らし合わせたこと (姿勢 3,927 通りなど。RMW-06) を足した。まだ確かめていないものは beta.7 と同じ。
+- **README:** 「Beta.」の行の版を 20.0.0-beta.8 にした。人型、Smooth Edges、観客席の説明は、各計画で直してある。
+- **`docs/parity.md`:** 観客席の行の、観客を 2 倍にした理由 (U28) に、「実寸の 1.2 倍の選手」とあったのを、決めたときの選手の大きさとして書き直した (今は既定で実物大)。`src/view/render3d/stands.ts` の `CROWD_SCALE` の説明も同じように直した (コメントだけ)。
+- **Release ワークフロー:** 変えない (U46)。
+- **rcssmonitor への知らせ:** beta.8 を出した後に、追従 Issue https://github.com/rcsoccersim/rcssmonitor/issues/81 に、W29 が 20.0.0-beta.8 に入ったことをコメントで知らせる (U46)。
+- **この後:** コミットして `feature/release-20.0.0-beta.8` に push し、CI を確かめる。PR で develop に取り込む (Squash Merge)。その後、develop を main に取り込む PR (通常の merge) を作り、main の CI を確かめてから、ユーザがタグ `v20.0.0-beta.8` を付けて push する (`docs/release.md` の手順 3〜5)。
 
 ### 5.4 他のリポジトリ
 
@@ -1627,3 +1651,12 @@ W28 (観客席、§C) の直し。W の番号はない。U43〜U45、S25。2026-
 - `docs/parity.md` の 3D 表示の行と、`docs/todo.md` §4.3 の項目 (片付けた) を直した。
 - 確かめたこと: lint、format:check、型検査、単体テスト 52 ファイル 637 件、2 つのビルド、Chromium の E2E テスト 101 件が通った。足したテストは、直しを外すと落ちる。ユーザが、ブラウザで見た目を確かめた。
 - この後: コミットして push し、CI を確かめる。その後、`feature/stands-top-row` を PR で develop に取り込む。
+
+### 2026-12-07: 20.0.0-beta.8 の準備
+
+- §H は、2026-12-06 に develop に取り込まれた (取り込みは、この計画の計画 Issue https://github.com/hidehisaakiyama/rcssmonitor-web/issues/9 に記録した)。その前に、人型の動き (RMW-06) と Smooth Edges (RMW-07) も取り込まれた。
+- ユーザが、プレリリース 20.0.0-beta.8 を出すこと、Release ワークフローは変えないこと、出した後に rcssmonitor の追従 Issue https://github.com/rcsoccersim/rcssmonitor/issues/81 に知らせることを決めた (U46)。
+- プレリリースの Issue https://github.com/hidehisaakiyama/rcssmonitor-web/issues/69 を、この計画の計画 Issue のサブ Issue として作った (beta.7 の https://github.com/hidehisaakiyama/rcssmonitor-web/issues/52 と同じ形)。「Phase と Issue」の表に書いた。
+- 版を上げ、リリースノートを書き、README と `docs/parity.md` を直した。詳しくは 5.3.4。
+- 確かめたこと: lint、format:check、型検査、単体テスト 52 ファイル 637 件、2 つのビルド、Chromium の E2E テスト 101 件が通った。単一 HTML は 2,153,510 バイトで、版 20.0.0-beta.8 が入り、20.0.0-beta.7 は残っていない。
+- この後: 5.3.4 の「この後」のとおり。beta.8 を出した後に、rcssmonitor の追従 Issue https://github.com/rcsoccersim/rcssmonitor/issues/81 にコメントで知らせる。
