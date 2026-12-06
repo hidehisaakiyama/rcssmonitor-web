@@ -23,7 +23,7 @@
 | §E | アイコンと配色 (§E。W1、W3。U3、U4、U32、U33) | E.7 (2026-12-02) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/14 |
 | §F | ライブの時計 (§F。W24。U14) | F.7 (2026-12-02) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/15 |
 | §G | ログを開けないときのエラーのダイアログ (§G。U34〜U38、S23、S24) | G.7 (2026-12-03) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/31 |
-| §H | 観客席の最上段 (§H。W28 の直し。U43〜U45、S25) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/67 |
+| §H | 観客席の最上段 (§H。W28 の直し。U43〜U45、S25) | H.7 (2026-12-06) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/67 |
 | — | 単独の計画: ログの一覧 (§6.1。W2。U3。RMW-02、[`2026-12-03-00_log-browser.md`](2026-12-03-00_log-browser.md)) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/25 |
 | — | 単独の計画: 宙を飛ぶボールと遅延ライブ (§6.2。W7、W8。U5。RMW-03、[`2026-12-03-01_ball-flight-live-delay.md`](2026-12-03-01_ball-flight-live-delay.md)) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/36 |
 | — | 単独の計画: 人型の動き (§6.3。W29。U17。RMW-06、[`2026-12-05-00_figure-motion.md`](2026-12-05-00_figure-motion.md)) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/55 |
@@ -1307,6 +1307,20 @@ W28 (観客席、§C) の直し。W の番号はない。U43〜U45、S25。2026-
 - テストが通る。
 - ユーザが、ブラウザで見た目を確かめる。
 
+### H.7 実装 (2026-12-06)
+
+- **`src/view/render3d/stands.ts`:**
+  - `standImage()` の段のループで、最上段 (`r === S.rows - 1`) は、帯全体 (蹴上げの部分も) を踏み面の色 (`STEP_TREAD`) で塗り、座席、観客、階段、出入口を描かずに次へ進む (U44、S25)。
+  - ほかの段は今と同じ。観客の並びと色を決める `chance()` は段ごとの座席の値なので、最上段を描かなくても変わらない。
+  - `standMesh()`、`standTop()`、`standDepth()`、`insideStand()` は変えていない。
+  - ファイルの冒頭の説明 (最上段は通路。rcssmonitor との違い)、段のループの説明 (the last tread, the walkway)、`standImage()` の説明を直した。
+- **単体テスト (`test/unit/look3d.test.ts` の観客席の観客の項目):**
+  - 4 つのスタンドで、最上段の帯のすべての画素が踏み面の色であること、その下の段にはファンがいることを確かめる。
+  - 通路の階段が塗られることは、最上段を除くすべての段で確かめるようにした。
+  - 直しを一時的に外すと、最上段の帯に踏み面の色でない画素が 25,700 あって落ちることを確かめ、元に戻した。
+- **文書:** `docs/parity.md` の 3D 表示の行に、最上段は通路にすることと、rcssmonitor との違い、追従 Issue を書いた。`docs/todo.md` §4.3 の項目を片付けた。
+- **確かめたこと:** `bash .tmp/check-all.sh` が通った: lint、format:check、typecheck、単体テスト (52 ファイル、637 件。項目は足さず、今の項目に確かめることを足した)、build、build:single、Chromium の E2E テスト (101 件)。ユーザが、ブラウザで最上段が通路に見えることを確かめた。
+
 ## 6. 単独の計画書にする機能
 
 着手するときに単独の計画書を作る。その計画には、それ自身の計画 ID を振る。計画 Issue は、この計画の計画 Issue のサブ Issue にする。ここには、範囲と課題だけを書く。
@@ -1605,3 +1619,11 @@ W28 (観客席、§C) の直し。W の番号はない。U43〜U45、S25。2026-
 - ブランチは、develop (`ef3c4ee`。RMW-07 を取り込んだもの) から切った `feature/stands-top-row`。この章の計画も、このブランチでコミットする。
 - ユーザが章の案と Issue の案を確かめた。§H の Issue https://github.com/hidehisaakiyama/rcssmonitor-web/issues/67 を、この計画の計画 Issue https://github.com/hidehisaakiyama/rcssmonitor-web/issues/9 のサブ Issue として作った。rcssmonitor への追従 Issue https://github.com/rcsoccersim/rcssmonitor/issues/89 を作り、§H の Issue に blocked by を付けた (§5.4)。どちらも Project に加えて Todo にした。「Phase と Issue」の表に書いた。Issue の本文の計画書への URL は、作業ブランチのパスで書いた。取り込みの後、develop のパスへ直す。
 - この後: ユーザの確認を受けて §H に着手する。
+
+### 2026-12-06: §H 観客席の最上段
+
+- ユーザの確認を受けて、`feature/stands-top-row` で §H に着手した。
+- 観客席の絵の最上段の帯を踏み面の色だけで塗り、通路にした。スタンドの形とほかの段は変えていない。詳しくは H.7。
+- `docs/parity.md` の 3D 表示の行と、`docs/todo.md` §4.3 の項目 (片付けた) を直した。
+- 確かめたこと: lint、format:check、型検査、単体テスト 52 ファイル 637 件、2 つのビルド、Chromium の E2E テスト 101 件が通った。足したテストは、直しを外すと落ちる。ユーザが、ブラウザで見た目を確かめた。
+- この後: コミットして push し、CI を確かめる。その後、`feature/stands-top-row` を PR で develop に取り込む。
