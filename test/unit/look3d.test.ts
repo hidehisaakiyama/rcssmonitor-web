@@ -428,7 +428,7 @@ describe('the stands', () => {
     expect(chance(3, 15, 231, 9)).toBe(Number(mix(key) >> 40n) / 2 ** 24);
   });
 
-  it('have their crowds: fans toward their end, mostly the keeper behind a goal, no one on the stairs', () => {
+  it('have their crowds: fans toward their end, mostly the keeper behind a goal, no one on the stairs, the top row a walkway', () => {
     const left = [0xe0, 0x20, 0xc0] as const; // magenta: no one else wears it
     const right = [0x10, 0xe0, 0xe0] as const; // cyan
     const hex = (c: readonly number[]) =>
@@ -496,7 +496,8 @@ describe('the stands', () => {
         }
       }
       expect(nearest).toBeGreaterThan(60);
-      for (let r = 0; r < STANDS.rows; ++r) {
+      // The stairs come up to the walkway of the top row, painted in every row below it.
+      for (let r = 0; r < STANDS.rows - 1; ++r) {
         const c = color(stair, rowTop(r) + 4);
         // Gray and light (HSL saturation under 40 of 255, lightness over 90 of 255).
         const max = Math.max(...c);
@@ -504,6 +505,27 @@ describe('the stands', () => {
         expect(max - min).toBeLessThan(25);
         expect((max + min) / 2).toBeGreaterThan(90);
       }
+      // The top row, a walkway (docs/plan/2026-12-02-00_desktop-port.md §H): the
+      // treads' color over its whole band, no seats, no one, no stairs. The row
+      // below it has its people.
+      const tread = [0x38, 0x39, 0x3c] as const;
+      const band = (r: number) => [rowTop(r), rowTop(r) + STANDS.rowPixels] as const;
+      const [top0, top1] = band(STANDS.rows - 1);
+      let notTread = 0;
+      for (let y = top0; y < top1; ++y) {
+        for (let x = 0; x < img.width; ++x) {
+          notTread += distance(x, y, tread) === 0 ? 0 : 1;
+        }
+      }
+      expect(notTread).toBe(0);
+      const [below0, below1] = band(STANDS.rows - 2);
+      let fans = 0;
+      for (let y = below0; y < below1; ++y) {
+        for (let x = 0; x < img.width; ++x) {
+          fans += Math.min(distance(x, y, left), distance(x, y, right)) < 60 ? 1 : 0;
+        }
+      }
+      expect(fans).toBeGreaterThan(0);
     }
     // Each stand its own crowd.
     const [far, near, behindLeft, behindRight] = images;
