@@ -7,22 +7,25 @@ import { LIVE_DELAY, liveTime } from '../../src/playback/live-delay';
 import { LiveClock, positionAt } from '../../src/view/render3d/interpolate';
 
 describe('the live time', () => {
-  it('is one cycle behind the newest frame, toward it', () => {
-    expect(LIVE_DELAY).toBe(1);
-    expect(liveTime(10, 0)).toBe(8);
-    expect(liveTime(10, 0.4)).toBeCloseTo(8.4, 12);
+  it('is two cycles behind the newest frame, toward the next one (rcssmonitor 20)', () => {
+    // docs/plan/2026-12-05-00_figure-motion.md D5: the figures' actions
+    // start up to a cycle before the frame before their bit's.
+    expect(LIVE_DELAY).toBe(2);
+    expect(liveTime(10, 0)).toBe(7);
+    expect(liveTime(10, 0.4)).toBeCloseTo(7.4, 12);
     // The next frame is late: on up to the newest, not beyond.
-    expect(liveTime(10, 1)).toBe(9);
+    expect(liveTime(10, 1)).toBe(8);
     expect(liveTime(10, 5)).toBe(9);
     // Not back before the frame behind.
-    expect(liveTime(10, -1)).toBe(8);
-    // With fewer frames, from the first.
+    expect(liveTime(10, -1)).toBe(7);
+    // With fewer frames, from the first: 2 and 3 frames from 0 to 1.
+    expect(liveTime(3, 0.4)).toBeCloseTo(0.4, 12);
     expect(liveTime(2, 0.4)).toBeCloseTo(0.4, 12);
     expect(liveTime(1, 0.4)).toBe(0);
     expect(liveTime(0, 0.4)).toBe(0);
-    // rcssmonitor's two cycles.
-    expect(liveTime(10, 0.4, 2)).toBeCloseTo(7.4, 12);
-    expect(liveTime(10, 5, 2)).toBe(9);
+    // One cycle, as the web version's before.
+    expect(liveTime(10, 0.4, 1)).toBeCloseTo(8.4, 12);
+    expect(liveTime(10, 5, 1)).toBe(9);
   });
 
   it('gives the frames to draw at a time, within the frames', () => {

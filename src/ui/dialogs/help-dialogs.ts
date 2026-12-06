@@ -1,5 +1,6 @@
 // Help > Shortcut Keys (MainWindow::printShortcutKeys) and Help > About
 // (MainWindow::about).
+import { creditTitle, HUMAN_CREDITS } from '../../view/render3d/figures/credits';
 import { keyLabel, MOUSE_ACTIONS, SHORTCUTS } from '../shortcuts';
 import { el, formDialog, runDialog } from './dialog';
 import { Panel } from './panel';
@@ -75,6 +76,17 @@ export async function showAboutDialog(parent: HTMLElement): Promise<void> {
   };
   const version = el('p', 'about-version', `${APP_NAME} ${appVersion()}`);
   version.id = 'about-version';
+  /** The human figures' assets: each credit, its URL a link. */
+  const figureCredits = () => {
+    const e = p('The human figures of the 3D view: ');
+    e.id = 'about-figure-credits';
+    // all of them (the Human's: the bodies, and the Mannequin's motion)
+    HUMAN_CREDITS.forEach((c, i) => {
+      e.append(i === 0 ? '' : '; ', `${creditTitle(c)}, `, link(c.url));
+    });
+    e.append('.');
+    return e;
+  };
   d.buttons.before(
     version,
     p(
@@ -86,6 +98,8 @@ export async function showAboutDialog(parent: HTMLElement): Promise<void> {
     p('Source code: ', link(SOURCE_URL)),
     p('Author: The RoboCup Soccer Simulator Maintenance Committee.'),
     p('License: GPL-3.0-or-later. Parts are ported from rcssmonitor.'),
+    // The assets' credits (docs/plan/2026-12-05-00_figure-motion.md D8).
+    figureCredits(),
   );
   await runDialog(parent, d, () => true);
 }

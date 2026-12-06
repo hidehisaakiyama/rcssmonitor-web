@@ -120,9 +120,9 @@ describe('the frame the delayed live view shows (liveIndex)', () => {
         }
       }
     }
-    // Not delayed: the 2D view at the newest, the 3D view LIVE_DELAY behind it.
+    // Not delayed: the 2D view at the newest, the 3D view LIVE_DELAY (2) behind it.
     expect(liveIndex(10, 0, 0.4)).toBe(9);
-    expect(liveTime(10, 0.4)).toBeCloseTo(8.4, 12);
+    expect(liveTime(10, 0.4)).toBeCloseTo(7.4, 12);
     expect(liveIndex(0, 0, 0)).toBe(0);
     // A time that is not a number: as just come.
     expect(liveIndex(100, 30, Number.NaN)).toBe(69);
@@ -136,9 +136,9 @@ describe('the 3D view’s time, delayed (positionOfLive)', () => {
     expect(liveTime(100, 0.5, 30)).toBe(69.5);
     expect(liveTime(100, 12, 30)).toBe(81);
     expect(liveTime(100, 40, 30)).toBe(99);
-    // Not delayed, or less than LIVE_DELAY: one cycle behind (rcssmonitor's two).
-    expect(liveTime(10, 0.4, Math.max(LIVE_DELAY, 0))).toBeCloseTo(8.4, 12);
-    expect(liveTime(10, 0.4, Math.max(LIVE_DELAY, 1))).toBeCloseTo(8.4, 12);
+    // Not delayed, or less than LIVE_DELAY: two cycles behind (rcssmonitor's).
+    expect(liveTime(10, 0.4, Math.max(LIVE_DELAY, 0))).toBeCloseTo(7.4, 12);
+    expect(liveTime(10, 0.4, Math.max(LIVE_DELAY, 1))).toBeCloseTo(7.4, 12);
   });
 
   it('waits on the first frame until more frames than the delay have come', () => {

@@ -29,8 +29,14 @@ import { LIVE_DELAY_SECONDS, liveDelaySeconds } from '../../playback/live-delay'
 import { DEFAULT_FONTS, DEFAULT_PALETTE, type Fonts, type Palette } from '../../view/palette';
 import { BALL_AIDS } from '../../view/render3d/ball-aids';
 import { CLOSEUP_RANGE } from '../../view/render3d/cameras';
+import {
+  creditLine,
+  creditText,
+  HUMAN_CREDITS,
+  MANNEQUIN_CREDITS,
+} from '../../view/render3d/figures/credits';
 import { DEFAULT_PLAYER_CAMERA } from '../../view/render3d/player-camera';
-import { BALL_SIZE_3D } from '../../view/render3d/scene-math';
+import { BALL_SIZE_3D, FIGURE_SCALE_3D } from '../../view/render3d/scene-math';
 import {
   MAX_FIELD_SCALE,
   MIN_FIELD_SCALE,
@@ -822,6 +828,7 @@ export class ConfigDialog {
     choices: readonly Choice<T>[],
     get: () => T,
     set: (v: T) => void,
+    used?: () => boolean,
   ): HTMLElement {
     const row = this.radio(id, choices, get, (v) => {
       set(v);
@@ -829,8 +836,19 @@ export class ConfigDialog {
       this.refresh();
     });
     row.classList.add('config-choice');
-    if (label) {
-      row.prepend(this.label(label, tooltip));
+    const l = label ? this.label(label, tooltip) : null;
+    if (l) {
+      row.prepend(l);
+    }
+    if (used) {
+      // dimmed and not chosen while it does not apply
+      this.refreshers.push(() => {
+        const off = !used();
+        row.querySelectorAll('input').forEach((input) => {
+          input.disabled = off;
+        });
+        l?.classList.toggle('disabled', off);
+      });
     }
     return row;
   }
@@ -1028,6 +1046,24 @@ export class ConfigDialog {
     return page;
   }
 
+  /**
+   * The credits of the human figures' assets, under the Model while
+   * figures are chosen, in full in its tooltip (rcssmonitor's Credits
+   * line; docs/plan/2026-12-05-00_figure-motion.md D8).
+   */
+  private figureCredits(model: () => AppSettings['playerModel3d']): HTMLElement {
+    const line = el('div', 'config-figure-credits');
+    line.id = 'config-figure-credits-3d';
+    this.refreshers.push(() => {
+      const m = model();
+      const credits = m === 'human' ? HUMAN_CREDITS : MANNEQUIN_CREDITS;
+      line.hidden = m === 'simple';
+      line.textContent = `Credits: ${creditLine(credits)}`;
+      line.title = creditText(credits);
+    });
+    return line;
+  }
+
   /** How the players and the ball of the 3D view are drawn, and what helps to find the ball. */
   private playersBallTab(): HTMLElement {
     const page = el('div');
@@ -1040,12 +1076,45 @@ export class ConfigDialog {
         this.choice(
           'config-player-model-3d',
           'Model:',
-          'How the players are drawn: cylinders, or human figures.',
+          'How the players are drawn: cylinders, or human figures (the Mannequin, or people ' +
+            'in uniforms).',
           PLAYER_MODELS_3D,
           () => app.playerModel3d,
           (v) => {
             app.playerModel3d = v;
           },
+        ),
+        this.figureCredits(() => app.playerModel3d),
+        this.choice(
+          'config-figure-bodies-3d',
+          'Bodies:',
+          'The bodies of the Human: men and women, or one of them. The Player camera sees a ' +
+            "player's own body, hairstyle and colors only as far as it knows who it is (its " +
+            'number); else the standard ones.',
+          FIGURE_BODIES_3D,
+          () => app.figureBodies3d,
+          (v) => {
+            app.figureBodies3d = v;
+          },
+          () => app.playerModel3d === 'human',
+        ),
+        this.row(
+          ...this.number3d(
+            'config-figure-scale-3d',
+            'Figure Scale:',
+            FIGURE_SCALE_TOOLTIP,
+            () => app.figureScale3d,
+            (v) => {
+              app.figureScale3d = v;
+            },
+            {
+              min: FIGURE_SCALE_3D.min,
+              max: FIGURE_SCALE_3D.max,
+              step: FIGURE_SCALE_3D.step,
+              unit: '',
+            },
+            () => app.playerModel3d !== 'simple',
+          ),
         ),
       ),
       this.titledGroup(
@@ -1473,17 +1542,39 @@ const FPS_TOOLTIP =
 const ANTIALIAS_TOOLTIP =
   'Smooth the edges of the lines and the solids (multisampling, as the browser does it). ' +
   'Off, they are stairs, but the GPU has less to do: faster on a screen of high resolution ' +
-  '(4K) with a GPU in the CPU. Changing it makes the 3D view again: a moment.';
+  '(4K) with a GPU in the CPU. A change takes effect the next time the page is opened (or ' +
+  'the 3D view is first shown in it), so that the 3D view is not made again.';
+const FIGURES_NOTE =
+  ' They walk and run by the speed, any way they go, step as they turn on the spot, and ' +
+  'kick, tackle, catch and point by the log. Cylinders from the top camera, and for players ' +
+  'whose directions the player camera does not see.';
 const PLAYER_MODELS_3D: Choice<AppSettings['playerModel3d']>[] = [
   ['simple', 'Simple', 'Cylinders and spheres.'],
   [
-    'figure',
-    'Figure',
-    'Human figures (the CC0 Mannequin by Quaternius), 1.2 times life size: they walk and run ' +
-      'by the speed, and kick, tackle, catch and point by the log. Cylinders from the top ' +
-      'camera, and for players whose directions the player camera does not see.',
+    'mannequin',
+    'Mannequin',
+    'Human figures: a mannequin all in the team color (the joints apart), the CC0 Mannequin ' +
+      'by Quaternius.' +
+      FIGURES_NOTE,
+  ],
+  [
+    'human',
+    'Human',
+    'Human figures: people in uniforms, each player of its own body, hairstyle, skin and ' +
+      'hair (the same in every game), the CC0 Universal Base Characters by Quaternius, moving ' +
+      'as the Mannequin does.' +
+      FIGURES_NOTE,
   ],
 ];
+const FIGURE_BODIES_3D: Choice<AppSettings['figureBodies3d']>[] = [
+  ['mixed', 'Mixed', 'Men and women, about half and half.'],
+  ['male', 'Male', 'Men only.'],
+  ['female', 'Female', 'Women only.'],
+];
+const FIGURE_SCALE_TOOLTIP =
+  "How many times a person's height (1.85 m) the human figures are, to be seen better from " +
+  "afar; each player's height still differs by its type (its kickable area). Not for the " +
+  'Simple model.';
 const SHADOWS_TOOLTIP =
   "The sun's shadows on the ground. The sun is beyond the far touch line on the left, 44° up: " +
   'from the near side, the shadows fall toward the camera, on the right. Not from the Top ' +
@@ -1600,6 +1691,8 @@ function defaultPlayersBall3d(): string {
   const size = d.ballSize3d >= 0.01 ? `${d.ballSize3d} m` : 'Real';
   return [
     `Model ${choiceLabel(PLAYER_MODELS_3D, d.playerModel3d)}`,
+    `Bodies ${choiceLabel(FIGURE_BODIES_3D, d.figureBodies3d)}`,
+    `Figure Scale ${d.figureScale3d}`,
     `Ball Pattern ${onOff(d.ballPattern3d)}`,
     `Flight ${onOff(d.ballFlight3d)}`,
     `Size ${size}`,

@@ -86,6 +86,7 @@ interface Renderer {
       fouled: number;
       knees: ({ x: number; y: number; z: number } | null)[];
       heads: (number[] | null)[];
+      bodies: ({ body: number; hair: number } | null)[];
     } | null;
     staminaBars: {
       side: number;
@@ -556,10 +557,16 @@ test('switches the cameras', async ({ page }) => {
   await expect(page.locator('#camera-select')).toHaveValue('free');
 });
 
-test('shows a live game one cycle behind, to move smoothly', async ({ page }) => {
+test('shows a live game two cycles behind, to move smoothly', async ({ page }) => {
+  // Two cycles, as rcssmonitor 20: the figures' actions start up to a cycle
+  // before the frame before their bit's (docs/plan/2026-12-05-00_figure-motion.md D5).
+  // A frame every 100 ms, the server's step: the clock goes on a cycle in a
+  // step, so with slower frames (200 ms, once) it caught up with the newest
+  // and waited there, two cycles behind only just after connecting
+  // (https://github.com/hidehisaakiyama/rcssmonitor-web/issues/62).
   const server = await ReplayServer.fromFile(fixture('json-sample.rcg.gz'), {
     host: '127.0.0.1',
-    interval: 200,
+    interval: 100,
   });
   try {
     const port = await server.listen();
@@ -567,25 +574,48 @@ test('shows a live game one cycle behind, to move smoothly', async ({ page }) =>
     await expect(page.locator('#connection-status')).toContainText('Connected');
     await page.keyboard.press('d');
     await wait3d(page);
-    // Often: until the next draw after a frame arrives (from software
-    // rendering, a good part of the time), the last one drawn is older.
-    await expect
-      .poll(
-        () =>
-          hook(page, (h) => {
-            const r = h.field.renderer.inspect?.();
+    // The frame drawn two cycles behind the newest (three before it), but
+    // for a moment before a frame comes, or when frames come late and the
+    // clock goes nearer to the newest: counted at 50 frames drawn, in the
+    // page, from a second on (just after connecting, the clock catches up).
+    // Two or more behind at more than 30% of them: 83-88% here, 56% on a
+    // busy CI; one cycle behind, none. How far behind each frame drawn was,
+    // to tell if it fails.
+    const behind = await hook(
+      page,
+      (h) =>
+        new Promise<{ draws: number; behind: Record<number, number> }>((resolve) => {
+          const from = performance.now() + 1000;
+          const until = from + 10_000;
+          const out = { draws: 0, behind: {} as Record<number, number> };
+          const look = () => {
+            const drawn = h.field.renderer.inspect?.()?.frameIndex ?? -1;
             const count = (h.playback as unknown as { frameCount: number }).frameCount;
-            return count >= 3 && r?.frameIndex === count - 2;
-          }),
-        { intervals: [50] },
-      )
-      .toBe(true);
+            if (count >= 4 && performance.now() >= from) {
+              const by = count - 1 - drawn;
+              out.behind[by] = (out.behind[by] ?? 0) + 1;
+              ++out.draws;
+            }
+            if (out.draws >= 50 || performance.now() > until) {
+              resolve(out);
+            } else {
+              requestAnimationFrame(look);
+            }
+          };
+          requestAnimationFrame(look);
+        }),
+    );
+    expect(behind.draws, JSON.stringify(behind)).toBeGreaterThanOrEqual(10);
+    const twoOrMore = Object.entries(behind.behind)
+      .filter(([by]) => Number(by) >= 2)
+      .reduce((sum, [, n]) => sum + n, 0);
+    expect(twoOrMore, JSON.stringify(behind)).toBeGreaterThan(0.3 * behind.draws);
     // The ball does not fly in a live game as it comes, the next touches not
     // known yet (docs/plan/2026-12-03-01_ball-flight-live-delay.md 4.1, S14).
     expect((await scene(page))?.ballFlight).toMatchObject({ on: true, active: false });
     // The time drawn goes on by a clock (docs/plan/2026-12-02-00_desktop-port.md
-    // §F): never back, between the frame before the newest and the newest
-    // (two before, just after a frame came).
+    // §F): never back, between two frames before the newest and the newest
+    // (three before, just after a frame came).
     const times = await page.evaluate(
       () =>
         new Promise<number[][]>((resolve) => {
@@ -608,7 +638,7 @@ test('shows a live game one cycle behind, to move smoothly', async ({ page }) =>
     );
     times.forEach(([time = NaN, count = NaN], i) => {
       expect(time).toBeGreaterThanOrEqual(times[i - 1]?.[0] ?? 0);
-      expect(time).toBeGreaterThanOrEqual(count - 3);
+      expect(time).toBeGreaterThanOrEqual(count - 4);
       expect(time).toBeLessThanOrEqual(count - 1);
     });
   } finally {
@@ -1137,38 +1167,11 @@ test('stays 2D when WebGL fails, and can try again', async ({ page }) => {
   expect(test.info().annotations.some((a) => a.description?.includes('first try'))).toBe(true);
 });
 
-/** The app's message when the smooth edges cannot be changed (app.ts configure3d). */
-const NOT_CHANGED = 'The smooth edges could not be changed';
+/** The app's messages when the smooth edges change after the 3D view was made (app.ts configure3d). */
+const NEXT_PAGE = 'from the next time the page is opened';
+const AS_NOW = 'as drawn now';
 
-/**
- * Turns the smooth edges on or off in the 3D tab, which makes a new WebGL
- * context. As wait3d, once more if the browser could not make it (now and
- * then on the CI), noted in the report.
- */
-async function setSmoothEdges(page: Page, on: boolean): Promise<void> {
-  const box = page.locator('#config-antialias-3d');
-  const status = page.locator('#status-message');
-  const done = async () => {
-    await expect
-      .poll(
-        async () =>
-          (await scene(page))?.rendering.antialias === on ||
-          (await status.textContent())?.includes(NOT_CHANGED),
-      )
-      .toBe(true);
-    return (await scene(page))?.rendering.antialias === on;
-  };
-  await box.setChecked(on);
-  if (!(await done())) {
-    const message = (await status.textContent()) ?? '';
-    expect(message).toContain('Error creating WebGL context');
-    test.info().annotations.push({ type: 'warning', description: `smooth edges: ${message}` });
-    await box.setChecked(on);
-    expect(await done()).toBe(true);
-  }
-}
-
-test('shows the frames per second and changes the smooth edges, as set in the 3D tab', async ({
+test('shows the frames per second, and the smooth edges from the next page, as set in the 3D tab', async ({
   page,
 }) => {
   await openApp(page, '?view_3d=on&camera_3d=free&minimap_3d=all');
@@ -1202,12 +1205,19 @@ test('shows the frames per second and changes the smooth edges, as set in the 3D
     .toMatch(/^\d+ fps( · GPU \d+\.\d ms)?$/);
   await page.locator('#play-button').click();
 
-  // Without the smooth edges: a new renderer on a new canvas in the old one's
-  // place, which draws on, with the GPU timed as before.
-  const timed = (await scene(page))?.rendering.gpuTimer;
+  // Without the smooth edges: from the next time the page is opened. The
+  // renderer, its canvas and its WebGL context stay and draw on, and the
+  // status bar tells it (docs/plan/2026-12-06-00_smooth-edges.md D1, D2, S3).
+  const status = page.locator('#status-message');
+  const box = page.locator('#config-antialias-3d');
+  const before = (await scene(page))?.rendering;
+  await hook(page, (h) => {
+    h.field.renderer.canvas.dataset.first = 'yes';
+  });
   await page.keyboard.press('Control+v');
   await page.locator('#config-tab-3d').click();
-  await setSmoothEdges(page, false);
+  await box.uncheck();
+  await expect(status).toHaveText(`Smooth Edges Off: ${NEXT_PAGE}`);
   await expect(page.locator('.field-view canvas')).toHaveCount(2); // the 3D view and the HUD
   await hook(page, (h) => {
     h.showFrame(100);
@@ -1215,61 +1225,59 @@ test('shows the frames per second and changes the smooth edges, as set in the 3D
   await expect.poll(async () => (await scene(page))?.frameIndex).toBe(100);
   const s = await scene(page);
   expect(s?.drawCalls).toBeGreaterThan(0);
-  expect(s?.rendering).toEqual({
-    antialias: false,
-    contextAntialias: false,
-    renderers: 2,
-    gpuTimer: timed,
+  expect(s?.rendering).toEqual(before);
+  expect(s?.rendering).toMatchObject({ antialias: true, renderers: 1 });
+  expect(await hook(page, (h) => h.field.renderer.canvas.dataset.first)).toBe('yes');
+  // Back on: as drawn now. Off again, to be kept.
+  await box.check();
+  await expect(status).toHaveText(`Smooth Edges On: ${AS_NOW}`);
+  await box.uncheck();
+  await expect(status).toHaveText(`Smooth Edges Off: ${NEXT_PAGE}`);
+  // Another setting of the tab does not tell the smooth edges again.
+  await status.evaluate((e) => {
+    e.textContent = '';
   });
-  expect(await hook(page, (h) => h.field.renderer.canvas.isConnected)).toBe(true);
+  await page.locator('#config-sky-3d').uncheck();
+  await page.locator('#config-sky-3d').check();
+  await expect(status).toHaveText('');
+  expect((await scene(page))?.rendering).toEqual(before);
 
-  // Kept; Default sets the smooth edges on and the frames per second off.
+  // Kept: the next page draws without them. Default sets the smooth edges
+  // on, again for the next page, and the frames per second off.
   await page.reload();
   await wait3d(page);
-  expect((await scene(page))?.rendering).toMatchObject({ antialias: false, renderers: 1 });
+  expect((await scene(page))?.rendering).toMatchObject({
+    antialias: false,
+    contextAntialias: false,
+    renderers: 1,
+  });
   await page.keyboard.press('Control+v');
   await page.locator('#config-tab-3d').click();
   await expect(page.locator('#config-fps-3d')).toBeChecked();
-  await expect(page.locator('#config-antialias-3d')).not.toBeChecked();
+  await expect(box).not.toBeChecked();
   await page.locator('#config-3d-default').click();
-  await expect.poll(async () => (await scene(page))?.rendering.antialias).toBe(true);
+  await expect(box).toBeChecked();
+  await expect(status).toHaveText(`Smooth Edges On: ${NEXT_PAGE}`);
+  expect((await scene(page))?.rendering).toMatchObject({ antialias: false, renderers: 1 });
   await expect.poll(async () => (await hud()).fps).toBeNull();
 });
 
-test('keeps the renderer when WebGL cannot be had for the smooth edges', async ({ page }) => {
-  // The second WebGL context cannot be created.
-  await page.addInitScript(() => {
-    const proto = HTMLCanvasElement.prototype as unknown as {
-      getContext: (this: HTMLCanvasElement, type: string, ...rest: unknown[]) => unknown;
-    };
-    const get = proto.getContext;
-    let contexts = 0;
-    proto.getContext = function (type, ...rest) {
-      if (type.startsWith('webgl') && ++contexts === 2) {
-        return null;
-      }
-      return get.call(this, type, ...rest);
-    };
-  });
-  await openApp(page, '?view_3d=on');
-  await wait3d(page);
+test('makes the 3D view with the smooth edges set before it is first shown', async ({ page }) => {
+  // Set in 2D: the 3D view is made with them, and there is nothing to tell
+  // (docs/plan/2026-12-06-00_smooth-edges.md S1, S3).
+  await openApp(page);
   await page.keyboard.press('Control+v');
   await page.locator('#config-tab-3d').click();
-  await page.locator('#config-antialias-3d').click(); // turned back at once
-  await expect(page.locator('#status-message')).toContainText(
-    `${NOT_CHANGED}: THREE.WebGLRenderer: Error creating WebGL context`,
-  );
-  // The old one draws on, and the setting is as it was.
-  await expect(page.locator('#config-antialias-3d')).toBeChecked();
-  expect((await scene(page))?.rendering).toMatchObject({ antialias: true, renderers: 1 });
-  expect(await hook(page, (h) => h.field.renderer.canvas.isConnected)).toBe(true);
-  expect(
-    await page.evaluate(
-      () =>
-        (window.rcssmonitorWeb as { app: { settings: { antialias3d: boolean } } }).app.settings
-          .antialias3d,
-    ),
-  ).toBe(true);
+  await page.locator('#config-antialias-3d').uncheck();
+  await page.locator('#config-dialog-close').click();
+  await page.locator('#view-3d-button').click();
+  await wait3d(page);
+  expect((await scene(page))?.rendering).toMatchObject({
+    antialias: false,
+    contextAntialias: false,
+    renderers: 1,
+  });
+  await expect(page.locator('#status-message')).not.toContainText('Smooth Edges');
 });
 
 interface AimHook {
@@ -1728,7 +1736,7 @@ test('draws the focus points with the lines of the same noise, and all with the 
 test('starts the line to the focus point from the center of the head drawn', async ({ page }) => {
   await openApp(
     page,
-    '?view_3d=on&camera_3d=broadcast&player_model_3d=figure&shadows_3d=off&show_focus_point=on',
+    '?view_3d=on&camera_3d=broadcast&player_model_3d=mannequin&figure_scale_3d=1.2&shadows_3d=off&show_focus_point=on',
   );
   await wait3d(page);
   await page.setInputFiles('#rcg-file', {
@@ -1743,8 +1751,9 @@ test('starts the line to the focus point from the center of the head drawn', asy
   });
   const eye = async () => (await scene(page))?.overlays.focusEye ?? null;
   // The left 1 stands at the center: the figure's head (1.2 times life
-  // size, its top at 2.2 m) is not where a cylinder's would be (1.98 m
-  // over the player), but around its own center, as its head bone holds it.
+  // size by figure_scale_3d, its top at 2.2 m) is not where a cylinder's
+  // would be (1.65 m over the player), but around its own center, as its
+  // head bone holds it.
   await expect.poll(eye).not.toBeNull();
   const figure = await eye();
   expect(figure?.y).toBeGreaterThan(1.9);
@@ -1934,7 +1943,7 @@ test('draws the players as human figures, but cylinders from above and when unse
   // The 22 figures are slow to draw in software (CI).
   test.slow();
   // Without the shadows: in software, the 22 figures drawn twice are slow on CI.
-  await openApp(page, '?view_3d=on&camera_3d=broadcast&player_model_3d=figure&shadows_3d=off');
+  await openApp(page, '?view_3d=on&camera_3d=broadcast&player_model_3d=mannequin&shadows_3d=off');
   await wait3d(page);
   await loadLog(page, 'json-sample.rcg.gz');
   // The model loads when chosen.
@@ -1950,10 +1959,27 @@ test('draws the players as human figures, but cylinders from above and when unse
     return s && { players: s.players, cylinders: s.cylinders, figures: s.figures?.drawn };
   };
   await expect.poll(counts).toEqual({ players: 22, cylinders: 0, figures: 22 });
-  // The numbers above the larger figures (1.2 times life size).
+  // The number 0.53 m above the head of the figure, life size by default
+  // (figure_scale_3d) and as tall as its type (its reach over the default's;
+  // docs/plan/2026-12-05-00_figure-motion.md D6).
+  const ratio = await hook(page, (h) => {
+    const store = (
+      h.field as unknown as {
+        gameStore: {
+          frame(i: number): { players: { type: number }[] };
+          playerType(id: number): { player_size: number; kickable_margin: number };
+          serverParam: { player_size: number; kickable_margin: number };
+        };
+      }
+    ).gameStore;
+    const type = store.playerType(store.frame(h.field.frameIndex).players[6]?.type ?? 0);
+    const sp = store.serverParam;
+    return (type.player_size + type.kickable_margin) / (sp.player_size + sp.kickable_margin);
+  });
+  expect(ratio).not.toBeCloseTo(1, 2); // a heterogeneous type: not as tall as the default
   const number = (await scene(page))?.numberPositions[6];
-  expect(number?.y).toBeCloseTo((1.65 + 0.75) * 1.2, 5);
-  // A right click on a figure's head, above where a cylinder would end, aims at it.
+  expect(number?.y).toBeCloseTo(1.85 * ratio + 0.53, 5);
+  // A right click on a figure's head (its center 0.22 m below its top) aims at it.
   const p7 = await hook(page, (h) => {
     const field = h.field as unknown as {
       gameStore: { frame(i: number): { players: { x: number; y: number }[] } };
@@ -1961,7 +1987,10 @@ test('draws the players as human figures, but cylinders from above and when unse
     const p = field.gameStore.frame(h.field.frameIndex).players[6];
     return { x: p?.x ?? 0, y: p?.y ?? 0 };
   });
-  expect((await aimAtNow(page, p7.x, p7.y, 2.0))?.player).toEqual({ side: Side.Left, unum: 7 });
+  expect((await aimAtNow(page, p7.x, p7.y, 1.85 * ratio - 0.22))?.player).toEqual({
+    side: Side.Left,
+    unum: 7,
+  });
 
   // From above, cylinders.
   await page.locator('#camera-select').selectOption('top');
@@ -1991,12 +2020,54 @@ test('draws the players as human figures, but cylinders from above and when unse
   // Chosen in the Players & Ball tab, and Simple by default.
   await page.keyboard.press('Control+v');
   await page.locator('#config-tab-players-ball').click();
-  await expect(page.locator('#config-player-model-3d-figure')).toBeChecked();
+  await expect(page.locator('#config-player-model-3d-mannequin')).toBeChecked();
   await page.locator('#config-player-model-3d-simple').check();
   await expect.poll(async () => (await scene(page))?.figures).toBeNull();
-  await page.locator('#config-player-model-3d-figure').check();
+  await page.locator('#config-player-model-3d-mannequin').check();
   await page.locator('#config-players-ball-default').click();
   await expect(page.locator('#config-player-model-3d-simple')).toBeChecked();
+});
+
+test('draws the players as people of their own looks (Human), men and women or one of them', async ({
+  page,
+}) => {
+  // The 22 figures are slow to draw in software (CI).
+  test.slow();
+  // The shaders' errors (the uniform's lines in three.js's material).
+  const errors: string[] = [];
+  page.on('console', (m) => {
+    if (m.type() === 'error') {
+      errors.push(m.text());
+    }
+  });
+  // the figure of earlier versions: the Mannequin (docs/plan/2026-12-05-00_figure-motion.md S8)
+  await openApp(page, '?view_3d=on&camera_3d=broadcast&player_model_3d=figure&shadows_3d=off');
+  await wait3d(page);
+  await loadLog(page, 'json-sample.rcg.gz');
+  await expect.poll(async () => (await scene(page))?.figures?.model).toBe('mannequin');
+  await expect.poll(async () => (await scene(page))?.figures?.ready).toBe(true);
+
+  // the Human, men and women mixed: each player its own body, the same
+  // for the same player (its team, side and number), in a hairstyle of it
+  await page.keyboard.press('Control+v');
+  await page.locator('#config-tab-players-ball').click();
+  await page.locator('#config-player-model-3d-human').check();
+  await expect.poll(async () => (await scene(page))?.figures?.model).toBe('human');
+  await expect.poll(async () => (await scene(page))?.figures?.drawn).toBe(22);
+  const bodies = async () => (await scene(page))?.figures?.bodies.filter((b) => b !== null) ?? [];
+  const mixed = await bodies();
+  expect(mixed).toHaveLength(22);
+  expect(mixed.some((b) => b.body === 0)).toBe(true); // men
+  expect(mixed.some((b) => b.body === 1)).toBe(true); // women
+  for (const b of mixed) expect(b.hair).not.toBe(0);
+  // women only, then men only
+  await page.locator('#config-figure-bodies-3d-female').check();
+  await expect.poll(async () => (await bodies()).every((b) => b.body === 1)).toBe(true);
+  await page.locator('#config-figure-bodies-3d-male').check();
+  await expect.poll(async () => (await bodies()).every((b) => b.body === 0)).toBe(true);
+  await page.locator('#config-figure-bodies-3d-mixed').check();
+  await expect.poll(bodies).toEqual(mixed);
+  expect(errors.filter((e) => e.includes('THREE'))).toEqual([]);
 });
 
 test('jumps to the viewpoints of the whole pitch with I, Ctrl+I and the tool bar', async ({
@@ -2153,7 +2224,7 @@ test('plays the figures from the log: fouls, and the same pose however a frame i
   // The 22 figures are slow to draw in software (CI): from the free camera,
   // which does not glide after a jump or a step, each is drawn once.
   test.slow();
-  await openApp(page, '?view_3d=on&camera_3d=free&player_model_3d=figure&shadows_3d=off');
+  await openApp(page, '?view_3d=on&camera_3d=free&player_model_3d=mannequin&shadows_3d=off');
   await wait3d(page);
   await loadLog(page, 'json-sample.rcg.gz');
   await expect.poll(async () => (await scene(page))?.figures?.ready).toBe(true);
@@ -2168,9 +2239,12 @@ test('plays the figures from the log: fouls, and the same pose however a frame i
   };
 
   // In cycle 151 the right 5 tackles the left 10 with a foul: the tackler
-  // slides in that cycle only, as rcssserver does not hold it, and the
-  // fouled player is down while held (foul_cycles, 5).
-  expect(await figures(150)).toMatchObject({ tackles: 1, fouled: 1 });
+  // slides in from the frame before (the moment) and gets up as it goes on,
+  // as rcssserver does not hold it; the fouled player falls after the
+  // tackler slid in, a cycle after the moment, and is down while held
+  // (foul_cycles, 5). As rcssmonitor 20 (docs/plan/2026-12-05-00_figure-motion.md 4.2).
+  expect(await figures(150)).toMatchObject({ tackles: 1, fouled: 0 });
+  expect(await figures(151)).toMatchObject({ tackles: 1, fouled: 1 });
   // Drawn again and again (as while a camera glides after a step), the
   // heads, the tackler and the fouled player stay as they are: the turns
   // over the clips are not put on top of the last ones.
@@ -2268,7 +2342,10 @@ test('draws the cylinders where they are the first time after the figures', asyn
   // With the figures and the shadows, the cylinders were sent to the GPU
   // only in the shadow pass; the first frame from above, without one, drew
   // them as they were made: all at the field's center.
-  await openApp(page, '?view_3d=on&camera_3d=broadcast&player_model_3d=figure&shadows_3d=detailed');
+  await openApp(
+    page,
+    '?view_3d=on&camera_3d=broadcast&player_model_3d=mannequin&shadows_3d=detailed',
+  );
   await wait3d(page);
   await loadLog(page, 'json-sample.rcg.gz');
   await expect.poll(async () => (await scene(page))?.figures?.ready).toBe(true);

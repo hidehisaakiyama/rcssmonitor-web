@@ -9,7 +9,10 @@
 // STANDS.wall high, STANDS.rows rows of tread by riser, with stairs every
 // STANDS.aisleEvery m and vomitories (the tunnels to the concourse) between
 // them, a wall at its back and its ends. Unlike rcssmonitor's, the rows,
-// the seats and the people are CROWD_SCALE times as large, fewer rows.
+// the seats and the people are CROWD_SCALE times as large, fewer rows, and
+// the top row is a walkway, floor only: with no riser behind it, its people
+// would have only their legs (docs/plan/2026-12-02-00_desktop-port.md §H,
+// U44, S25).
 //
 // The crowd is painted over the whole length of each stand (no tile
 // repeating), after a real crowd: mostly dark and plain clothes; the fans in
@@ -44,8 +47,9 @@ import { BOARDS, parseRgb } from './scene-math';
 /**
  * How many times rcssmonitor's size the rows, the seats and the people are:
  * rcssmonitor's people, seated within a riser of 0.42 m, are about half as
- * large as real ones, too small beside players drawn 1.2 times life size
- * (docs/plan/2026-12-02-00_desktop-port.md U28). The rows are fewer by as
+ * large as real ones, too small beside the players (then drawn 1.2 times
+ * life size, now life size by default; docs/plan/2026-12-02-00_desktop-port.md
+ * U28). The rows are fewer by as
  * much (8 of 16), so that a stand is about as high and as deep; a person
  * keeps its pixels, stretched over the larger seat.
  */
@@ -234,7 +238,7 @@ export function standMesh(index: number): StandMesh {
   );
   // The rows: each tread (its front edge at the bottom of the row's band, the
   // legs), and the riser up to the next (the bodies and heads); the last
-  // tread goes back to the back wall.
+  // tread, the walkway, goes back to the back wall.
   for (let k = 0; k < S.rows; ++k) {
     const y = S.wall + k * S.riser;
     const t = rowTop(k);
@@ -396,7 +400,7 @@ export interface StandImage {
 
 /**
  * The image of a stand: the crowd and the seats, the stairs and the
- * vomitories, the walls.
+ * vomitories, the walkway of the top row, the walls.
  * @param left the left team's color (its fans toward the left end, x < 0)
  * @param right the right team's
  */
@@ -434,6 +438,15 @@ export function standImage(index: number, left: string, right: string): StandIma
     [-35, -7, 7, 35].some((c) => Math.abs(c) + 1.5 < L && Math.abs(a - c) < S.tunnelHalfWidth);
   for (let r = 0; r < S.rows; ++r) {
     const t = rowTop(r);
+    if (r === S.rows - 1) {
+      // The top row, a walkway: the treads' color over its whole band, the
+      // riser's part too (on no face, but where the image is made smaller
+      // far away, it would tinge the walkway's back edge). The stairs have
+      // come up to it in the row before. The other rows' crowds do not
+      // change: chance() is of each row's own seats.
+      fill(0, W, t, t + S.rowPixels, STEP_TREAD);
+      continue;
+    }
     fill(0, W, t, t + RISER_PX, STEP_RISER);
     fill(0, W, t + RISER_PX, t + S.rowPixels, STEP_TREAD);
     for (let i = 0; i < seats; ++i) {
