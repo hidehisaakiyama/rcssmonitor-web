@@ -53,6 +53,19 @@
   - 文脈はそのままで GPU の資源を作り直す操作 (コードで確かめた): ウィンドウの大きさを変える・全画面にする (描画の先のバッファを取り直す。Smooth Edges がオンならマルチサンプリングのバッファも)、Shadows の切り替え (光を受ける材質のシェーダを作り直す。Detailed は 4096×4096 の影の地図を作る)、Grass の切り替え (シェーダ)、人型のモデルの切り替え (読み込みと写し、捨てる)、フィールドの見た目や背番号の文字 (テクスチャを送り直す)。
   - アプリでできること: Smooth Edges の切り替えで文脈を作り直さない (次に開いたときから効かせる、二つの文脈を使い回す、rcssmonitor のように一つの文脈のままマルチサンプリングの描き先に描く、のどれか)。Linux で AMD の GPU と Chrome を使う人向けに、README に回避策 (ANGLE を Vulkan にする、Firefox を使う) を書く。
   - → 2026-12-05 にユーザが決めた: Smooth Edges は、切り替えても文脈を作り直さず、次にページを開いたときから効かせる。そのことを設定ダイアログに出す (ツールチップなどでよい)。README に、Chrome の問題であることと回避策を書く。人型の計画 (RMW-06) の Phase 5 を終えてから、新しい計画書で行う。作業に取りかかるときに、ユーザにあらためて確かめる。
+  - → 2026-12-06 にユーザがあらためて確かめ、計画書 [`2026-12-06-00_smooth-edges.md`](plan/2026-12-06-00_smooth-edges.md) を作った。3D を表示した後に切り替えたときは、ステータスバーにも知らせる。
+  - 残ること (2026-12-06。計画書 [`2026-12-06-00_smooth-edges.md`](plan/2026-12-06-00_smooth-edges.md) §8 で対象外にした): Smooth Edges のほかのきっかけ (上の「文脈はそのままで GPU の資源を作り直す操作」と、切り替えずに見ているうちに起きたこと) と、`webglcontextlost` の扱い。Smooth Edges を直した版のふだんの Chrome で、また起きるかを見る。起きたら、どの操作がきっかけかを調べ、扱いを決める。
+  - → 2026-12-06 に、計画 RMW-07 の Phase 1 で、Smooth Edges を切り替えても文脈を作り直さないようにした (計画書 4.1.2)。README に節「Known issues」を置き、回避策を書いた。上の残ることは、まだ残っている。ユーザがふだんの Chrome で確かめ、今のところ落ちていない。Smooth Edges を切り、芝を Realistic 以外にすると、全画面でも 60 fps 出た (2026-12-06)。
+  - 描く速さの観察 (2026-12-06、ユーザ): rcssmonitor も、重くなる設定をすべて選んで全画面で 60 fps 出た。デスクトップが落ちる現象を繰り返していたころは、全画面で 45〜50 fps ほどだった。Web 版だけでなく GPU 全体が遅かったので、遅さと落ちることは、同じ原因から出た 2 つの症状かもしれない (確かめていない)。
+    - そのときの GPU のメモリ (2026-12-06 に sysfs で読んだ): 内蔵 GPU の VRAM (BIOS が割り当てた分) は 512 MiB で、使用中が 474 MiB (93%)、GTT の使用は 719 MiB。ふだんの使い方でも VRAM がほぼ埋まっている。
+    - 考えられる共通の原因 1、VRAM の不足: Chrome の GPU プロセスが資源をため込み (人型の切り替えで捨てていなかった形とテクスチャ (2026-12-05 に直した)、Smooth Edges の切り替えで作り直していた文脈)、512 MiB の VRAM があふれると、ドライバがバッファを GTT との間で移し、rcssmonitor を含むすべてのアプリが遅くなる。バッファを移す処理はドライバの不具合が出やすい所で、フォールトのアドレスが単精度の 1.0 (古いデータをアドレスとして読んだように見える) だったことと合う。推測にすぎない。
+    - 考えられる共通の原因 2、ほかの負荷: 内蔵 GPU は CPU と電力とメモリの帯域を分け合う。VS Code のコンパイル、ブラウザを多く立てる E2E テスト、3D を開いた Chrome を同時に動かすと遅くなる。2026-12-02 はほかの重い処理が動いていて、2026-12-03 にそれを止めると落ちなかった (上の記録)。
+    - 次に fps が落ちたときに見ること (サンドボックスの外の端末で): `cat /sys/class/drm/card1/device/mem_info_vram_used /sys/class/drm/card1/device/mem_info_gtt_used` で VRAM と GTT の使用量を、`grep -H drm-memory-vram /proc/*/fdinfo/* 2>/dev/null | sort -t: -k3 -n | tail` で VRAM を多く持つプロセスを見る。遅いときに VRAM が埋まり、Chrome の GPU プロセスが大きければ、原因 1 の見方が強まる。
+    - 原因 1 なら試す価値がある案: BIOS で内蔵 GPU の VRAM (UMA Frame Buffer Size などの名前) を 2 GB ほどに増やす。AMD の内蔵 GPU でよく挙がる対策だが、この不具合に効くかはわからない。
+- [ ] 設定ダイアログの芝 (Grass) の Realistic のツールチップ「A little more for the GPU near the camera.」を見直す (計画書 [`2026-12-06-00_smooth-edges.md`](plan/2026-12-06-00_smooth-edges.md) 4.1.2)。規模は小。
+  - 2026-12-06 に、ふだんの Chrome の全画面で、Smooth Edges を切り、芝を Realistic 以外にすると 60 fps 出た (ユーザ。上の GPU の項目)。
+  - Realistic は、地面を描く画素ごとに縞の明暗、葉の模様、色むらを計算するので、画素の多い画面 (4K の全画面) では「少し」より重いと見ている (測っていない)。
+  - `fps_3d` で、Plain、Stripes、Realistic の GPU の時間を全画面で測ってから、文を決める。Smooth Edges のツールチップ (4K の画面で、CPU の中の GPU なら、切ると速い) と書き方をそろえる。
 
 ## 3. 将来の拡張
 
@@ -141,8 +154,10 @@ rcssmonitor の 3D の計画で決めたこと。詳しくは 3D の計画 §0.2
 
 ## 5. ほかのプロジェクトへの報告
 
-- [ ] 移植のときに直した rcssmonitor の不具合 10 件を、rcssmonitor に Issue として報告する (開発計画 §6 の表)。
-- [ ] asio 版 rcssserver で見つかった問題 3 件 (`dispcard` / `dispdiscard` の unum の範囲検査、`change_player_type` の比較文字列、JSON 文字列のエスケープ) を、サーバ側で検討してもらう (開発計画 §6)。
+- [x] 移植のときに直した rcssmonitor の不具合 10 件を、rcssmonitor に Issue として報告する (開発計画 §6 の表)。
+  - → 2026-12-06 に rcssmonitor の develop (`d68ce41`) のコードで確かめると、10 件とも 2026-11-11〜12 に rcssmonitor の側で直してあったので、報告は要らなかった。直したコミット: ライブの 65,535 フレームの上限 `fbbdf60`、JSON の view quality `6cd8f8e`、JSON の未知のキー `0bf9ee3`、`foul_push_r` `74baac7`、Change Playmode の back_pass `65ded7a`、設定ダイアログの Fix `4a79a2a`、Illegal Defense の色の初期値 `1be43fb`、テキスト rcg のチームグラフィックの長い文字列 `c3f4185`、オフサイドライン `b845363`、キーパーのキャッチ範囲の色 `cbf8c13`。
+- [x] asio 版 rcssserver で見つかった問題 3 件 (`dispcard` / `dispdiscard` の unum の範囲検査、`change_player_type` の比較文字列、JSON 文字列のエスケープ) を、サーバ側で検討してもらう (開発計画 §6)。
+  - → 2026-12-06 に、rcssserver の develop (`8f1097c`) のコードでまだあることを確かめ、Issue として報告した: https://github.com/rcsoccersim/rcssserver/issues/157 (`dispcard` / `dispdiscard` の unum)、https://github.com/rcsoccersim/rcssserver/issues/158 (`change_player_type`)、https://github.com/rcsoccersim/rcssserver/issues/159 (JSON 文字列の制御文字)。あわせて、待ち受けのアドレスを指定するオプションを要望した (https://github.com/rcsoccersim/rcssserver/issues/160)。
 
 ## 6. 開発の進め方
 

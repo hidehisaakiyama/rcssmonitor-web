@@ -1542,7 +1542,8 @@ const FPS_TOOLTIP =
 const ANTIALIAS_TOOLTIP =
   'Smooth the edges of the lines and the solids (multisampling, as the browser does it). ' +
   'Off, they are stairs, but the GPU has less to do: faster on a screen of high resolution ' +
-  '(4K) with a GPU in the CPU. Changing it makes the 3D view again: a moment.';
+  '(4K) with a GPU in the CPU. A change takes effect the next time the page is opened (or ' +
+  'the 3D view is first shown in it), so that the 3D view is not made again.';
 const FIGURES_NOTE =
   ' They walk and run by the speed, any way they go, step as they turn on the spot, and ' +
   'kick, tackle, catch and point by the log. Cylinders from the top camera, and for players ' +

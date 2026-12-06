@@ -35,8 +35,10 @@
 //   a compass and a minimap of where the camera is (guide()), and the frames
 //   per second (fpsText()).
 // - Smooth edges (antialias_3d) are the WebGL context's own antialias, which
-//   is fixed when the context is made: turning them on or off makes the
-//   renderer again (setAntialias()).
+//   is fixed when the context is made. The one renderer, with its context,
+//   is made once and kept: a change takes effect the next time the page is
+//   opened, since making contexts again and again set off GPU hangs with
+//   Chrome on some drivers (docs/plan/2026-12-06-00_smooth-edges.md D1).
 import {
   AmbientLight,
   BoxGeometry,
@@ -348,8 +350,9 @@ export interface Render3DState {
   readonly stadium: StadiumState & { readonly nets: readonly string[] };
   /**
    * How it draws: the smooth edges asked for and those the context has (the
-   * browser may not give them), how many renderers were made (the first and
-   * one for each change of the smooth edges), and whether the GPU is timed.
+   * browser may not give them), how many renderers were made (one: a
+   * change of the smooth edges does not make another), and whether the GPU
+   * is timed.
    */
   readonly rendering: {
     readonly antialias: boolean;
@@ -389,7 +392,7 @@ function selectedPlayer(frame: Frame | null, view: ViewState): PlayerState | nul
 
 /** How the 3D renderer is made. */
 export interface Render3DOptions {
-  /** Smooth edges (antialias_3d); by default on. */
+  /** Smooth edges (antialias_3d); by default on. Fixed for the renderer's life. */
   readonly antialias?: boolean;
 }
 
@@ -401,9 +404,10 @@ export class Render3D implements FieldRenderer {
   /** Called when Z, X or Ctrl+Z (zoom()) change the close-up cameras' distance. */
   onCloseupDistanceChange: ((distance: number) => void) | null = null;
 
-  /** Made again when the smooth edges change (setAntialias). */
-  private renderer: WebGLRenderer;
-  private antialias: boolean;
+  /** Made once, with its WebGL context, and kept. */
+  private readonly renderer: WebGLRenderer;
+  /** The smooth edges the renderer was made with; a change of the setting does not reach it. */
+  readonly antialias: boolean;
   private renderers = 0;
   private readonly fps = new FpsMeter();
   private fpsOn = false;
@@ -729,36 +733,6 @@ export class Render3D implements FieldRenderer {
     r.shadowMap.type = PCFShadowMap;
     ++this.renderers;
     return r;
-  }
-
-  /**
-   * Smooth edges (antialias_3d). WebGL takes them only when a context is
-   * made, so a new renderer is made, on a new canvas in the old one's place
-   * (docs/plan/2026-12-02-00_desktop-port.md U22). The scene stays: the new
-   * context gets the buffers, the textures and the shaders on the next
-   * frame, a moment's pause once. If WebGL cannot be had, it throws and the
-   * old renderer stays.
-   */
-  setAntialias(on: boolean): void {
-    if (on === this.antialias) {
-      return;
-    }
-    const next = this.makeRenderer(on);
-    const old = this.renderer;
-    next.setPixelRatio(this.pixelRatio);
-    next.setSize(this.width, this.height);
-    old.domElement.replaceWith(next.domElement);
-    // The sun's shadow map is the old context's: the new renderer makes its own.
-    this.sun.shadow.map?.dispose();
-    this.sun.shadow.map = null;
-    this.gpuTimer?.dispose();
-    this.renderer = next;
-    this.antialias = on;
-    this.gpuTimer = this.fpsOn ? GpuTimer.create(next.getContext()) : null;
-    old.dispose();
-    old.forceContextLoss();
-    this.applyShadows();
-    this.onInvalidate?.();
   }
 
   /** The frames per second over the view (fps_3d), with the GPU's time of a frame where the browser gives it. */
