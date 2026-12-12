@@ -46,12 +46,22 @@ describe('LiveReceiver', () => {
     expect(isServerNotice('(errors)')).toBe(false);
   });
 
-  it('reads a message with control characters, which the server does not escape', () => {
+  it('reads a message with control characters, which servers before the fix do not escape', () => {
     const r = new LiveReceiver();
     const m = r.receive('{"msg":{"time":1,"board":1,"message":"(say \\"a\nb\tc\\")"}}');
     expect(m.kind).toBe('json');
     expect(r.store.messages[0]?.message).toBe('(say "a\nb\tc")');
     expect(r.receive('{"show":{"time":1,').kind).toBe('broken');
     expect(r.warnings).toBe(1);
+  });
+
+  it('reads a message with the control characters escaped, as the fixed server writes it', () => {
+    const r = new LiveReceiver();
+    const m = r.receive(
+      '{"msg":{"time":1,"board":1,"message":"(say \\"a\\nb\\tc\\u0001\\\\\\")"}}',
+    );
+    expect(m.kind).toBe('json');
+    expect(r.store.messages[0]?.message).toBe('(say "a\nb\tc\u0001\\")');
+    expect(r.warnings).toBe(0);
   });
 });

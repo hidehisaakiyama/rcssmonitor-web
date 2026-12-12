@@ -160,6 +160,7 @@ rcssmonitor の 3D の計画で決めたこと。詳しくは 3D の計画 §0.2
   - → 2026-12-06 に rcssmonitor の develop (`d68ce41`) のコードで確かめると、10 件とも 2026-11-11〜12 に rcssmonitor の側で直してあったので、報告は要らなかった。直したコミット: ライブの 65,535 フレームの上限 `fbbdf60`、JSON の view quality `6cd8f8e`、JSON の未知のキー `0bf9ee3`、`foul_push_r` `74baac7`、Change Playmode の back_pass `65ded7a`、設定ダイアログの Fix `4a79a2a`、Illegal Defense の色の初期値 `1be43fb`、テキスト rcg のチームグラフィックの長い文字列 `c3f4185`、オフサイドライン `b845363`、キーパーのキャッチ範囲の色 `cbf8c13`。
 - [x] asio 版 rcssserver で見つかった問題 3 件 (`dispcard` / `dispdiscard` の unum の範囲検査、`change_player_type` の比較文字列、JSON 文字列のエスケープ) を、サーバ側で検討してもらう (開発計画 §6)。
   - → 2026-12-06 に、rcssserver の develop (`8f1097c`) のコードでまだあることを確かめ、Issue として報告した: https://github.com/rcsoccersim/rcssserver/issues/157 (`dispcard` / `dispdiscard` の unum)、https://github.com/rcsoccersim/rcssserver/issues/158 (`change_player_type`)、https://github.com/rcsoccersim/rcssserver/issues/159 (JSON 文字列の制御文字)。あわせて、待ち受けのアドレスを指定するオプションを要望した (https://github.com/rcsoccersim/rcssserver/issues/160)。
+  - → 2026-12-11 に、3 件が rcssserver の計画 SRV-03 で直り、rcssserver の develop に取り込まれた (`7ca050e`。rcssserver 20.0.0 で出る予定)。待ち受けのアドレスの要望は見送られた (not planned)。2026-12-12 に、計画書 [`2026-12-12-00_server-fixes-followup.md`](plan/2026-12-12-00_server-fixes-followup.md) (RMW-08) で、`docs/protocol.md` の記述と、ソースのコメント、単体テストを直した。修正前のサーバのために、ライブの JSON の読み直し (`parseJson()`) と、カードの背番号の検査 (`cardTargetError()`) は残した (D1、S5)。
 
 ## 6. 開発の進め方
 
@@ -206,3 +207,4 @@ rcssmonitor の 3D の計画で決めたこと。詳しくは 3D の計画 §0.2
   - GitHub のトークンによる認証 (1 時間の上限を 60 回から 5000 回に上げられるが、トークンの保存が要る) と、非公開のリポジトリ。rcssmonitor も対象外。
   - ダウンロードしながらの再生、rcl (コマンドのログ) のダウンロード、出どころをまたいだ検索。rcssmonitor も対象外。
   - CORS を許さないサーバを読むための中継。読めない理由を出すだけにする (D2)。
+- 修正前の rcssserver (develop の `7ca050e` より前) が書いた JSON rcg で、文字列に制御文字が入った行の読み直し。ライブでは制御文字をエスケープして読み直すが、JSON rcg では今までどおり、その行を警告して読み飛ばす。制御文字が入るのは、運用者が制御文字を含む文字列のサーバパラメータを与えたときなどに限られ、まれである。改行は 1 行 1 記録の行を割るので、読み直しても戻せない。2026-12-12 に決めた (計画書 [`2026-12-12-00_server-fixes-followup.md`](plan/2026-12-12-00_server-fixes-followup.md) S8、§8)。

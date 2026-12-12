@@ -26,9 +26,12 @@ export function dispFoul(x: number, y: number, side: Side): string {
 export type Card = 'yellow' | 'red';
 
 /**
- * Why a player cannot get a card, or null if it can. The server indexes its
- * player array with the uniform number unchecked (stadium.cpp:1131-1153), so
- * this must be checked before sending.
+ * Why a player cannot get a card, or null if it can. The servers before the
+ * fix of rcsoccersim/rcssserver#157 (rcssserver develop before 7ca050e) index
+ * their player array with the uniform number unchecked, which can crash them
+ * or punish a player of the other team; the fixed server replies
+ * (error illegal_command_form). So this is checked before sending, to any
+ * server (docs/protocol.md §6).
  */
 export function cardTargetError(side: Side, unum: number): string | null {
   if (side !== Side.Left && side !== Side.Right) {
