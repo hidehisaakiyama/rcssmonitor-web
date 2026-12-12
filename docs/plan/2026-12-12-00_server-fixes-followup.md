@@ -14,7 +14,7 @@
 
 | Phase | 内容 | 実装の記録 | Issue |
 |---|---|---|---|
-| 1 | `docs/protocol.md`、ソースのコメント、単体テスト、`docs/todo.md` を、rcssserver の修正に合わせて直す。`parseJson()` の読み直しは残す (§4.1。D1、S1〜S10) | — | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/73 |
+| 1 | `docs/protocol.md`、ソースのコメント、単体テスト、`docs/todo.md` を、rcssserver の修正に合わせて直す。`parseJson()` の読み直しは残す (§4.1。D1、S1〜S10) | 4.1.2 (2026-12-12) | https://github.com/hidehisaakiyama/rcssmonitor-web/issues/73 |
 
 ## 1. 目的と方針
 
@@ -132,9 +132,30 @@ rcssserver の計画 SRV-03 で、このリポジトリから報告した問題�
     - この計画で、`docs/protocol.md` などを直したこと。
   - §7 (対象外としたもの) に、JSON rcg の読み直しを足す (S8、§8)。
 
-#### 4.1.2 実装
+#### 4.1.2 実装 (2026-12-12)
 
-(Phase 1 の実装の後に書く)
+- **`docs/protocol.md`:**
+  - **冒頭:** 2 つの箇条を足した。1 つ目は、直った問題の記述を rcssserver の develop `1f39e48` で確かめたこと、修正が 20.0.0 で出る予定であること。2 つ目は、「修正前のサーバ」が `7ca050e` より前のサーバを指し、版の番号では区別できないこと (S1)。
+  - **行番号:** 足したり直したりした行番号は `1f39e48` のものにした。同じ箇条や同じ表の行にある、ほかの行番号 (`server/stadium.cpp:1259-1302` など) は、調査時点のままにした。このことも冒頭に書いた。
+  - **§1 の待ち受け:** 要望 (https://github.com/rcsoccersim/rcssserver/issues/160) が見送られたことを書き足した。行番号は `1f39e48` の `listen_tcp()` (93〜106 行) に直した。記述は変えていない (S4)。
+  - **§3.5:** 修正後のサーバが、印字できる ASCII とタブ以外の文字を含むチームグラフィックを拒むことを足した。調べると、`(error invalid_xpm_data)` が返るのはオンラインコーチで、モニタには何も送られなかった。そのとおりに書いた。
+  - **§3.6:** 1 つ目の箇条を 3 つに分けて書き換えた (修正後のサーバのエスケープ、修正前のサーバと制御文字が入りうる所、Web 版の読み直し)。「コーチの発言などに改行が入ると」の記述はなくした (S3)。2 つ目の箇条 (UTF-8 として不正なバイト列) に、修正後も 0x80 以上のバイトはそのまま出力され、入りうるのは文字列のサーバパラメータだけであることを書き足した。
+  - **§6 の表:** `dispfoul`、`dispplayer`、`dispdiscard`、`dispcard` の欄に、修正後のサーバの範囲の検査と応答を足した。`dispplayer` の ANG の行番号は `1f39e48` のもの (473〜475 行) に直した。
+  - **§6 の coach モードの一覧:** `change_player_type` の形式と、4 つの応答を足した。
+  - **§6 の注意:** 背番号の検査と `change_player_type` の 2 つの箇条を、修正前のサーバのこととして書き換えた。検査の箇条では、確かめる値に SIDE も加え、相手のチームの選手を罰しうることも書いた。`change_player_type` の箇条には、Web 版がこれを送らないことを足した。
+- **ソースのコメント:**
+  - `parseJson()` (`src/io/live/protocol.ts`): 修正前のサーバのための処理であること、制御文字が入りうる所、修正後のサーバの通信は 1 度目の `JSON.parse` で読めることを書き、この計画書の D1 を指した (S6)。
+  - `cardTargetError()` (`src/io/live/commands.ts`): 修正前と修正後のサーバの振る舞いを書き、どちらにも送る前に確かめることを書いた (S5)。
+  - どちらも、コードは変えていない。
+- **単体テスト (`test/unit/live-protocol.test.ts`):**
+  - 読み直しのテストの名前を「reads a message with control characters, which servers before the fix do not escape」に直した。
+  - 「reads a message with the control characters escaped, as the fixed server writes it」を足した。修正後のサーバのように `\n`、`\t`、`\u0001`、`\\` とエスケープした msg を読み、`kind` が `json`、警告が 0 件で、元の文字に戻ることを確かめる (S7)。
+- **`docs/todo.md`:**
+  - §5 の 2 つ目の項目に、2026-12-11 に 3 件が直り、待ち受けのアドレスの要望が見送られたこと、この計画で記述を直したことを書き足した。
+  - §7 に、JSON rcg の読み直しを対象外にしたことを足した (S8)。
+- **確かめたこと:**
+  - `bash .tmp/check-all.sh` が通った: lint、format:check、typecheck、単体テスト (52 ファイル、638 件。1 件増えた)、build、build:single、Chromium の E2E テスト (101 件)。
+  - Firefox はサンドボックスでは動かせないので、CI で確かめる。アプリの振る舞いは変えていない。
 
 ## 5. Phase
 
@@ -180,3 +201,12 @@ rcssserver の計画 SRV-03 で、このリポジトリから報告した問題�
 - https://github.com/hidehisaakiyama/rcssmonitor-web/issues/72 を計画 Issue のサブ Issue にし、Status を Backlog から Todo に移した。組み込んだことを、その Issue にコメントで書いた (D4)。
 - Issue の本文の計画書の URL は、作業ブランチ (`feature/server-fixes-followup`) のパスで書いた。取り込んだ後に、develop のパスへ直す。
 - この後: ユーザの確認を受けて、同じブランチで Phase 1 を始める。
+
+### 2026-12-12: Phase 1 rcssserver で直った問題の記述を直す
+
+- ユーザの確認を受けて、Phase 1 を始めた。計画 Issue と https://github.com/hidehisaakiyama/rcssmonitor-web/issues/72 の Status を In progress にした。
+- `docs/protocol.md` の冒頭、§1 の待ち受け、§3.5、§3.6、§6 を、修正後のサーバに合わせて直した。修正前の振る舞いは「修正前のサーバ」として残した (4.1.2)。
+- `parseJson()` と `cardTargetError()` のコメントを直した。コードは変えていない。読み直しの単体テストの名前を直し、修正後のサーバの書き方を読むテストを 1 件足した。
+- `docs/todo.md` の §5 と §7 を直した。
+- 手元の確認が通った (単体テスト 638 件、Chromium の E2E テスト 101 件)。
+- この後: CI の結果を見て、ユーザに Phase 1 の確認を受ける。その後、PR で develop に取り込む。

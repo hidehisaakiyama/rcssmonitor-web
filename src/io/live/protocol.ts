@@ -62,10 +62,14 @@ export class LiveReceiver {
 }
 
 /**
- * JSON.parse, retried with the control characters escaped: the server
- * escapes only '"' and '\' in strings, so a message with a newline, e.g. from
- * a coach, is not valid JSON. Its JSON has no white space between tokens, so
- * every control character is inside a string.
+ * JSON.parse, retried with the control characters escaped, for the servers
+ * before the fix of rcsoccersim/rcssserver#159 (rcssserver develop before
+ * 7ca050e): they escape only '"' and '\' in strings, so a team graphic or a
+ * string server parameter with a control character is not valid JSON. Their
+ * JSON has no white space between tokens, so every control character is
+ * inside a string. The fixed server escapes them, and its messages are read
+ * by the first JSON.parse. Kept for the servers before the fix
+ * (docs/plan/2026-12-12-00_server-fixes-followup.md D1).
  */
 function parseJson(text: string): unknown {
   try {

@@ -5,6 +5,8 @@ rcssmonitor-web が扱う、rcssserver のモニタ用 WebSocket / JSON プロ�
 - 出典は asio 版 rcssserver 19.x の作業ツリー (2026-11 時点) と rcssmonitor のソース。
 - 参照箇所は `server/` (rcssserver の `src/`) と `monitor/` (rcssmonitor のリポジトリ直下) で示す。
 - 行番号は調査時点のもので、変わりうる。
+- rcssserver で直った問題 (rcssserver の計画 SRV-03) についての記述 (§1 の待ち受け、§3.5、§3.6、§6) は、rcssserver の develop の `1f39e48` (2026-12-11) で確かめた。そのときに足したり直したりした行番号は `1f39e48` のもので、同じ所にあるほかの行番号は調査時点のまま。修正は rcssserver 20.0.0 で出る予定 (rcssserver の NEWS)。
+- この文書で「修正前のサーバ」と書くのは、rcssserver の develop で修正を取り込んだ `7ca050e` より前のサーバで、asio 版 19.x の作業ツリーもこれに当たる。版の番号は修正の前も後も 19.0.0 なので、版では区別できない。
 
 ## 1. 接続
 
@@ -12,7 +14,7 @@ rcssmonitor-web が扱う、rcssserver のモニタ用 WebSocket / JSON プロ�
 |---|---|
 | URL | `ws://HOST:WS_PORT/monitor` |
 | ポート | `server::ws_port`。既定値は 0 (無効) なので、サーバ起動時に指定が必要 |
-| 待ち受け | 全インタフェース (IPv6 デュアルスタック、だめなら 0.0.0.0)。待ち受けアドレスを指定するオプションはない (`server/transport/tcplisten.cpp:94-101`) |
+| 待ち受け | 全インタフェース (IPv6 デュアルスタック、だめなら 0.0.0.0)。待ち受けアドレスを指定するオプションはない (`server/transport/tcplisten.cpp:93-106`)。オプションを要望したが、見送られた (https://github.com/rcsoccersim/rcssserver/issues/160) |
 | TLS | なし (`wss://` は使えない) |
 | パス | 1 つのポートを `/player` `/monitor` `/coach` `/olcoach` で共用する。クエリ文字列は無視され、パスは完全一致 (`/monitor/` は 404)。`/player` でもモニタとして接続できる |
 | 失敗時の HTTP 応答 | アップグレード要求でない: 400、パスが不明: 404、Origin が許可されていない: 403。いずれも `text/plain` の本文を返して切断する (`server/transport/wsconnection.cpp:148-227`) |
@@ -165,13 +167,16 @@ rcssmonitor-web が扱う、rcssserver のモニタ用 WebSocket / JSON プロ�
 
 - 1 枚が 8 × 8 の XPM タイル。並びは x < 32、y < 8 (全体で最大 256 × 64)。
 - XPM の 1 行目は `"W H C CPP"` の形に正規化され、タブは空白に置き換えられる。
+- 修正後のサーバは、色の行か画素の行に、印字できる ASCII (0x20〜0x7E) とタブ以外の文字を含むチームグラフィックを拒む。オンラインコーチに `(error invalid_xpm_data)` を返し、モニタには送らない (`server/xpmholder.cpp:43-56`、`server/coach.cpp:1810-1815`)。修正前のサーバは、タブのほかの制御文字や 0x80 以上のバイトも、そのまま送る (§3.6)。
 - サーバは範囲外の x、y を警告するだけなので、クライアント側で範囲を検査する (`server/coach.cpp:1821-1825`)。
 - タイルはモニタごとに 1 回ずつ送られる。
 
 ### 3.6 JSON として壊れている可能性
 
-- 文字列のエスケープは `"` と `\` だけで、制御文字はそのまま出力される。コーチの発言などに改行が入ると不正な JSON になる。
-- UTF-8 として不正なバイト列がテキストフレームに入ると、ブラウザは接続を閉じる。
+- 修正後のサーバは、文字列の `"`、`\`、制御文字 (U+0000〜U+001F) をエスケープする。U+0008、U+000C、U+000A、U+000D、U+0009 は `\b` `\f` `\n` `\r` `\t` に、そのほかの制御文字は `\u00XX` (16 進は小文字) になる (`server/utility.cpp:244-284`)。JSON モニタプロトコルと JSON rcg の書き出しは、すべてこれを使う。
+- 修正前のサーバは、`std::quoted` で `"` と `\` だけをエスケープし、制御文字をそのまま出力するので、不正な JSON になる (https://github.com/rcsoccersim/rcssserver/issues/159)。制御文字が入りうるのは、オンラインコーチが送るチームグラフィック (§3.5) と、運用者が与えた文字列のサーバパラメータ (例: `server::ws_allowed_origins`) だけ。発言 (say) とチーム名は、サーバの字句解析で使える文字が限られていて、制御文字は入らない (rcssserver の計画 SRV-03 の §2.2)。
+- Web 版は、ライブで `JSON.parse` に失敗したら、制御文字を `\u00XX` にエスケープして読み直す (`src/io/live/protocol.ts` の `parseJson()`)。修正後のサーバの通信は 1 度目で読める。JSON rcg では読み直さず、読めない行は警告して読み飛ばす (`docs/todo.md` §7)。
+- UTF-8 として不正なバイト列がテキストフレームに入ると、ブラウザは接続を閉じる。修正後のサーバも、0x80 以上のバイトはエスケープせずに出力する。修正後に入りうるのは、文字列のサーバパラメータだけ (チームグラフィックは §3.5 のとおり拒まれる)。
 - `JSON.parse` は try/catch で包み、壊れたフレームは読み飛ばす。
 
 ## 4. ログの show とライブの show の違い
@@ -264,10 +269,10 @@ rcssmonitor-web が扱う、rcssserver のモニタ用 WebSocket / JSON プロ�
 |---|---|---|
 | 切断 | `(dispbye)` | 接続を閉じる (close フレームは送られない) |
 | キックオフ | `(dispstart)` | 前後半の境目 (`time % half_time == 0`) でだけ働く。keepaway モードでは play_on にする。応答はない (`server/stadium.cpp:1157-1215`) |
-| フリーキック / ドロップボール | `(dispfoul X Y SIDE)` | 整数。位置は X/16、Y/16 メートル。SIDE は 1 で左のフリーキック、-1 で右のフリーキック、0 でドロップボール。PK 戦の間は無視される (`server/stadium.cpp:1259-1302`)。ドロップボールはその場で play_on に変わるので、drop_ball の show は届かない。ボールの位置で確かめる |
-| 選手の移動 | `(dispplayer SIDE UNUM X Y ANG)` | 整数。位置は X/16、Y/16。**ANG は 16 倍しない整数の度** (`server/monitor.cpp:458-460`)。速度は 0 になる |
-| 退場 | `(dispdiscard SIDE UNUM)` | |
-| カード | `(dispcard SIDE UNUM yellow\|red)` | |
+| フリーキック / ドロップボール | `(dispfoul X Y SIDE)` | 整数。位置は X/16、Y/16 メートル。SIDE は 1 で左のフリーキック、-1 で右のフリーキック、0 でドロップボール。PK 戦の間は無視される (`server/stadium.cpp:1259-1302`)。ドロップボールはその場で play_on に変わるので、drop_ball の show は届かない。ボールの位置で確かめる。修正後のサーバは、SIDE が 1、0、-1 のどれでもなければ `(error illegal_command_form)` を返し、何もしない (`server/monitor.cpp:429-456`) |
+| 選手の移動 | `(dispplayer SIDE UNUM X Y ANG)` | 整数。位置は X/16、Y/16。**ANG は 16 倍しない整数の度** (`server/monitor.cpp:473-475`)。速度は 0 になる。修正後のサーバは、SIDE が 1 か -1 でないとき、または UNUM が 1〜11 でないときは、`(error illegal_command_form)` を返す (`server/monitor.cpp:71-76`、`464-471`)。修正前のサーバは、応答なしで無視する |
+| 退場 | `(dispdiscard SIDE UNUM)` | SIDE は 1 か -1、UNUM は 1〜11。修正後のサーバは、範囲外の値に `(error illegal_command_form)` を返し、何もしない (`server/monitor.cpp:486-501`)。修正前のサーバは、範囲を検査しない (下の注意) |
+| カード | `(dispcard SIDE UNUM yellow\|red)` | SIDE と UNUM は `dispdiscard` と同じ (`server/monitor.cpp:505-534`) |
 | 圧縮 | `(compression N)` | WebSocket では常に `(warning compression_unsupported)` |
 
 **coach モード** (`server::coach` または `server::coach_w_referee`) のときだけ受け付けるもの。それ以外では `(error illegal_command_form)` が返る。
@@ -278,12 +283,13 @@ rcssmonitor-web が扱う、rcssserver のモニタ用 WebSocket / JSON プロ�
 - `(move (player TEAM N) x y [ang [vx vy]])` (実座標のメートルと度)
 - `(recover)`
 - `(check_ball)`。応答は `(ok check_ball T in_field|goal_l|goal_r|out_of_field)`
+- `(change_player_type TEAM UNUM TYPE)`。選手の型を変える。TEAM はチーム名、TYPE は選手の型の番号。応答は、変えたら `(ok change_player_type TEAM UNUM TYPE)`、チーム名が合わなければ `(warning no_team_found)`、型の番号が範囲外なら `(error out_of_range_player_type)`、その背番号の選手がいなければ `(warning no_such_player)` (`server/monitor.cpp:699-761`)。修正前のサーバは、いつも `(error illegal_command_form)` を返す (下の注意)
 
 注意:
 
-- **`dispcard` / `dispdiscard` を送る前に unum が 1〜11 かを必ず確かめる。** サーバの `getPlayer()` は範囲を検査せずに配列を引くので、範囲外の値はサーバを落としうる (`server/stadium.cpp:1131-1153`)。
+- **`dispcard` / `dispdiscard` を送る前に、SIDE が 1 か -1 で、UNUM が 1〜11 かを必ず確かめる。** 修正前のサーバの `getPlayer()` は、範囲を検査せずに選手の配列を引くので、範囲外の値はサーバを落としうるし、相手のチームの選手を罰しうる (https://github.com/rcsoccersim/rcssserver/issues/157)。修正後のサーバは拒む (`server/stadium.cpp:1143-1148`、`server/monitor.cpp:71-76`)。Web 版は、どちらのサーバにも、送る前に確かめる (`src/io/live/commands.ts` の `cardTargetError()`)。
 - 権限の区別はない。受け付けられたモニタはどれも `disp*` コマンドをすべて使える。
-- `change_player_type` は比較文字列に `(` が欠けているため到達できない (`server/monitor.cpp:392`)。
+- 修正前のサーバでは、`change_player_type` は比較文字列に `(` が欠けているため届かない (修正前の `server/monitor.cpp:392`、https://github.com/rcsoccersim/rcssserver/issues/158)。修正後のサーバでは届く (`server/monitor.cpp:405`)。Web 版は `change_player_type` を送らない。
 - rcssmonitor が実際に送っているのは `(dispinit version N)`、`(dispbye)`、`(dispstart)`、`(dispfoul …)`、`(dispcard …)`、`(change_mode …)`、`(move (ball) …)` (`monitor/src/monitor_client.cpp:388-715`)。
 
 ## 7. JSON rcg (`game_log_version = -1`)
